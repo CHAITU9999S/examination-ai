@@ -2267,11 +2267,15 @@ def update_exam_question_marks(
     })
     try:
         db.flush()
-        generate_session_question_ids(
-            exam=exam,
-            student_id=current_user.id,
-            db=db,
-        )
+        # The question-bank workflow permits partial pools while the creator
+        # is still adding questions. Validate the exact paper once the pool
+        # has enough questions to satisfy the configured paper size.
+        if len(questions) >= int(exam.total_questions or 0):
+            generate_session_question_ids(
+                exam=exam,
+                student_id=current_user.id,
+                db=db,
+            )
     except ValueError as error:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(error))
