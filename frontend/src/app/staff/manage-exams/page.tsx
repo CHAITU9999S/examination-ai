@@ -12,7 +12,7 @@ interface Exam {
   id: number;
   title: string;
   subject?: string | null;
-  duration_minutes: number;
+  duration_minutes: number | null;
   total_questions: number;
   max_marks?: number | null;
   assigned_question_count?: number;
@@ -108,8 +108,16 @@ export default function ManageExamsPage() {
     .sort((a, b) => {
       if (sortBy === "name-asc") return a.title.localeCompare(b.title);
       if (sortBy === "name-desc") return b.title.localeCompare(a.title);
-      if (sortBy === "duration-asc") return a.duration_minutes - b.duration_minutes;
-      if (sortBy === "duration-desc") return b.duration_minutes - a.duration_minutes;
+      if (sortBy === "duration-asc") {
+        if (a.duration_minutes == null) return b.duration_minutes == null ? 0 : 1;
+        if (b.duration_minutes == null) return -1;
+        return a.duration_minutes - b.duration_minutes;
+      }
+      if (sortBy === "duration-desc") {
+        if (a.duration_minutes == null) return b.duration_minutes == null ? 0 : 1;
+        if (b.duration_minutes == null) return -1;
+        return b.duration_minutes - a.duration_minutes;
+      }
       if (sortBy === "questions-asc") return a.total_questions - b.total_questions;
       if (sortBy === "questions-desc") return b.total_questions - a.total_questions;
       if (sortBy === "start-asc") return (a.start_time || "").localeCompare(b.start_time || "");
@@ -201,7 +209,7 @@ export default function ManageExamsPage() {
                       <div><dt className="text-xs text-slate-500">Scheduled start</dt><dd className="mt-1 text-slate-200">{formatDate(exam.start_time)}</dd></div>
                       <div><dt className="text-xs text-slate-500">Scheduled end</dt><dd className="mt-1 text-slate-200">{formatDate(exam.end_time)}</dd></div>
                       <div><dt className="text-xs text-slate-500">Questions in bank</dt><dd className="mt-1">{exam.assigned_question_count ?? "—"}</dd></div><div><dt className="text-xs text-slate-500">Questions per student</dt><dd className="mt-1">{exam.total_questions}</dd></div>
-                      <div><dt className="text-xs text-slate-500">Maximum time</dt><dd className="mt-1">{exam.duration_minutes} minutes</dd></div>
+                      <div><dt className="text-xs text-slate-500">Maximum time</dt><dd className="mt-1">{exam.duration_minutes == null ? "Question timers only" : `${exam.duration_minutes} minutes`}</dd></div>
                       <div><dt className="text-xs text-slate-500">Maximum marks</dt><dd className="mt-1">{exam.max_marks ?? "Not available"}</dd></div>
                       <div><dt className="text-xs text-slate-500">Exam ID</dt><dd className="mt-1">#{exam.id}</dd></div>
                     </dl>
