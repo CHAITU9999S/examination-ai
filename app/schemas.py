@@ -236,9 +236,9 @@ class ExamCreate(BaseModel):
         max_length=100
     )
 
-    duration_minutes: int = Field(gt=0)
+    duration_minutes: int | None = Field(default=None, gt=0)
 
-    total_questions: int = Field(gt=0)
+    total_questions: int | None = Field(default=None, gt=0)
 
     total_marks: float | None = Field(default=None, gt=0, allow_inf_nan=False)
 
@@ -269,24 +269,24 @@ class ExamCreate(BaseModel):
     @model_validator(mode="after")
     def check_schedule_times(self):
         selection_rules = self.selection_rules or {}
-        uses_type_difficulty_configuration = any(
-            key in selection_rules
-            for key in (
-                "group_counts",
-                "difficulty",
-                "difficulty_counts",
-                "question_type_counts",
-            )
-        )
-        if uses_type_difficulty_configuration and self.total_marks is not None:
+        group_counts = selection_rules.get("group_counts")
+        question_time_limits = selection_rules.get("question_time_limits") or {}
+        if self.duration_minutes is None and not question_time_limits:
             raise ValueError(
-                "Total Marks is configured through the selected type/difficulty groups; "
-                "do not enter a separate total."
+                "Configure an overall examination time, question-group time limits, or both."
             )
-        if not uses_type_difficulty_configuration and self.total_marks is None:
+        if self.total_questions is None and not group_counts:
             raise ValueError(
-                "Enter Total Marks when type/difficulty configuration is not selected."
+                "Enter a total question count or configure counts by question type and difficulty."
             )
+        if group_counts:
+            configured_count = sum(group_counts.values())
+            if self.total_questions is not None and configured_count != self.total_questions:
+                raise ValueError("Type/difficulty question counts must equal Total Questions.")
+            if configured_count <= 0:
+                raise ValueError("Configure at least one question in the type/difficulty groups.")
+        if self.total_marks is not None and self.total_questions is None and not group_counts:
+            raise ValueError("Total Questions is required when validating Total Marks.")
         if (self.start_time is None) != (self.end_time is None):
             raise ValueError(
                 "Enter both examination schedule times, or leave both empty."
