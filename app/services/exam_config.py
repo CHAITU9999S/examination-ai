@@ -144,13 +144,17 @@ def validate_exam_config(
     # EXAM DURATION
     # -------------------------------------
 
-    if (
+    if duration_minutes is not None and (
         isinstance(duration_minutes, bool)
         or not isinstance(duration_minutes, int)
         or duration_minutes <= 0
     ):
+        raise ValueError("Duration must be a positive integer when provided")
+
+    question_time_limits = (selection_rules or {}).get("question_time_limits", {})
+    if duration_minutes is None and not question_time_limits:
         raise ValueError(
-            "Duration must be a positive integer"
+            "Configure an overall examination duration or at least one question-group time limit."
         )
 
     # -------------------------------------
@@ -187,14 +191,12 @@ def validate_exam_config(
     # TOTAL QUESTION COUNT
     # -------------------------------------
 
-    if (
+    if total_questions is not None and (
         isinstance(total_questions, bool)
         or not isinstance(total_questions, int)
         or total_questions < 0
     ):
-        raise ValueError(
-            "Total questions must be a non-negative integer"
-        )
+        raise ValueError("Total questions must be a non-negative integer when provided")
 
     # -------------------------------------
     # QUESTION SELECTION RULES
@@ -212,6 +214,7 @@ def validate_exam_config(
             "difficulty_counts",
             "question_type_counts",
             "group_counts",
+            "question_time_limits",
         }
 
         if not set(selection_rules).issubset(allowed_keys):
@@ -246,8 +249,35 @@ def validate_exam_config(
                     raise ValueError(f"Invalid question type/difficulty group: {group}")
                 if isinstance(count, bool) or not isinstance(count, int) or count < 0:
                     raise ValueError("group_counts values must be non-negative integers.")
-            if sum(group_counts.values()) != total_questions:
+            configured_total = sum(group_counts.values())
+            if configured_total <= 0:
+                raise ValueError("group_counts must configure at least one question.")
+            if total_questions is not None and configured_total != total_questions:
                 raise ValueError("group_counts must add up to total_questions.")
+            total_questions = configured_total
+
+        question_time_limits = selection_rules.get("question_time_limits", {})
+        if question_time_limits:
+            if not isinstance(question_time_limits, dict):
+                raise ValueError("question_time_limits must be a dictionary.")
+            allowed_groups = {
+                f"{difficulty}|{question_type}"
+                for difficulty in VALID_DIFFICULTIES
+                for question_type in VALID_QUESTION_TYPES
+            }
+            for group, seconds in question_time_limits.items():
+                if group not in allowed_groups:
+                    raise ValueError(f"Invalid question timer group: {group}")
+                if (
+                    isinstance(seconds, bool)
+                    or not isinstance(seconds, int)
+                    or seconds < 1
+                    or seconds > 7200
+                ):
+                    raise ValueError("Question-group time limits must be whole seconds between 1 and 7200.")
+
+        if duration_minutes is None and not question_time_limits:
+            raise ValueError("At least one examination timer must be configured.")
 
         # Both distributions must be configured together.
         if has_difficulty_counts != has_type_counts:
