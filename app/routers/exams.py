@@ -2266,6 +2266,16 @@ def update_exam_question_marks(
         "revision_number": revision_count + 1,
     })
     try:
+        db.flush()
+        generate_session_question_ids(
+            exam=exam,
+            student_id=current_user.id,
+            db=db,
+        )
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(error))
+    try:
         db.commit()
     except IntegrityError:
         db.rollback()
