@@ -69,12 +69,13 @@ def test_valid_exam():
     assert exam.total_questions == 20
 
 
-def test_exam_requires_total_marks_without_type_difficulty_configuration():
+def test_exam_allows_per_question_marks_without_type_difficulty_configuration():
     data = valid_exam_data()
     data.pop("total_marks")
 
-    with pytest.raises(ValidationError):
-        ExamCreate(**data)
+    exam = ExamCreate(**data)
+
+    assert exam.total_marks is None
 
 
 def test_existing_type_difficulty_configuration_does_not_require_separate_total_marks():
