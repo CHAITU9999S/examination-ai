@@ -358,7 +358,15 @@ def copy_selected_bank_questions_to_exam(
             db.flush()
             for option in source.options:
                 db.add(Option(question_id=copied.id, option_text=option.option_text, is_correct=option.is_correct))
-            db.add(ExamQuestion(exam_id=exam.id, question_id=copied.id, question_order=order))
+            configured_time_limits = rules.get("question_time_limits", {})
+            source_type = getattr(source.question_type, "value", source.question_type)
+            timer_group = f"{source.difficulty}|{source_type}"
+            db.add(ExamQuestion(
+                exam_id=exam.id,
+                question_id=copied.id,
+                question_order=order,
+                question_time_limit_seconds=configured_time_limits.get(timer_group),
+            ))
         db.add(AdminActivityLog(actor_user_id=current_user.id, action="exam_questions_copied_from_banks", details={"exam_id": exam.id, "source_question_ids": [question.id for question in questions_to_add], "question_count": len(questions_to_add)}))
         db.commit()
     except Exception:
