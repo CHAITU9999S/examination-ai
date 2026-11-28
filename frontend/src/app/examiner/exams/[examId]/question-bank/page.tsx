@@ -734,11 +734,10 @@ export default function ExamQuestionBankPage() {
                   }} />
                   Use exact question counts by type and difficulty
                 </label>
-                {!useConfigGroupCounts && !usesLegacyTypeDifficulty && (
+                {!usesLegacyTypeDifficulty && (
                   <div className="mt-4">
-                    <label className="mb-2 block text-sm text-slate-300">Total Marks
+                    <label className="mb-2 block text-sm text-slate-300">Total Marks (optional)
                       <input
-                        required
                         type="number"
                         min="0.01"
                         step="0.01"
@@ -751,7 +750,7 @@ export default function ExamQuestionBankPage() {
                       />
                     </label>
                     <p className="mt-2 text-xs text-slate-400">
-                      Each student's randomized paper must contain exactly the configured number of questions and add up to this total.
+                      Question marks are set in Question Paper Marks Settings. When group counts are enabled, this total must match the configured groups' combined marks.
                     </p>
                   </div>
                 )}
