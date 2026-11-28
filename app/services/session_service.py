@@ -66,7 +66,8 @@ def _get_question_count(
     number = exam.total_questions
 
     if number is None:
-        number = available_count
+        group_counts = (exam.selection_rules or {}).get("group_counts")
+        number = sum(group_counts.values()) if isinstance(group_counts, dict) and group_counts else available_count
 
     if (
         isinstance(number, bool)
