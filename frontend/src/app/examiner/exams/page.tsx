@@ -424,7 +424,6 @@ export default function ExaminerExamsPage() {
                   step="1"
                   value={totalQuestions}
                   onChange={(event) => setTotalQuestions(event.target.value)}
-                  placeholder={useGroupCounts ? "Automatically calculated from group counts" : "Enter total question count"}
                   placeholder={useGroupCounts ? "Optional total to cross-check group counts" : "Enter total question count"}
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
                 />
