@@ -52,7 +52,7 @@ interface AssignedStudent extends Student {
 interface ExamConfiguration {
   title: string;
   subject: string;
-  duration_minutes: number;
+  duration_minutes: number | null;
   total_questions: number;
   total_marks?: number | null;
   randomize_questions: boolean;
@@ -398,8 +398,13 @@ export default function ExamQuestionBankPage() {
   async function updateExamConfiguration(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!examConfig) return;
-    let selectionRules: Record<string, unknown> = {};
-    let totalMarks: number | null = null;
+    const existingRules = examConfig.selection_rules || {};
+    let selectionRules: Record<string, unknown> = (
+      existingRules.question_time_limits
+        ? { question_time_limits: existingRules.question_time_limits }
+        : {}
+    );
+    let totalMarks: number | null = examConfig.total_marks == null ? null : Number(examConfig.total_marks);
     if (useConfigGroupCounts) {
       const parsed = Object.fromEntries(
         Object.entries(configGroupCounts).map(([key, value]) => [key, Number(value || 0)])
@@ -413,15 +418,12 @@ export default function ExamQuestionBankPage() {
         setError(`Question group counts must add up to ${examConfig.total_questions}. Current total: ${configuredTotal}.`);
         return;
       }
-      selectionRules = { group_counts: parsed };
+      selectionRules = { ...selectionRules, group_counts: parsed };
     } else if (usesLegacyTypeDifficulty) {
-      selectionRules = examConfig.selection_rules || {};
-    } else {
-      totalMarks = Number(examConfig.total_marks);
-      if (!Number.isFinite(totalMarks) || totalMarks <= 0) {
-        setError("Enter a positive Total Marks value when type/difficulty configuration is not selected.");
-        return;
-      }
+      selectionRules = { ...existingRules };
+    } else if (totalMarks !== null && (!Number.isFinite(totalMarks) || totalMarks <= 0)) {
+      setError("Total Marks must be a positive number when provided.");
+      return;
     }
 
     setWorking(true); setError(""); setMessage("");
@@ -432,7 +434,7 @@ export default function ExamQuestionBankPage() {
           ...examConfig,
           selection_rules: selectionRules,
           total_marks: totalMarks,
-          duration_minutes: Number(examConfig.duration_minutes),
+          duration_minutes: examConfig.duration_minutes == null ? null : Number(examConfig.duration_minutes),
           total_questions: Number(examConfig.total_questions),
           start_time: examConfig.start_time ? istDateTimeToIso(examConfig.start_time) : null,
           end_time: examConfig.end_time ? istDateTimeToIso(examConfig.end_time) : null,
@@ -650,7 +652,7 @@ export default function ExamQuestionBankPage() {
             <h1 className="text-3xl font-bold">{examConfig.title}</h1>
             <p className="mt-2 text-slate-400">{examConfig.subject || "No subject"}</p>
             <div className="mt-5 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg bg-slate-800 p-4"><p className="text-xs text-slate-400">Maximum time</p><p className="mt-1 font-semibold">{examConfig.duration_minutes} minutes</p></div>
+              <div className="rounded-lg bg-slate-800 p-4"><p className="text-xs text-slate-400">Maximum time</p><p className="mt-1 font-semibold">{examConfig.duration_minutes == null ? "Question timers only" : `${examConfig.duration_minutes} minutes`}</p></div>
               <div className="rounded-lg bg-slate-800 p-4"><p className="text-xs text-slate-400">Questions</p><p className="mt-1 font-semibold">{questions.length}</p></div>
               <div className="rounded-lg bg-slate-800 p-4"><p className="text-xs text-slate-400">Owner</p><p className="mt-1 font-semibold">{examConfig.created_by_name || "Another staff account"}</p><p className="text-xs capitalize text-slate-400">{examConfig.created_by_role || ""}</p></div>
             </div>
@@ -717,7 +719,7 @@ export default function ExamQuestionBankPage() {
                   <input required maxLength={100} value={examConfig.subject} onChange={(e) => setExamConfig((v) => v ? { ...v, subject: e.target.value } : v)} className={fieldClass} />
                 </label>
                 <label className="text-sm text-slate-300">Duration (minutes)
-                  <input required type="number" min="1" value={examConfig.duration_minutes} onChange={(e) => setExamConfig((v) => v ? { ...v, duration_minutes: Number(e.target.value) } : v)} className={fieldClass} />
+                  <input type="number" min="1" value={examConfig.duration_minutes == null ? "" : examConfig.duration_minutes} placeholder="Optional with question timers" onChange={(e) => setExamConfig((v) => v ? { ...v, duration_minutes: e.target.value === "" ? null : Number(e.target.value) } : v)} className={fieldClass} />
                 </label>
                 <label className="text-sm text-slate-300">Total questions
                   <input required type="number" min="1" value={examConfig.total_questions} onChange={(e) => setExamConfig((v) => v ? { ...v, total_questions: Number(e.target.value) } : v)} className={fieldClass} />
