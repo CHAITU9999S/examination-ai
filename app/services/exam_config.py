@@ -151,7 +151,10 @@ def validate_exam_config(
     ):
         raise ValueError("Duration must be a positive integer when provided")
 
-    question_time_limits = (selection_rules or {}).get("question_time_limits", {})
+    question_time_limits = (
+        selection_rules.get("question_time_limits", {})
+        if isinstance(selection_rules, dict) else {}
+    )
     if duration_minutes is None and not question_time_limits:
         raise ValueError(
             "Configure an overall examination duration or at least one question-group time limit."
