@@ -69,7 +69,7 @@ def create_exam(
             data.start_time,
             data.end_time,
             data.selection_rules,
-            data.total_questions,
+            data.total_questions if data.total_questions is not None else sum((data.selection_rules or {}).get("group_counts", {}).values()),
             data.gaze_tracking_sensitivity,
             data.max_tab_switch_warnings,
         )
@@ -84,7 +84,7 @@ def create_exam(
         title=data.title,
         subject=data.subject,
         duration_minutes=data.duration_minutes,
-        total_questions=data.total_questions,
+        total_questions=data.total_questions if data.total_questions is not None else sum((data.selection_rules or {}).get("group_counts", {}).values()) or None,
         total_marks=data.total_marks,
         randomize_questions=data.randomize_questions,
         selection_rules=data.selection_rules,
@@ -1039,17 +1039,34 @@ def assign_exam_questions(
             ExamQuestion.exam_id == exam_id,
         ).delete(synchronize_session=False)
 
+        configured_time_limits = (exam.selection_rules or {}).get("question_time_limits", {})
         for order, question_id in enumerate(question_ids, start=1):
+            question = next(item for item in questions if item.id == question_id)
+            question_type = getattr(question.question_type, "value", question.question_type)
+            group_key = f"{question.difficulty}|{question_type}"
             db.add(
                 ExamQuestion(
                     exam_id=exam_id,
                     question_id=question_id,
                     question_order=order,
+                    question_time_limit_seconds=configured_time_limits.get(group_key),
                 )
             )
 
         db.flush()
-        if not (exam.selection_rules or {}).get("group_counts") and exam.total_marks is not None:
+        configured_groups = (exam.selection_rules or {}).get("group_counts") or {}
+        if configured_groups and exam.total_marks is not None:
+            configured_maximum = sum(
+                marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
+                for group, count in configured_groups.items()
+            )
+            if not math.isclose(configured_maximum, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Total Marks ({exam.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).",
+                )
+        if not configured_groups and exam.total_marks is not None:
             try:
                 # Validate the requested question-count/marks combination before
                 # accepting the bank configuration.
@@ -1825,7 +1842,8 @@ def update_exam_configuration(
     try:
         validate_exam_config(
             data.duration_minutes, data.start_time, data.end_time,
-            data.selection_rules, data.total_questions,
+            data.selection_rules,
+            data.total_questions if data.total_questions is not None else sum((data.selection_rules or {}).get("group_counts", {}).values()),
             data.gaze_tracking_sensitivity, data.max_tab_switch_warnings,
         )
     except ValueError as error:
@@ -1835,7 +1853,8 @@ def update_exam_configuration(
         ExamQuestion, ExamQuestion.question_id == QuestionBank.id
     ).filter(ExamQuestion.exam_id == exam_id).all()
     assigned_count = len(assigned_questions)
-    if assigned_count < data.total_questions:
+    configured_question_count = data.total_questions if data.total_questions is not None else sum((data.selection_rules or {}).get("group_counts", {}).values()) or None
+    if configured_question_count is not None and assigned_count < configured_question_count:
         raise HTTPException(status_code=400, detail="The question bank does not contain enough questions for the updated configuration.")
     if data.subject and any(
         (question.subject or "").casefold() != data.subject.casefold()
@@ -1875,7 +1894,7 @@ def update_exam_configuration(
         exam.title = data.title
         exam.subject = data.subject
         exam.duration_minutes = data.duration_minutes
-        exam.total_questions = data.total_questions
+        exam.total_questions = configured_question_count
         exam.total_marks = data.total_marks
         exam.randomize_questions = data.randomize_questions
         exam.selection_rules = data.selection_rules
