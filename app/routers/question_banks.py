@@ -779,6 +779,14 @@ def use_bank_questions_in_exam(
         db.flush()
         for option in source.options:
             db.add(Option(question_id=copied.id, option_text=option.option_text, is_correct=option.is_correct))
-        db.add(ExamQuestion(exam_id=exam.id, question_id=copied.id, question_order=order))
+        configured_time_limits = (exam.selection_rules or {}).get("question_time_limits", {})
+        source_type = getattr(source.question_type, "value", source.question_type)
+        timer_group = f"{source.difficulty}|{source_type}"
+        db.add(ExamQuestion(
+            exam_id=exam.id,
+            question_id=copied.id,
+            question_order=order,
+            question_time_limit_seconds=configured_time_limits.get(timer_group),
+        ))
     db.commit()
     return {"message": "Selected questions were copied into the examination.", "exam_id": exam.id, "question_count": len(source_questions)}
