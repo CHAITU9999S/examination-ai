@@ -234,6 +234,33 @@ def generate_session_question_ids(
             "Examination selection rules must be a dictionary."
         )
 
+    configured_groups = rules.get("group_counts")
+    if configured_groups and exam.total_marks is not None:
+        missing_groups = [
+            group for group, count in configured_groups.items()
+            if count > 0 and (
+                group.split("|", 1)[1],
+                group.split("|", 1)[0],
+            ) not in marks_by_group
+        ]
+        if missing_groups:
+            raise ValueError(
+                "The assigned question bank does not contain every configured question group."
+            )
+        configured_maximum = sum(
+            marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
+            for group, count in configured_groups.items()
+        )
+        if not math.isclose(
+            configured_maximum,
+            float(exam.total_marks),
+            rel_tol=0,
+            abs_tol=0.0001,
+        ):
+            raise ValueError(
+                f"Total Marks ({exam.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g})."
+            )
+
     questions = _get_selection_question_pool(
         exam,
         questions,
