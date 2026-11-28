@@ -291,7 +291,7 @@ class Exam(Base):
 
     subject = Column(String(100), nullable=True)
 
-    duration_minutes = Column(Integer, nullable=False)
+    duration_minutes = Column(Integer, nullable=True)
 
     total_questions = Column(Integer, nullable=True)
 
