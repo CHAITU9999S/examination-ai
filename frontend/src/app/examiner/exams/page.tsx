@@ -425,8 +425,8 @@ export default function ExaminerExamsPage() {
                   value={totalQuestions}
                   onChange={(event) => setTotalQuestions(event.target.value)}
                   placeholder={useGroupCounts ? "Automatically calculated from group counts" : "Enter total question count"}
-                  disabled={useGroupCounts}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500 disabled:opacity-60"
+                  placeholder={useGroupCounts ? "Optional total to cross-check group counts" : "Enter total question count"}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -508,7 +508,12 @@ export default function ExaminerExamsPage() {
                 <input
                   type="checkbox"
                   checked={useGroupCounts}
-                  onChange={(event) => setUseGroupCounts(event.target.checked)}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    setUseGroupCounts(enabled);
+                    if (enabled) setTotalQuestions("");
+                    else if (!totalQuestions.trim()) setTotalQuestions("20");
+                  }}
                   className="h-4 w-4"
                 />
                 Configure each student's paper by question type and difficulty
