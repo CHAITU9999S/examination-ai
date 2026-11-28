@@ -158,3 +158,58 @@ def test_rejects_distribution_with_wrong_total():
             total_questions=4
 )
         
+
+
+
+def test_allows_question_group_timers_without_overall_duration():
+    rules = {
+        "question_time_limits": {
+            "easy|MCQ": 45,
+            "hard|long_answer": 180,
+        }
+    }
+
+    assert validate_exam_config(
+        None,
+        selection_rules=rules,
+        total_questions=3,
+    ) is True
+
+
+def test_allows_group_counts_to_define_total_questions_and_marks():
+    rules = {
+        "group_counts": {
+            "easy|MCQ": 2,
+            "hard|long_answer": 1,
+        },
+        "question_time_limits": {
+            "easy|MCQ": 45,
+            "hard|long_answer": 180,
+        },
+    }
+
+    assert validate_exam_config(
+        None,
+        selection_rules=rules,
+        total_questions=None,
+    ) is True
+
+
+def test_rejects_missing_overall_and_question_group_timers():
+    with pytest.raises(ValueError):
+        validate_exam_config(None)
+
+
+def test_rejects_invalid_question_group_timer():
+    rules = {
+        "question_time_limits": {
+            "easy|MCQ": 0,
+        }
+    }
+
+    with pytest.raises(ValueError):
+        validate_exam_config(
+            None,
+            selection_rules=rules,
+            total_questions=1,
+        )
