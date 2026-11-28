@@ -841,10 +841,14 @@ def add_exam_question(
             ExamQuestion.id.desc(),
         ).first()
         next_order = (last_assignment.question_order or 0) + 1 if last_assignment else 1
+        configured_time_limits = (exam.selection_rules or {}).get("question_time_limits", {})
         db.add(ExamQuestion(
             exam_id=exam_id,
             question_id=question.id,
             question_order=next_order,
+            question_time_limit_seconds=configured_time_limits.get(
+                f"{question.difficulty}|{question_type}"
+            ),
         ))
         _audit_exam_action(db, current_user.id, "exam_question_added", {
             "exam_id": exam_id,
@@ -1397,11 +1401,16 @@ def reuse_questions_from_previous_banks(
                 ))
             new_questions.append(copied)
 
+        configured_time_limits = (exam.selection_rules or {}).get("question_time_limits", {})
         for offset, copied in enumerate(new_questions, start=1):
+            copied_type = getattr(copied.question_type, "value", copied.question_type)
             db.add(ExamQuestion(
                 exam_id=exam_id,
                 question_id=copied.id,
                 question_order=last_order + offset,
+                question_time_limit_seconds=configured_time_limits.get(
+                    f"{copied.difficulty}|{copied_type}"
+                ),
             ))
         _audit_exam_action(db, current_user.id, "exam_questions_reused", {
             "exam_id": exam_id,
