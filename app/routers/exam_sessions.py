@@ -77,11 +77,11 @@ def get_current_utc_time() -> datetime:
 def get_remaining_seconds(
     session: ExamSession,
     now: datetime,
-) -> int:
-    remaining = (
-        normalize_to_naive_utc(session.expires_at) - now
-    ).total_seconds()
-
+) -> int | None:
+    expires_at = normalize_to_naive_utc(session.expires_at)
+    if expires_at is None:
+        return None
+    remaining = (expires_at - now).total_seconds()
     return max(0, ceil(remaining))
 
 
@@ -107,11 +107,15 @@ def expire_session_if_needed(
 
     expires_at = normalize_to_naive_utc(session.expires_at)
     if expires_at is None:
-        session.status = "expired"
-        session.exam_token_refresh_hash = None
-        db.commit()
-        db.refresh(session)
-        return True
+        exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
+        if exam_end is not None and now >= exam_end:
+            session.status = "expired"
+            session.exam_token_refresh_hash = None
+            db.commit()
+            db.refresh(session)
+            return True
+        # A null expires_at means the creator selected question timers only.
+        return False
 
     if now >= expires_at:
         if session.is_paused:
@@ -260,9 +264,12 @@ def validate_exam_token(
 
 def _start_exam_clock(session: ExamSession, exam: Exam, start_at: datetime) -> None:
     """Set the official exam clock from a server-controlled start timestamp."""
-    expires_at = start_at + timedelta(minutes=exam.duration_minutes)
+    expires_at = (
+        start_at + timedelta(minutes=exam.duration_minutes)
+        if exam.duration_minutes is not None else None
+    )
     exam_end = normalize_to_naive_utc(exam.end_time)
-    if exam_end is not None and exam_end < expires_at:
+    if exam_end is not None and (expires_at is None or exam_end < expires_at):
         expires_at = exam_end
     session.started_at = start_at
     session.expires_at = expires_at
@@ -437,12 +444,6 @@ def start_exam(
             detail="Exam schedule has ended.",
         )
 
-    if not exam.duration_minutes or exam.duration_minutes <= 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Exam duration is not configured correctly.",
-        )
-
     session = db.query(ExamSession).filter(
         ExamSession.exam_id == exam_id,
         ExamSession.student_id == current_user.id,
@@ -494,6 +495,19 @@ def start_exam(
             ).order_by(ExamSession.id.desc()).first()
             if session is None or expire_session_if_needed(session, db, get_current_utc_time()):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Could not create an exam session. Please try again.")
+
+    if exam.duration_minutes is None:
+        selected_ids = session.selected_question_ids or []
+        timed_count = db.query(ExamQuestion.question_id).filter(
+            ExamQuestion.exam_id == exam_id,
+            ExamQuestion.question_id.in_(selected_ids),
+            ExamQuestion.question_time_limit_seconds.isnot(None),
+        ).count() if selected_ids else 0
+        if not selected_ids or timed_count != len(selected_ids):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Every question in this paper must have a configured question-group time limit when no overall examination time is set.",
+            )
 
     # Rotate the opaque refresh token whenever a session is issued.
     # Only its SHA-256 digest is stored in the database.
