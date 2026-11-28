@@ -509,6 +509,19 @@ def start_exam(
                 detail="Every question in this paper must have a configured question-group time limit when no overall examination time is set.",
             )
 
+    if exam.duration_minutes is None:
+        selected_ids = session.selected_question_ids or []
+        timed_count = db.query(ExamQuestion.question_id).filter(
+            ExamQuestion.exam_id == exam_id,
+            ExamQuestion.question_id.in_(selected_ids),
+            ExamQuestion.question_time_limit_seconds.isnot(None),
+        ).count() if selected_ids else 0
+        if not selected_ids or timed_count != len(selected_ids):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Every question in this paper must have a configured question-group time limit when no overall examination time is set.",
+            )
+
     # Rotate the opaque refresh token whenever a session is issued.
     # Only its SHA-256 digest is stored in the database.
     refresh_token = create_exam_refresh_token()
@@ -608,10 +621,7 @@ def refresh_exam_access_token(
         else session.prestart_expires_at if session.status == "not_started"
         else None
     )
-    normalized_token_deadline = normalize_to_naive_utc(token_deadline)
-    if session.status not in ("not_started", "in_progress") or (
-        normalized_token_deadline is not None and now >= normalized_token_deadline
-    ):
+    if token_deadline is None or now >= normalize_to_naive_utc(token_deadline):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="The examination session is no longer active.",
@@ -645,7 +655,7 @@ def refresh_exam_access_token(
         exam_id=session.exam_id,
         student_id=session.student_id,
         session_id=session.id,
-        expires_at=normalized_token_deadline,
+        expires_at=normalize_to_naive_utc(token_deadline),
         auth_session_id=student.active_session_id,
     )
 
