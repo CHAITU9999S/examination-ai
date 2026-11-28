@@ -271,6 +271,15 @@ class ExamCreate(BaseModel):
         selection_rules = self.selection_rules or {}
         group_counts = selection_rules.get("group_counts")
         question_time_limits = selection_rules.get("question_time_limits") or {}
+        if group_counts is not None and (
+            not isinstance(group_counts, dict)
+            or not group_counts
+            or any(
+                isinstance(value, bool) or not isinstance(value, int) or value < 0
+                for value in group_counts.values()
+            )
+        ):
+            raise ValueError("Type/difficulty question counts must be non-negative whole numbers.")
         if self.duration_minutes is None and not question_time_limits:
             raise ValueError(
                 "Configure an overall examination time, question-group time limits, or both."
