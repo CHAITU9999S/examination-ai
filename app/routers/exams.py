@@ -1055,21 +1055,35 @@ def assign_exam_questions(
 
         db.flush()
         configured_groups = (exam.selection_rules or {}).get("group_counts") or {}
-        if configured_groups and exam.total_marks is not None:
-            configured_maximum = sum(
-                marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
-                for group, count in configured_groups.items()
-            )
-            if not math.isclose(configured_maximum, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
+        if configured_groups:
+            missing_groups = [
+                group for group, count in configured_groups.items()
+                if count > 0 and (
+                    group.split("|", 1)[1],
+                    group.split("|", 1)[0],
+                ) not in marks_by_group
+            ]
+            if missing_groups:
                 db.rollback()
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Total Marks ({exam.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).",
+                    detail="The assigned question bank does not contain enough questions for every configured type/difficulty group.",
                 )
-        if not configured_groups and exam.total_marks is not None:
+            if exam.total_marks is not None:
+                configured_maximum = sum(
+                    marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
+                    for group, count in configured_groups.items()
+                )
+                if not math.isclose(configured_maximum, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Total Marks ({exam.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).",
+                    )
+        if configured_groups or exam.total_marks is not None:
             try:
-                # Validate the requested question-count/marks combination before
-                # accepting the bank configuration.
+                # Validate exact group counts or the requested exact total marks
+                # before accepting the question-bank configuration.
                 generate_session_question_ids(
                     exam=exam,
                     student_id=current_user.id,
@@ -1865,6 +1879,28 @@ def update_exam_configuration(
             detail="The updated examination subject must match every question in its bank.",
         )
 
+    configured_groups = (data.selection_rules or {}).get("group_counts") or {}
+    if configured_groups and data.total_marks is not None:
+        marks_by_group = {}
+        for question in assigned_questions:
+            q_type = getattr(question.question_type, "value", question.question_type)
+            marks_by_group[(q_type, question.difficulty)] = float(question.marks or 0)
+        missing_groups = [
+            group for group, count in configured_groups.items()
+            if count > 0 and (
+                group.split("|", 1)[1],
+                group.split("|", 1)[0],
+            ) not in marks_by_group
+        ]
+        if missing_groups:
+            raise HTTPException(status_code=400, detail="The assigned question bank does not contain every configured question group.")
+        configured_maximum = sum(
+            marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
+            for group, count in configured_groups.items()
+        )
+        if not math.isclose(configured_maximum, float(data.total_marks), rel_tol=0, abs_tol=0.0001):
+            raise HTTPException(status_code=400, detail=f"Total Marks ({data.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).")
+
     snapshot = {
         "title": data.title,
         "subject": data.subject,
@@ -1898,6 +1934,13 @@ def update_exam_configuration(
         exam.total_marks = data.total_marks
         exam.randomize_questions = data.randomize_questions
         exam.selection_rules = data.selection_rules
+        configured_time_limits = (data.selection_rules or {}).get("question_time_limits", {})
+        for assignment, question in db.query(ExamQuestion, QuestionBank).join(
+            QuestionBank, QuestionBank.id == ExamQuestion.question_id
+        ).filter(ExamQuestion.exam_id == exam_id).all():
+            q_type = getattr(question.question_type, "value", question.question_type)
+            group_key = f"{question.difficulty}|{q_type}"
+            assignment.question_time_limit_seconds = configured_time_limits.get(group_key)
         exam.start_time = normalize_schedule_input_to_naive_utc(data.start_time)
         exam.end_time = normalize_schedule_input_to_naive_utc(data.end_time)
         exam.negative_marking = data.negative_marking
