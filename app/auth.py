@@ -125,7 +125,7 @@ def create_exam_access_token(
     exam_id: int,
     student_id: int,
     session_id: int,
-    expires_at: datetime,
+    expires_at: Optional[datetime],
     auth_session_id: Optional[str] = None,
 ) -> str:
     """
@@ -143,26 +143,28 @@ def create_exam_access_token(
             "Exam, student and session IDs must be positive integers"
         )
 
-    if not isinstance(expires_at, datetime):
-        raise ValueError("A valid examination expiry time is required")
-
-    if expires_at.tzinfo is None:
-        expires_at_utc = expires_at.replace(tzinfo=timezone.utc)
-    else:
-        expires_at_utc = expires_at.astimezone(timezone.utc)
-
-    now = datetime.now(timezone.utc)
-
-    if expires_at_utc <= now:
-        raise ValueError("Examination token expiry must be in the future")
+    if expires_at is not None and not isinstance(expires_at, datetime):
+        raise ValueError("Examination expiry time must be a valid datetime when provided")
 
     if EXAM_ACCESS_TOKEN_EXPIRE_MINUTES <= 0:
         raise ValueError("Exam access token lifetime must be positive")
 
-    token_expires_at = min(
-        now + timedelta(minutes=EXAM_ACCESS_TOKEN_EXPIRE_MINUTES),
-        expires_at_utc,
-    )
+    now = datetime.now(timezone.utc)
+    if expires_at is None:
+        # Question-timer-only exams have no single overall expiry timestamp.
+        # Access tokens still rotate on the normal short-lived token schedule.
+        token_expires_at = now + timedelta(minutes=EXAM_ACCESS_TOKEN_EXPIRE_MINUTES)
+    else:
+        if expires_at.tzinfo is None:
+            expires_at_utc = expires_at.replace(tzinfo=timezone.utc)
+        else:
+            expires_at_utc = expires_at.astimezone(timezone.utc)
+        if expires_at_utc <= now:
+            raise ValueError("Examination token expiry must be in the future")
+        token_expires_at = min(
+            now + timedelta(minutes=EXAM_ACCESS_TOKEN_EXPIRE_MINUTES),
+            expires_at_utc,
+        )
 
     payload = {
         "sub": str(student_id),
