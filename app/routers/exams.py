@@ -1905,7 +1905,7 @@ def update_exam_configuration(
         "title": data.title,
         "subject": data.subject,
         "duration_minutes": data.duration_minutes,
-        "total_questions": data.total_questions,
+        "total_questions": configured_question_count,
         "total_marks": data.total_marks,
         "randomize_questions": data.randomize_questions,
         "selection_rules": data.selection_rules,
