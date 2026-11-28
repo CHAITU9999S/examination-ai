@@ -8,7 +8,7 @@ import AdminSectionNavigation from "../components/AdminSectionNavigation";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 interface Exam {
-  id: number; title: string; subject?: string | null; duration_minutes: number;
+  id: number; title: string; subject?: string | null; duration_minutes: number | null;
   total_questions: number; start_time?: string | null; end_time?: string | null;
   published_at?: string | null;
   created_by_name?: string | null; created_by_role?: string | null; max_marks?: number | null;
@@ -65,8 +65,16 @@ export default function AdminExamsPage() {
     if (sort === "name-desc") return b.title.localeCompare(a.title);
     if (sort === "start-asc") return (a.start_time || "").localeCompare(b.start_time || "");
     if (sort === "start-desc") return (b.start_time || "").localeCompare(a.start_time || "");
-    if (sort === "duration-asc") return a.duration_minutes - b.duration_minutes;
-    if (sort === "duration-desc") return b.duration_minutes - a.duration_minutes;
+    if (sort === "duration-asc") {
+      if (a.duration_minutes == null) return b.duration_minutes == null ? 0 : 1;
+      if (b.duration_minutes == null) return -1;
+      return a.duration_minutes - b.duration_minutes;
+    }
+    if (sort === "duration-desc") {
+      if (a.duration_minutes == null) return b.duration_minutes == null ? 0 : 1;
+      if (b.duration_minutes == null) return -1;
+      return b.duration_minutes - a.duration_minutes;
+    }
     if (sort === "questions-asc") return (a.assigned_question_count ?? 0) - (b.assigned_question_count ?? 0);
     if (sort === "questions-desc") return (b.assigned_question_count ?? 0) - (a.assigned_question_count ?? 0);
     if (sort === "marks-asc") return (a.max_marks ?? -1) - (b.max_marks ?? -1);
@@ -97,7 +105,7 @@ export default function AdminExamsPage() {
                     <div><dt className="text-xs text-slate-500">Published</dt><dd className="mt-1">{formatDate(exam.published_at)}</dd></div>
                     <div><dt className="text-xs text-slate-500">Scheduled start</dt><dd className="mt-1">{formatDate(exam.start_time)}</dd></div>
                     <div><dt className="text-xs text-slate-500">Scheduled end</dt><dd className="mt-1">{formatDate(exam.end_time)}</dd></div>
-                    <div><dt className="text-xs text-slate-500">Questions in bank</dt><dd className="mt-1">{exam.assigned_question_count ?? "—"}</dd></div><div><dt className="text-xs text-slate-500">Questions per student</dt><dd className="mt-1">{exam.total_questions}</dd></div><div><dt className="text-xs text-slate-500">Maximum time</dt><dd className="mt-1">{exam.duration_minutes} minutes</dd></div>
+                    <div><dt className="text-xs text-slate-500">Questions in bank</dt><dd className="mt-1">{exam.assigned_question_count ?? "—"}</dd></div><div><dt className="text-xs text-slate-500">Questions per student</dt><dd className="mt-1">{exam.total_questions}</dd></div><div><dt className="text-xs text-slate-500">Maximum time</dt><dd className="mt-1">{exam.duration_minutes == null ? "Question timers only" : `${exam.duration_minutes} minutes`}</dd></div>
                     <div><dt className="text-xs text-slate-500">Maximum marks</dt><dd className="mt-1">{exam.max_marks ?? "Not available"}</dd></div><div><dt className="text-xs text-slate-500">Exam ID</dt><dd className="mt-1">#{exam.id}</dd></div>
                   </dl>
                   {exam.selection_rules?.group_counts && <p className="mt-4 text-xs text-slate-400">{Object.entries(exam.selection_rules.group_counts).filter(([,n]) => n > 0).map(([key,n]) => `${key.replace("|"," / ")}: ${n}`).join(" · ")}</p>}
