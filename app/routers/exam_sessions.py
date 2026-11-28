@@ -509,19 +509,6 @@ def start_exam(
                 detail="Every question in this paper must have a configured question-group time limit when no overall examination time is set.",
             )
 
-    if exam.duration_minutes is None:
-        selected_ids = session.selected_question_ids or []
-        timed_count = db.query(ExamQuestion.question_id).filter(
-            ExamQuestion.exam_id == exam_id,
-            ExamQuestion.question_id.in_(selected_ids),
-            ExamQuestion.question_time_limit_seconds.isnot(None),
-        ).count() if selected_ids else 0
-        if not selected_ids or timed_count != len(selected_ids):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Every question in this paper must have a configured question-group time limit when no overall examination time is set.",
-            )
-
     # Rotate the opaque refresh token whenever a session is issued.
     # Only its SHA-256 digest is stored in the database.
     refresh_token = create_exam_refresh_token()
