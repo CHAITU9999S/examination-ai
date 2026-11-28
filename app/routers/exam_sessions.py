@@ -608,7 +608,10 @@ def refresh_exam_access_token(
         else session.prestart_expires_at if session.status == "not_started"
         else None
     )
-    if token_deadline is None or now >= normalize_to_naive_utc(token_deadline):
+    normalized_token_deadline = normalize_to_naive_utc(token_deadline)
+    if session.status not in ("not_started", "in_progress") or (
+        normalized_token_deadline is not None and now >= normalized_token_deadline
+    ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="The examination session is no longer active.",
@@ -642,7 +645,7 @@ def refresh_exam_access_token(
         exam_id=session.exam_id,
         student_id=session.student_id,
         session_id=session.id,
-        expires_at=normalize_to_naive_utc(token_deadline),
+        expires_at=normalized_token_deadline,
         auth_session_id=student.active_session_id,
     )
 
