@@ -10,7 +10,7 @@ interface Exam {
   id: number;
   title: string;
   subject?: string | null;
-  duration_minutes: number;
+  duration_minutes: number | null;
   total_questions: number;
   max_marks?: number | null;
   created_by?: number | null;
@@ -69,8 +69,16 @@ export default function StaffExaminationsPage() {
     .sort((first, second) => {
       if (sortBy === "title-asc") return first.title.localeCompare(second.title);
       if (sortBy === "title-desc") return second.title.localeCompare(first.title);
-      if (sortBy === "duration-short") return first.duration_minutes - second.duration_minutes;
-      if (sortBy === "duration-long") return second.duration_minutes - first.duration_minutes;
+      if (sortBy === "duration-short") {
+        if (first.duration_minutes == null) return second.duration_minutes == null ? 0 : 1;
+        if (second.duration_minutes == null) return -1;
+        return first.duration_minutes - second.duration_minutes;
+      }
+      if (sortBy === "duration-long") {
+        if (first.duration_minutes == null) return second.duration_minutes == null ? 0 : 1;
+        if (second.duration_minutes == null) return -1;
+        return second.duration_minutes - first.duration_minutes;
+      }
       if (sortBy === "questions-low") return first.total_questions - second.total_questions;
       if (sortBy === "questions-high") return second.total_questions - first.total_questions;
       if (sortBy === "marks-low") return (first.max_marks ?? -1) - (second.max_marks ?? -1);
@@ -113,7 +121,7 @@ export default function StaffExaminationsPage() {
               <tbody>{visibleExams.map((exam) => <tr key={exam.id} className="border-b border-white/5 last:border-0">
                 <td className="px-4 py-4 font-semibold">{exam.title}</td><td className="px-4 py-4 text-slate-300">{exam.subject || "—"}</td>
                 <td className="px-4 py-4 text-slate-300"><span className="font-medium text-white">{exam.created_by_name || "Unknown"}</span><span className="mt-1 block text-xs capitalize text-slate-400">{exam.created_by_role || "—"}</span></td>
-                <td className="px-4 py-4 text-slate-300">{exam.duration_minutes} minutes</td><td className="px-4 py-4 text-slate-300">{exam.total_questions}</td><td className="px-4 py-4 text-slate-300">{exam.max_marks === null || exam.max_marks === undefined ? "Not available yet" : exam.max_marks}</td>
+                <td className="px-4 py-4 text-slate-300">{exam.duration_minutes == null ? "Question timers only" : `${exam.duration_minutes} minutes`}</td><td className="px-4 py-4 text-slate-300">{exam.total_questions}</td><td className="px-4 py-4 text-slate-300">{exam.max_marks === null || exam.max_marks === undefined ? "Not available yet" : exam.max_marks}</td>
                 <td className="px-4 py-4"><Link href={`/staff/examinations/${exam.id}`} className="rounded-lg bg-cyan-600/20 px-3 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-600/30">View Questions</Link></td>
               </tr>)}</tbody>
             </table></div>
