@@ -69,7 +69,7 @@ def create_exam(
             data.start_time,
             data.end_time,
             data.selection_rules,
-            data.total_questions if data.total_questions is not None else sum((data.selection_rules or {}).get("group_counts", {}).values()),
+            data.total_questions if data.total_questions is not None else sum(((data.selection_rules or {}).get("group_counts") or {}).values()),
             data.gaze_tracking_sensitivity,
             data.max_tab_switch_warnings,
         )
