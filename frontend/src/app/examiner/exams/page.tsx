@@ -16,6 +16,11 @@ const defaultGroupCounts: Record<string, string> = Object.fromEntries(
     questionTypes.map((type) => [`${difficulty}|${type}`, "0"])
   )
 );
+const defaultQuestionTimeLimits: Record<string, string> = Object.fromEntries(
+  difficultyLevels.flatMap((difficulty) =>
+    questionTypes.map((type) => [`${difficulty}|${type}`, ""])
+  )
+);
 
 function istDateTimeToIso(value: string) {
   const withSeconds = value.length === 16 ? `${value}:00` : value;
@@ -34,6 +39,7 @@ export default function ExaminerExamsPage() {
   const [subject, setSubject] = useState("");
   const [duration, setDuration] = useState("60");
   const [totalQuestions, setTotalQuestions] = useState("20");
+  const [questionTimeLimits, setQuestionTimeLimits] = useState<Record<string, string>>(defaultQuestionTimeLimits);
   const [totalMarks, setTotalMarks] = useState("");
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
@@ -100,6 +106,7 @@ export default function ExaminerExamsPage() {
     setSubject("");
     setDuration("60");
     setTotalQuestions("20");
+    setQuestionTimeLimits(defaultQuestionTimeLimits);
     setTotalMarks("");
     setStartTime("");
     setEndTime("");
@@ -118,9 +125,18 @@ export default function ExaminerExamsPage() {
     setError("");
     setMessage("");
 
-    const durationValue = Number(duration);
-    const questionCount = Number(totalQuestions);
-    const totalMarksValue = Number(totalMarks);
+    const durationValue = duration.trim() ? Number(duration) : null;
+    const totalMarksValue = totalMarks.trim() ? Number(totalMarks) : null;
+    const parsedGroupCounts = Object.fromEntries(
+      Object.entries(groupCounts).map(([key, value]) => [key, Number(value || 0)])
+    ) as Record<string, number>;
+    const configuredGroupTotal = Object.values(parsedGroupCounts).reduce((sum, value) => sum + value, 0);
+    const questionCount = useGroupCounts ? configuredGroupTotal : Number(totalQuestions);
+    const parsedQuestionTimes = Object.fromEntries(
+      Object.entries(questionTimeLimits)
+        .filter(([, value]) => value.trim() !== "")
+        .map(([key, value]) => [key, Number(value)])
+    ) as Record<string, number>;
     const sensitivity = Number(gazeSensitivity);
     const tabWarnings = Number(maxTabWarnings);
 
@@ -130,10 +146,10 @@ export default function ExaminerExamsPage() {
     }
 
     if (
-      !Number.isInteger(durationValue) ||
-      durationValue <= 0
+      durationValue !== null &&
+      (!Number.isInteger(durationValue) || durationValue <= 0)
     ) {
-      setError("Duration must be a positive whole number.");
+      setError("Overall examination time must be a positive whole number of minutes.");
       return;
     }
 
@@ -141,13 +157,33 @@ export default function ExaminerExamsPage() {
       !Number.isInteger(questionCount) ||
       questionCount <= 0
     ) {
-      setError("Question count must be a positive whole number.");
+      setError(useGroupCounts ? "Configure at least one question in the type/difficulty groups." : "Question count must be a positive whole number.");
       return;
     }
 
-    if (!useGroupCounts && (!Number.isFinite(totalMarksValue) || totalMarksValue <= 0)) {
-      setError("Total Marks must be a positive number when type/difficulty configuration is not selected.");
+    if (totalMarksValue !== null && (!Number.isFinite(totalMarksValue) || totalMarksValue <= 0)) {
+      setError("Total Marks must be a positive number when provided.");
       return;
+    }
+
+    if (Object.values(parsedQuestionTimes).some((value) => !Number.isInteger(value) || value < 1 || value > 7200)) {
+      setError("Each question-group time must be a whole number of seconds between 1 and 7200.");
+      return;
+    }
+
+    if (durationValue === null && Object.keys(parsedQuestionTimes).length === 0) {
+      setError("Configure an overall examination time, question-group time limits, or both.");
+      return;
+    }
+
+    if (durationValue === null && useGroupCounts) {
+      const untimedGroups = Object.entries(parsedGroupCounts)
+        .filter(([key, count]) => count > 0 && parsedQuestionTimes[key] === undefined)
+        .map(([key]) => key.replace("|", " / "));
+      if (untimedGroups.length) {
+        setError(`Add a question time limit for every selected group: ${untimedGroups.join(", ")}.`);
+        return;
+      }
     }
 
     if (Boolean(startTime) !== Boolean(endTime)) {
@@ -197,19 +233,18 @@ export default function ExaminerExamsPage() {
 
     let selectionRules: Record<string, unknown> = {};
     if (useGroupCounts) {
-      const parsedGroups = Object.fromEntries(
-        Object.entries(groupCounts).map(([key, value]) => [key, Number(value || 0)])
-      ) as Record<string, number>;
-      const configuredTotal = Object.values(parsedGroups).reduce((sum, value) => sum + value, 0);
-      if (Object.values(parsedGroups).some((value) => !Number.isInteger(value) || value < 0)) {
+      if (Object.values(parsedGroupCounts).some((value) => !Number.isInteger(value) || value < 0)) {
         setError("Every type/difficulty count must be a non-negative whole number.");
         return;
       }
-      if (configuredTotal !== questionCount) {
-        setError(`The type/difficulty counts must add up to ${questionCount} questions. Current total: ${configuredTotal}.`);
+      if (totalQuestions.trim() && Number(totalQuestions) !== configuredGroupTotal) {
+        setError(`Total Questions must equal the type/difficulty group total (${configuredGroupTotal}).`);
         return;
       }
-      selectionRules = { group_counts: parsedGroups };
+      selectionRules.group_counts = parsedGroupCounts;
+    }
+    if (Object.keys(parsedQuestionTimes).length) {
+      selectionRules.question_time_limits = parsedQuestionTimes;
     }
 
     setCreating(true);
@@ -223,7 +258,7 @@ export default function ExaminerExamsPage() {
         subject: subject.trim(),
         duration_minutes: durationValue,
         total_questions: questionCount,
-        total_marks: useGroupCounts ? null : totalMarksValue,
+        total_marks: totalMarksValue,
         start_time: startIso,
         end_time: endIso,
         randomize_questions: randomizeQuestions,
@@ -364,35 +399,34 @@ export default function ExaminerExamsPage() {
 
               <div>
                 <label htmlFor="duration" className="mb-2 block text-sm font-medium">
-                  Duration (minutes)
+                  Overall examination time (minutes, optional)
                 </label>
-
                 <input
                   id="duration"
                   type="number"
                   min="1"
                   step="1"
-                  required
                   value={duration}
                   onChange={(event) => setDuration(event.target.value)}
+                  placeholder="Leave blank to use question-group timers"
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
                 />
               </div>
 
               <div>
                 <label htmlFor="totalQuestions" className="mb-2 block text-sm font-medium">
-                  Total questions
+                  Total questions (optional with group counts)
                 </label>
-
                 <input
                   id="totalQuestions"
                   type="number"
                   min="1"
                   step="1"
-                  required
                   value={totalQuestions}
                   onChange={(event) => setTotalQuestions(event.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
+                  placeholder={useGroupCounts ? "Automatically calculated from group counts" : "Enter total question count"}
+                  disabled={useGroupCounts}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500 disabled:opacity-60"
                 />
               </div>
 
@@ -479,26 +513,24 @@ export default function ExaminerExamsPage() {
                 />
                 Configure each student's paper by question type and difficulty
               </label>
-              {!useGroupCounts && (
-                <div className="mt-4">
-                  <label htmlFor="totalMarks" className="mb-2 block text-sm font-medium">
-                    Total Marks
-                  </label>
-                  <input
-                    id="totalMarks"
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    required
-                    value={totalMarks}
-                    onChange={(event) => setTotalMarks(event.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
-                  />
-                  <p className="mt-2 text-xs text-slate-400">
-                    Every student's randomized paper will contain exactly {totalQuestions || "the specified"} questions and add up to this total.
-                  </p>
-                </div>
-              )}
+              <div className="mt-4">
+                <label htmlFor="totalMarks" className="mb-2 block text-sm font-medium">
+                  Total Marks (optional)
+                </label>
+                <input
+                  id="totalMarks"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={totalMarks}
+                  onChange={(event) => setTotalMarks(event.target.value)}
+                  placeholder="Leave blank to use the selected questions' marks"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
+                />
+                <p className="mt-2 text-xs text-slate-400">
+                  Question marks are taken from the question bank. Marks must be equal within each question type and difficulty group. If you enter Total Marks with group counts, it must equal the configured groups' combined marks.
+                </p>
+              </div>
               {useGroupCounts && (
                 <div className="mt-4 overflow-x-auto">
                   <p className="mb-3 text-xs text-slate-400">
@@ -540,6 +572,48 @@ export default function ExaminerExamsPage() {
                   </p>
                 </div>
               )}
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-slate-800/60 p-5">
+              <h3 className="font-semibold">Question Time Limits</h3>
+              <p className="mt-2 text-xs text-slate-400">
+                Set a separate time limit in seconds for each question type and difficulty group. Leave a group blank if it should not have an individual timer. When overall examination time is blank, every question selected for the paper must have a group timer.
+              </p>
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[720px] text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-white/10 text-slate-400">
+                      <th className="p-2">Difficulty</th>
+                      {questionTypes.map((type) => <th key={type} className="p-2">{type}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {difficultyLevels.map((level) => (
+                      <tr key={level} className="border-b border-white/5">
+                        <th className="p-2 capitalize text-slate-300">{level}</th>
+                        {questionTypes.map((type) => {
+                          const key = `${level}|${type}`;
+                          return (
+                            <td key={key} className="p-2">
+                              <input
+                                type="number"
+                                min="1"
+                                max="7200"
+                                step="1"
+                                value={questionTimeLimits[key] ?? ""}
+                                onChange={(event) => setQuestionTimeLimits((current) => ({ ...current, [key]: event.target.value }))}
+                                placeholder="Seconds"
+                                className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-white"
+                                aria-label={`${level} ${type} time limit in seconds`}
+                              />
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             {proctoringEnabled && (
