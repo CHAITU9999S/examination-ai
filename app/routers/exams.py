@@ -2249,13 +2249,17 @@ def update_exam_question_marks(
 
     existing_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
     existing_marks = existing_rules.get("marks_by_group", {})
-    current_marks = {
-        key: float(existing_marks.get(key, group_questions[0].marks or 0))
-        for key, group_questions in current_groups.items()
-    }
+    if not isinstance(existing_marks, dict):
+        existing_marks = {}
     changed = any(
-        not math.isclose(current_marks[key], cleaned_marks[key], rel_tol=0, abs_tol=0.0001)
-        for key in current_groups
+        not math.isclose(
+            float(existing_marks.get(key, question.marks or 0)),
+            cleaned_marks[key],
+            rel_tol=0,
+            abs_tol=0.0001,
+        )
+        for key, group_questions in current_groups.items()
+        for question in group_questions
     )
     if not changed:
         return {"message": "The question marks are already set to these values.", "revisions_used": db.query(ExamQuestionMarksRevision).filter(ExamQuestionMarksRevision.exam_id == exam_id).count()}
