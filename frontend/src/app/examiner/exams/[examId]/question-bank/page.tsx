@@ -127,7 +127,6 @@ export default function ExamQuestionBankPage() {
   const [questionMarksLocked, setQuestionMarksLocked] = useState(false);
   const [questionSettingsDrafts, setQuestionSettingsDrafts] = useState<Record<number, QuestionSettingsDraft>>({});
   const [useConfigGroupCounts, setUseConfigGroupCounts] = useState(false);
-  const [useAllConfigQuestions, setUseAllConfigQuestions] = useState(false);
   const [useConfigOverallTimer, setUseConfigOverallTimer] = useState(true);
   const [useConfigQuestionTimers, setUseConfigQuestionTimers] = useState(false);
   const [configQuestionTimeLimits, setConfigQuestionTimeLimits] = useState<Record<string, string>>({});
@@ -218,7 +217,6 @@ export default function ExamQuestionBankPage() {
         "question_type_counts",
       ].some((key) => Object.prototype.hasOwnProperty.call(savedRules, key));
       setUseConfigGroupCounts(Boolean(savedGroupCounts));
-      setUseAllConfigQuestions(config.total_questions == null && !savedGroupCounts && !hasLegacyTypeDifficulty);
       setUseConfigOverallTimer(config.duration_minutes != null);
       const savedQuestionTimes = savedRules.question_time_limits as Record<string, number> | undefined;
       setUseConfigQuestionTimers(Boolean(savedQuestionTimes && Object.keys(savedQuestionTimes).length));
@@ -424,6 +422,11 @@ export default function ExamQuestionBankPage() {
       setError("Select an overall examination timer, question timers, or both.");
       return;
     }
+    const totalQuestionCount = Number(examConfig.total_questions);
+    if (!Number.isInteger(totalQuestionCount) || totalQuestionCount <= 0) {
+      setError("Total number of questions must be a positive whole number.");
+      return;
+    }
     const existingRules = examConfig.selection_rules || {};
     let selectionRules: Record<string, unknown> = {
       ...(existingRules.marks_by_group ? { marks_by_group: existingRules.marks_by_group } : {}),
@@ -439,7 +442,7 @@ export default function ExamQuestionBankPage() {
         return;
       }
       const configuredTotal = Object.values(parsed).reduce((sum, value) => sum + value, 0);
-      if (configuredTotal !== Number(examConfig.total_questions)) {
+      if (configuredTotal !== totalQuestionCount) {
         setError(`Question group counts must add up to ${examConfig.total_questions}. Current total: ${configuredTotal}.`);
         return;
       }
@@ -462,7 +465,7 @@ export default function ExamQuestionBankPage() {
           selection_rules: selectionRules,
           total_marks: totalMarks,
           duration_minutes: useConfigOverallTimer ? (examConfig.duration_minutes == null ? null : Number(examConfig.duration_minutes)) : null,
-          total_questions: useAllConfigQuestions ? null : Number(examConfig.total_questions),
+          total_questions: totalQuestionCount,
           start_time: examConfig.start_time ? istDateTimeToIso(examConfig.start_time) : null,
           end_time: examConfig.end_time ? istDateTimeToIso(examConfig.end_time) : null,
         }),
@@ -748,9 +751,9 @@ export default function ExamQuestionBankPage() {
                 {useConfigOverallTimer && <label className="text-sm text-slate-300">Overall examination time (minutes)
                   <input required type="number" min="1" value={examConfig.duration_minutes == null ? "" : examConfig.duration_minutes} placeholder="Enter total examination time" onChange={(e) => setExamConfig((v) => v ? { ...v, duration_minutes: e.target.value === "" ? null : Number(e.target.value) } : v)} className={fieldClass} />
                 </label>}
-                {!useAllConfigQuestions && <label className="text-sm text-slate-300">Total questions
-                  <input required type="number" min="1" value={examConfig.total_questions ?? ""} onChange={(e) => setExamConfig((v) => v ? { ...v, total_questions: e.target.value === "" ? null : Number(e.target.value) } : v)} className={fieldClass} />
-                </label>}
+                <label className="text-sm text-slate-300">Total number of questions
+                  <input required type="number" min="1" step="1" value={examConfig.total_questions ?? ""} onChange={(e) => setExamConfig((v) => v ? { ...v, total_questions: e.target.value === "" ? null : Number(e.target.value) } : v)} className={fieldClass} />
+                </label>
 
               </div>
               <div className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
@@ -763,20 +766,17 @@ export default function ExamQuestionBankPage() {
                   <p className="mb-3 text-xs text-slate-400">Enter question-group time limits in seconds. Leave unused groups blank.</p>
                   <table className="w-full min-w-[720px] text-left text-xs"><thead><tr className="border-b border-white/10 text-slate-400"><th className="p-2">Difficulty</th>{configQuestionTypes.map((type) => <th key={type} className="p-2">{type}</th>)}</tr></thead><tbody>{configDifficulties.map((level) => <tr key={level} className="border-b border-white/5"><th className="p-2 capitalize">{level}</th>{configQuestionTypes.map((type) => { const key = level + "|" + type; return <td key={key} className="p-2"><input type="number" min="1" max="7200" step="1" value={configQuestionTimeLimits[key] ?? ""} onChange={(e) => setConfigQuestionTimeLimits((current) => ({ ...current, [key]: e.target.value }))} placeholder="Seconds" className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-white" /></td>; })}</tr>)}</tbody></table>
                 </div>}
-                <label className="mb-4 flex items-center gap-3 text-sm text-slate-200">
-                  <input type="checkbox" checked={useAllConfigQuestions} onChange={(e) => { setUseAllConfigQuestions(e.target.checked); if (e.target.checked) { setUseConfigGroupCounts(false); setUsesLegacyTypeDifficulty(false); } }} />
-                  Use all questions added to this examination
-                </label>
-                {useAllConfigQuestions && <p className="mb-4 text-xs text-cyan-300">Every question in the examination bank will be included in each student&apos;s paper. You can add any number of questions from question banks; an individual source question can be added only once.</p>}
-                <label className="flex items-center gap-3 text-sm text-slate-200">
-                  <input type="checkbox" checked={useConfigGroupCounts} disabled={useAllConfigQuestions} onChange={(e) => {
-                    setUseConfigGroupCounts(e.target.checked);
-                    setUsesLegacyTypeDifficulty(false);
-                    if (e.target.checked) setUseAllConfigQuestions(false);
-                  }} />
-                  Use exact question counts by type and difficulty
-                </label>
-                {!useAllConfigQuestions && !usesLegacyTypeDifficulty && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="flex items-center gap-2 text-sm text-slate-200">
+                    <input type="radio" name="editQuestionMode" checked={!useConfigGroupCounts && !usesLegacyTypeDifficulty} onChange={() => { setUseConfigGroupCounts(false); setUsesLegacyTypeDifficulty(false); }} />
+                    Select a total number of questions (any type and difficulty)
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-slate-200">
+                    <input type="radio" name="editQuestionMode" checked={useConfigGroupCounts} onChange={() => { setUseConfigGroupCounts(true); setUsesLegacyTypeDifficulty(false); }} />
+                    Select question counts by type and difficulty
+                  </label>
+                </div>
+                {!usesLegacyTypeDifficulty && (
                   <div className="mt-4">
                     <label className="mb-2 block text-sm text-slate-300">Total Marks (optional)
                       <input
@@ -796,12 +796,12 @@ export default function ExamQuestionBankPage() {
                     </p>
                   </div>
                 )}
-                {!useAllConfigQuestions && usesLegacyTypeDifficulty && !useConfigGroupCounts && (
+                {usesLegacyTypeDifficulty && !useConfigGroupCounts && (
                   <p className="mt-3 text-xs text-slate-400">
                     This examination uses its existing type/difficulty configuration. It will be preserved when you save.
                   </p>
                 )}
-                {useConfigGroupCounts && !useAllConfigQuestions && (
+                {useConfigGroupCounts && (
                   <div className="mt-4 overflow-x-auto">
                     <table className="w-full min-w-[720px] text-left text-xs">
                       <thead><tr className="border-b border-white/10 text-slate-400"><th className="p-2">Difficulty</th>{configQuestionTypes.map((type) => <th key={type} className="p-2">{type}</th>)}</tr></thead>
@@ -815,7 +815,8 @@ export default function ExamQuestionBankPage() {
                         </tr>
                       ))}</tbody>
                     </table>
-                    <p className="mt-2 text-xs text-cyan-300">Configured: {Object.values(configGroupCounts).reduce((sum, value) => sum + (Number(value) || 0), 0)} / {examConfig.total_questions}</p>
+                    <p className="mt-2 text-xs text-cyan-300">Configured group total: {Object.values(configGroupCounts).reduce((sum, value) => sum + (Number(value) || 0), 0)} / {examConfig.total_questions}</p>
+                    <p className="mt-2 text-xs text-slate-400">Only groups with a positive count are eligible. The examination question bank may contain additional eligible questions; the paper uses the configured count from each group.</p>
                   </div>
                 )}
               </div>
