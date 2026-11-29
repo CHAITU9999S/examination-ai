@@ -7,6 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.services.exam_marks import get_question_maximum_marks
 from app.dependencies import get_current_user
 from app.models import Answer, Exam, ExamAssignment, ExamSession, Option, QuestionBank, Result, User
 from app.services.exam_config import normalize_to_naive_utc
@@ -469,7 +470,7 @@ def get_my_ended_exam_paper(
             "question_id": question.id,
             "question_text": question.question_text,
             "question_type": getattr(question.question_type, "value", question.question_type),
-            "maximum_marks": float(question.marks or 0),
+            "maximum_marks": get_question_maximum_marks(exam, question),
             "negative_marks": float(question.negative_marks or 0),
             "awarded_marks": answer.awarded_marks if answer and published_result else None,
             "student_answer": answer.answer_text if answer else None,
@@ -604,7 +605,7 @@ def get_admin_student_assigned_paper(
             "question_text": question.question_text,
             "question_type": getattr(question.question_type, "value", question.question_type),
             "difficulty": question.difficulty,
-            "maximum_marks": float(question.marks or 0),
+            "maximum_marks": get_question_maximum_marks(exam, question),
             "negative_marks": float(question.negative_marks or 0),
             "awarded_marks": float(answer.awarded_marks) if answer is not None and answer.awarded_marks is not None else None,
             "student_answer": answer.answer_text if answer is not None else None,

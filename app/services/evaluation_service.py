@@ -16,6 +16,7 @@ from app.models import (
     Result,
 )
 from app.services.subjective_grading import auto_generate_ai_suggestions
+from app.services.exam_marks import get_question_maximum_marks
 
 
 # ==========================================
@@ -232,7 +233,7 @@ def evaluate_objective_answer(
         )
 
     if is_correct:
-        return float(question.marks)
+        return get_question_maximum_marks(exam, question)
 
     return -negative_marks
 
@@ -440,9 +441,13 @@ def calculate_session_result(
                 ),
             }
 
-        # Total marks include every selected question.
+        exam = db.query(Exam).filter(Exam.id == session.exam_id).first()
+        if exam is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Examination not found.")
+
+        # Total marks include the configured maximum for every selected question.
         total_marks = sum(
-            float(question_map[question_id].marks or 0)
+            get_question_maximum_marks(exam, question_map[question_id])
             for question_id in question_ids
         )
 
@@ -479,7 +484,7 @@ def calculate_session_result(
             question_scores.append({
                 "question_id": question_id,
                 "question_type": question_type,
-                "maximum_marks": float(question.marks or 0),
+                "maximum_marks": get_question_maximum_marks(exam, question),
                 "awarded_marks": awarded,
                 "status": grading_status,
             })

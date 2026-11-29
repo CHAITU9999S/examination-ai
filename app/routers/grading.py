@@ -23,6 +23,7 @@ from app.services.subjective_grading import (
     approve_subjective_marks,
     generate_ai_grading_suggestion,
 )
+from app.services.exam_marks import get_question_maximum_marks
 
 
 router = APIRouter(
@@ -381,7 +382,7 @@ def get_all_pending_subjective_answers(
                     else None
                 ),
                 "marks": question.marks,
-                "maximum_marks": question.marks,
+                "maximum_marks": get_question_maximum_marks(exam, question),
                 "awarded_marks": answer.awarded_marks,
                 "result_published": bool(result and result.is_published),
                 "ai_suggested_marks": answer.ai_suggested_marks,
@@ -468,7 +469,7 @@ def get_pending_subjective_answers(
                     if answer.image_path
                     else None
                 ),
-                "maximum_marks": question.marks,
+                "maximum_marks": get_question_maximum_marks(exam, question),
                 "model_answer": question.model_answer_text,
                 "examiner_feedback": answer.examiner_feedback,
                 "image_annotations": answer.image_annotations or [],
@@ -724,7 +725,7 @@ def grade_subjective_answer(
             detail="Image annotations are allowed only for image answers.",
         )
 
-    maximum_marks = float(question.marks or 0)
+    maximum_marks = get_question_maximum_marks(exam, question)
 
     if not math.isfinite(maximum_marks) or maximum_marks < 0:
         raise HTTPException(
@@ -877,7 +878,7 @@ def get_session_answer_review(
             "expected_answer_image_url": f"/questions/{question.id}/expected-answer-image" if question.expected_answer_image_data else None,
             "question_type": question_type_value,
             "difficulty": question.difficulty,
-            "maximum_marks": question.marks,
+            "maximum_marks": get_question_maximum_marks(exam, question),
             "negative_marks": question.negative_marks,
             "expected_answer": question.expected_answer,
             "model_answer_text": question.model_answer_text,
@@ -1116,7 +1117,7 @@ def bulk_grade_session_answers(
                     detail="Bulk grading accepts subjective answers only.",
                 )
 
-            maximum_marks = float(question.marks or 0)
+            maximum_marks = get_question_maximum_marks(exam, question)
             if item.awarded_marks > maximum_marks:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,

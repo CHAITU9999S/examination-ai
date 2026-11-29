@@ -44,6 +44,7 @@ from app.services.session_service import (
     get_or_create_session_question_ids,
 )
 from app.services.evaluation_service import evaluate_exam_session
+from app.services.exam_marks import get_question_maximum_marks
 
 
 router = APIRouter(
@@ -330,7 +331,8 @@ def _build_exam_summary(session: ExamSession, exam: Exam, db: Session) -> dict:
     for question in questions:
         question_type = getattr(question.question_type, "value", question.question_type)
         breakdown[question_type] = breakdown.get(question_type, 0) + 1
-        maximum_marks += float(question.marks or 0)
+        question_maximum = get_question_maximum_marks(exam, question)
+        maximum_marks += question_maximum
         negative_per_question = abs(float(question.negative_marks or 0)) if exam.negative_marking else 0.0
         negative_marks += negative_per_question
         group_key = (question_type, str(question.difficulty or "unspecified"))
@@ -339,7 +341,7 @@ def _build_exam_summary(session: ExamSession, exam: Exam, db: Session) -> dict:
                 "question_type": question_type,
                 "difficulty": group_key[1],
                 "count": 0,
-                "positive_marks_per_question": float(question.marks or 0),
+                "positive_marks_per_question": question_maximum,
                 "negative_marks_per_question": negative_per_question,
             }
         marking_groups[group_key]["count"] += 1
@@ -1093,7 +1095,7 @@ def get_exam_paper(
                 "value",
                 question.question_type,
             ),
-            "marks": question.marks,
+            "marks": get_question_maximum_marks(exam, question),
             "negative_marks": question.negative_marks,
             "question_time_limit_seconds": (
                 exam_question.question_time_limit_seconds

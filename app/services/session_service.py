@@ -421,7 +421,7 @@ def generate_session_question_ids(
             difficulty_counts=difficulty_counts,
             question_type_counts=question_type_counts,
             group_counts=group_counts,
-            randomize=True,
+            randomize=bool(exam.randomize_questions),
             seed_salt=seed_salt,
         )
         if frozenset(candidate) not in used_papers:
@@ -440,13 +440,22 @@ def generate_session_question_ids(
             difficulty_counts=difficulty_counts,
             question_type_counts=question_type_counts,
             group_counts=group_counts,
-            randomize=True,
+            randomize=bool(exam.randomize_questions),
             seed_salt=10000,
         )
 
     if not exam.randomize_questions:
         question_order = {question_id: index for index, question_id in enumerate(question_ids)}
         selected_ids.sort(key=lambda question_id: question_order[question_id])
+
+    marks_by_group = rules.get("marks_by_group")
+    if marks_by_group is not None:
+        for question_id in selected_ids:
+            details = question_details[question_id]
+            group_key = f"{_enum_value(details.get('difficulty'))}|{_enum_value(details.get('question_type'))}"
+            value = marks_by_group.get(group_key) if isinstance(marks_by_group, dict) else None
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                raise ValueError(f"Maximum marks must be configured in Examination Settings for {group_key}.")
 
     if len(selected_ids) != question_count:
         raise ValueError(

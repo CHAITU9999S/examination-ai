@@ -21,6 +21,11 @@ const defaultQuestionTimeLimits: Record<string, string> = Object.fromEntries(
     questionTypes.map((type) => [`${difficulty}|${type}`, ""])
   )
 );
+const defaultGroupMarks: Record<string, string> = Object.fromEntries(
+  difficultyLevels.flatMap((difficulty) =>
+    questionTypes.map((type) => [`${difficulty}|${type}`, ""])
+  )
+);
 
 function istDateTimeToIso(value: string) {
   const withSeconds = value.length === 16 ? `${value}:00` : value;
@@ -44,13 +49,14 @@ export default function ExaminerExamsPage() {
   const [questionTimeLimits, setQuestionTimeLimits] = useState<Record<string, string>>(defaultQuestionTimeLimits);
   const [totalMarks, setTotalMarks] = useState("");
   const [marksMode, setMarksMode] = useState<"total" | "question_groups">("question_groups");
+  const [groupMarks, setGroupMarks] = useState<Record<string, string>>(defaultGroupMarks);
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [negativeMarking, setNegativeMarking] = useState(false);
   const [proctoringEnabled, setProctoringEnabled] = useState(true);
   const [gazeSensitivity, setGazeSensitivity] = useState("0.5");
   const [maxTabWarnings, setMaxTabWarnings] = useState("3");
-  const [, setRandomizeQuestions] = useState(true);
+  const [randomizeQuestions, setRandomizeQuestions] = useState(true);
   const [useGroupCounts, setUseGroupCounts] = useState(false);
   const [groupCounts, setGroupCounts] = useState<Record<string, string>>(defaultGroupCounts);
 
@@ -114,6 +120,7 @@ export default function ExaminerExamsPage() {
     setQuestionTimeLimits(defaultQuestionTimeLimits);
     setTotalMarks("");
     setMarksMode("question_groups");
+    setGroupMarks(defaultGroupMarks);
     setStartTime("");
     setEndTime("");
     setNegativeMarking(false);
@@ -133,6 +140,9 @@ export default function ExaminerExamsPage() {
 
     const durationValue = useOverallTimer && duration.trim() ? Number(duration) : null;
     const totalMarksValue = marksMode === "total" && totalMarks.trim() ? Number(totalMarks) : null;
+    const parsedGroupMarks = Object.fromEntries(
+      Object.entries(groupMarks).filter(([, value]) => value.trim() !== "").map(([key, value]) => [key, Number(value)])
+    ) as Record<string, number>;
     const parsedGroupCounts = Object.fromEntries(
       Object.entries(groupCounts).map(([key, value]) => [key, Number(value || 0)])
     ) as Record<string, number>;
@@ -170,6 +180,19 @@ export default function ExaminerExamsPage() {
     if (marksMode === "total" && (totalMarksValue === null || !Number.isFinite(totalMarksValue) || totalMarksValue <= 0)) {
       setError("Enter a positive Total Marks value.");
       return;
+    }
+    if (marksMode === "question_groups") {
+      if (!Object.keys(parsedGroupMarks).length || Object.values(parsedGroupMarks).some((value) => !Number.isFinite(value) || value <= 0)) {
+        setError("Enter positive marks for the question type/difficulty groups used by this examination.");
+        return;
+      }
+      if (useGroupCounts) {
+        const unmarkedGroups = Object.entries(parsedGroupCounts).filter(([key, count]) => count > 0 && parsedGroupMarks[key] === undefined).map(([key]) => key.replace("|", " / "));
+        if (unmarkedGroups.length) {
+          setError(`Enter marks for every selected question group: ${unmarkedGroups.join(", ")}.`);
+          return;
+        }
+      }
     }
 
     if (Object.values(parsedQuestionTimes).some((value) => !Number.isInteger(value) || value < 1 || value > 7200)) {
@@ -253,6 +276,7 @@ export default function ExaminerExamsPage() {
       }
       selectionRules.group_counts = parsedGroupCounts;
     }
+    if (marksMode === "question_groups") selectionRules.marks_by_group = parsedGroupMarks;
     if (useQuestionTimers && Object.keys(parsedQuestionTimes).length) {
       selectionRules.question_time_limits = parsedQuestionTimes;
     }
@@ -271,7 +295,7 @@ export default function ExaminerExamsPage() {
         total_marks: totalMarksValue,
         start_time: startIso,
         end_time: endIso,
-        randomize_questions: true,
+        randomize_questions: randomizeQuestions,
         selection_rules: selectionRules,
         negative_marking: negativeMarking,
         proctoring_enabled: proctoringEnabled,
@@ -524,13 +548,21 @@ export default function ExaminerExamsPage() {
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
                 />
                 </div>}
-                {marksMode === "question_groups" && <p className="text-xs text-slate-400">Each question receives its marks from the question bank. Marks are equal within the same type and difficulty group. Total possible marks are calculated from the selected questions.</p>}
+                {marksMode === "question_groups" && <div className="sm:col-span-2">
+                  <p className="mb-3 text-xs text-slate-400">Assign maximum marks here for each question type and difficulty. These examination-specific marks do not change the question bank.</p>
+                  <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs">
+                    <thead><tr className="border-b border-white/10 text-slate-400"><th className="p-2">Difficulty</th>{questionTypes.map((type) => <th key={type} className="p-2">{type}</th>)}</tr></thead>
+                    <tbody>{difficultyLevels.map((level) => <tr key={level} className="border-b border-white/5"><th className="p-2 capitalize text-slate-300">{level}</th>{questionTypes.map((type) => { const key = `${level}|${type}`; return <td key={key} className="p-2"><input type="number" min="0.01" step="0.01" value={groupMarks[key] ?? ""} onChange={(event) => setGroupMarks((current) => ({ ...current, [key]: event.target.value }))} placeholder="Marks" className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-white" aria-label={`${level} ${type} maximum marks`} /></td>; })}</tr>)}</tbody>
+                  </table></div>
+                </div>}
               </div>
 
               </section>
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
-                <h3 className="font-semibold">Question Settings</h3>
+                <h3 className="font-semibold">Examination Settings</h3>
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <label className="flex items-center gap-3 text-sm sm:col-span-2"><input type="checkbox" checked={randomizeQuestions} onChange={(event) => setRandomizeQuestions(event.target.checked)} className="h-4 w-4" />Randomized question selection</label>
+                <p className="text-xs text-slate-400 sm:col-span-2">When enabled, question selection and order are randomized. When disabled, questions follow their configured question-bank order.</p>
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={!useGroupCounts} onChange={() => setUseGroupCounts(false)} className="h-4 w-4" />Select only the total number of questions</label>
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={useGroupCounts} onChange={() => setUseGroupCounts(true)} className="h-4 w-4" />Select question counts by type and difficulty</label>
               {!useGroupCounts && <div>

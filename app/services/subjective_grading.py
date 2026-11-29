@@ -16,6 +16,7 @@ from app.models import (
     ExamSession,
     QuestionBank,
 )
+from app.services.exam_marks import get_question_maximum_marks
 
 
 # ==========================================
@@ -221,7 +222,7 @@ def generate_ai_grading_suggestion(
             detail="There is no written answer to evaluate.",
         )
 
-    maximum_marks = float(question.marks or 0)
+    maximum_marks = get_question_maximum_marks(exam, question)
 
     if (
         not math.isfinite(maximum_marks)
@@ -527,7 +528,7 @@ def approve_subjective_marks(
             detail="Awarded marks must be a valid finite number.",
         )
 
-    maximum_marks = float(question.marks or 0)
+    maximum_marks = get_question_maximum_marks(exam, question)
 
     if not 0 <= awarded_marks <= maximum_marks:
         raise HTTPException(
