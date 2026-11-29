@@ -844,6 +844,7 @@ def add_exam_question(
         configured_time_limits = (exam.selection_rules or {}).get("question_time_limits", {})
         group_key = f"{question.difficulty}|{question_type}"
         if configured_time_limits and group_key not in configured_time_limits:
+            db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Set a question time limit for this question's type/difficulty group before adding it.",
