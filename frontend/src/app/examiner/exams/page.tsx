@@ -271,7 +271,7 @@ export default function ExaminerExamsPage() {
         total_marks: totalMarksValue,
         start_time: startIso,
         end_time: endIso,
-        randomize_questions: randomizeQuestions,
+        randomize_questions: true,
         selection_rules: selectionRules,
         negative_marking: negativeMarking,
         proctoring_enabled: proctoringEnabled,
@@ -598,13 +598,11 @@ export default function ExaminerExamsPage() {
                 <label className="flex items-center gap-3 text-sm text-slate-300">
                   <input
                     type="checkbox"
-                    checked={randomizeQuestions}
-                    onChange={(event) =>
-                      setRandomizeQuestions(event.target.checked)
-                    }
+                    checked={true}
+                    disabled
                     className="h-4 w-4"
                   />
-                  Randomize question order
+                  Randomize question selection and order for every student
                 </label>
 
                 <label className="flex items-center gap-3 text-sm text-slate-300">
