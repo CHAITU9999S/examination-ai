@@ -954,3 +954,63 @@ def test_admin_student_performance_uses_exact_unconfigured_random_paper(client, 
     ).first()
     assert session is not None
     assert len(session.selected_question_ids) == 2
+
+
+def test_admin_student_performance_uses_exam_group_marks_and_selected_paper(client, db_session, admin, student):
+    exam = Exam(
+        title="Admin group-mark performance",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        randomize_questions=False,
+        selection_rules={
+            "group_counts": {"easy|MCQ": 1},
+            "marks_by_group": {"easy|MCQ": 5},
+        },
+        created_by=admin.id,
+    )
+    first_question = QuestionBank(
+        question_text="First pool question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=1,
+        created_by=admin.id,
+    )
+    second_question = QuestionBank(
+        question_text="Second pool question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=8,
+        created_by=admin.id,
+    )
+    db_session.add_all([exam, first_question, second_question])
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=first_question.id, question_order=1),
+        ExamQuestion(exam_id=exam.id, question_id=second_question.id, question_order=2),
+        ExamAssignment(
+            exam_id=exam.id,
+            student_id=student.id,
+            assigned_by=admin.id,
+            is_active=True,
+        ),
+    ])
+    db_session.commit()
+
+    response = client.get(
+        "/admin/student-performance",
+        headers=get_auth_headers(client, admin.email, "AdminPass123!"),
+    )
+    assert response.status_code == 200
+    student_item = next(
+        item for item in response.json()["students"]
+        if item["student_id"] == student.id
+    )
+    attempt = next(
+        item for item in student_item["attempts"]
+        if item["exam_id"] == exam.id
+    )
+    assert attempt["total_questions"] == 1
+    assert attempt["total_marks"] == 5

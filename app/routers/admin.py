@@ -27,6 +27,7 @@ from app.services.admin_service import (
     record_admin_activity,
 )
 from app.services.session_service import generate_session_question_ids
+from app.services.exam_marks import get_question_maximum_marks
 
 
 router = APIRouter(
@@ -1164,23 +1165,24 @@ def _build_student_performance(current_user: User, db: Session, include_all_assi
         )
 
         question_ids = list(session.selected_question_ids or []) if session else []
-        if not question_ids and not (
-            not uses_type_difficulty_configuration and exam.total_marks is not None
-        ):
-            question_ids = [
-                row[0] for row in db.query(ExamQuestion.question_id).filter(
-                    ExamQuestion.exam_id == exam.id
-                ).order_by(ExamQuestion.question_order.asc(), ExamQuestion.id.asc()).all()
-            ]
+        if not question_ids:
+            try:
+                # Calculate the same configured paper that this student would
+                # receive, rather than counting the entire reusable question pool.
+                question_ids = generate_session_question_ids(
+                    exam=exam,
+                    student_id=student.id,
+                    db=db,
+                )
+            except ValueError:
+                question_ids = []
 
-        question_rows = db.query(
-            QuestionBank.id, QuestionBank.marks
-        ).filter(
+        question_rows = db.query(QuestionBank).filter(
             QuestionBank.id.in_(question_ids or [-1])
         ).all()
         question_marks = {
-            question_id: float(maximum_marks or 0)
-            for question_id, maximum_marks in question_rows
+            question.id: get_question_maximum_marks(exam, question)
+            for question in question_rows
         }
         total_questions = (
             len(question_ids)
