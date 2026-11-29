@@ -44,6 +44,7 @@ export default function SelectBankForExamPage() {
   const [activeBankId, setActiveBankId] = useState<number | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
+  const [selectedSourceIds, setSelectedSourceIds] = useState<number[]>([]);
   const [alreadySelectedIds, setAlreadySelectedIds] = useState<number[]>([]);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("newest");
@@ -122,9 +123,23 @@ export default function SelectBankForExamPage() {
     }
   }
 
+  function questionSourceId(question: Question) {
+    return question.source_question_id ?? question.id;
+  }
+
+  function isAlreadySelected(question: Question) {
+    const sourceId = questionSourceId(question);
+    return alreadySelectedIds.includes(question.id) || alreadySelectedIds.includes(sourceId);
+  }
+
+  function isSelectedElsewhereInCurrentSelection(question: Question) {
+    const sourceId = questionSourceId(question);
+    return selectedSourceIds.includes(sourceId) && !selected.includes(question.id);
+  }
+
   function isQuestionEligible(question: Question) {
     if (!exam) return false;
-    if (isAlreadySelected(question)) return false;
+    if (isAlreadySelected(question) || isSelectedElsewhereInCurrentSelection(question)) return false;
     if (exam.subject && (question.subject || "").toLowerCase() !== exam.subject.toLowerCase()) return false;
     const rules = exam.selection_rules || {};
     const group = `${question.difficulty.toLowerCase()}|${question.question_type}`;
@@ -139,15 +154,16 @@ export default function SelectBankForExamPage() {
     return true;
   }
 
-  function isAlreadySelected(question: Question) {
-    return alreadySelectedIds.includes(question.id)
-      || (question.source_question_id != null && alreadySelectedIds.includes(question.source_question_id));
-  }
-
-  function toggleQuestion(id: number, checked: boolean) {
-    setSelected((current) => checked
-      ? (current.includes(id) ? current : [...current, id])
-      : current.filter((item) => item !== id));
+  function toggleQuestion(question: Question, checked: boolean) {
+    const sourceId = questionSourceId(question);
+    if (checked) {
+      if (selectedSourceIds.includes(sourceId)) return;
+      setSelected((current) => current.includes(question.id) ? current : [...current, question.id]);
+      setSelectedSourceIds((current) => current.includes(sourceId) ? current : [...current, sourceId]);
+      return;
+    }
+    setSelected((current) => current.filter((item) => item !== question.id));
+    setSelectedSourceIds((current) => current.filter((item) => item !== sourceId));
   }
 
   async function saveSelection() {
@@ -235,15 +251,19 @@ export default function SelectBankForExamPage() {
               <div className="mt-4 space-y-2">
                 {questions.map((question) => {
                   const alreadySelected = isAlreadySelected(question);
+                  const selectedElsewhere = isSelectedElsewhereInCurrentSelection(question);
+                  const selectedHere = selected.includes(question.id);
                   const eligible = isQuestionEligible(question);
                   return (
-                    <label key={question.id} className={"flex items-start gap-3 rounded-lg p-4 " + (eligible ? "bg-slate-800/70" : "bg-slate-900/70 opacity-60")}>
-                      <input type="checkbox" checked={alreadySelected || selected.includes(question.id)} disabled={alreadySelected || !eligible} onChange={(event) => toggleQuestion(question.id, event.target.checked)} className="mt-1" />
+                    <label key={question.id} className={"flex items-start gap-3 rounded-lg p-4 " + (eligible || selectedHere ? "bg-slate-800/70" : "bg-slate-900/70 opacity-60")}>
+                      <input type="checkbox" checked={alreadySelected || selectedElsewhere || selectedHere} disabled={alreadySelected || selectedElsewhere || (!eligible && !selectedHere)} onChange={(event) => toggleQuestion(question, event.target.checked)} className="mt-1" />
                       <span className="min-w-0 flex-1">
                         <span className="block whitespace-pre-wrap">{question.question_text}</span>
                         <span className="mt-1 block text-xs text-slate-400">{question.question_type} · {question.difficulty}</span>
-                        {alreadySelected && <span className="mt-1 block text-xs font-semibold text-emerald-300">Already selected — this question can be added only once.</span>}
-                        {!alreadySelected && !eligible && <span className="mt-1 block text-xs text-amber-300">Not eligible: this question type/difficulty is not configured for this examination.</span>}
+                        {alreadySelected && <span className="mt-1 block text-xs font-semibold text-emerald-300">Already selected in this examination.</span>}
+                        {selectedElsewhere && <span className="mt-1 block text-xs font-semibold text-emerald-300">This original question is already selected from another bank.</span>}
+                        {selectedHere && <span className="mt-1 block text-xs font-semibold text-cyan-300">Selected — uncheck to remove.</span>}
+                        {!alreadySelected && !selectedElsewhere && !selectedHere && !eligible && <span className="mt-1 block text-xs text-amber-300">Not eligible: this question type/difficulty is not configured for this examination.</span>}
                         {question.options?.map((option) => <span key={option.id} className="mt-1 block text-sm text-slate-400">{option.option_text}</span>)}
                       </span>
                     </label>
