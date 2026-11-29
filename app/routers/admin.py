@@ -349,6 +349,7 @@ def _anonymize_deleted_account(user: User) -> None:
     user.is_active = False
     user.is_deleted = True
     user.active_session_id = None
+    user.active_refresh_token_hash = None
     user.deleted_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
 
@@ -959,6 +960,9 @@ def update_user_status(
 
     previous_status = bool(target_user.is_active)
     target_user.is_active = status_data.is_active
+    if previous_status and not status_data.is_active:
+        target_user.active_session_id = None
+        target_user.active_refresh_token_hash = None
 
     try:
         if previous_status != status_data.is_active:

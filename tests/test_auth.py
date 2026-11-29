@@ -158,6 +158,7 @@ def test_login_returns_authenticated_user_with_access_token(client, db_session):
     assert response.status_code == 200
     payload = response.json()
     assert payload["access_token"]
+    assert payload["refresh_token"]
     assert payload["user"] == {
         "id": user.id,
         "full_name": "Login Test Student",
@@ -166,3 +167,73 @@ def test_login_returns_authenticated_user_with_access_token(client, db_session):
         "role": "student",
         "is_active": True,
     }
+
+
+def test_account_refresh_rotates_token_and_preserves_session(client, db_session):
+    user = User(
+        full_name="Refresh Test Student",
+        email="refresh-test@example.com",
+        password_hash=hash_password("TestPassword123"),
+        role="student",
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    login_response = client.post(
+        "/auth/login",
+        json={"email": "refresh-test@example.com", "password": "TestPassword123"},
+    )
+    assert login_response.status_code == 200
+    original = login_response.json()
+
+    refreshed_response = client.post(
+        "/auth/refresh",
+        json={"refresh_token": original["refresh_token"]},
+    )
+    assert refreshed_response.status_code == 200
+    refreshed = refreshed_response.json()
+    assert refreshed["access_token"] != original["access_token"]
+    assert refreshed["refresh_token"] != original["refresh_token"]
+
+    profile = client.get(
+        "/users/me",
+        headers={"Authorization": f"Bearer {refreshed['access_token']}"},
+    )
+    assert profile.status_code == 200
+
+    reused = client.post(
+        "/auth/refresh",
+        json={"refresh_token": original["refresh_token"]},
+    )
+    assert reused.status_code == 401
+
+
+def test_logout_revokes_account_refresh_token(client, db_session):
+    user = User(
+        full_name="Logout Test Student",
+        email="logout-test@example.com",
+        password_hash=hash_password("TestPassword123"),
+        role="student",
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    login_response = client.post(
+        "/auth/login",
+        json={"email": "logout-test@example.com", "password": "TestPassword123"},
+    )
+    refresh_token = login_response.json()["refresh_token"]
+
+    logout_response = client.post(
+        "/auth/logout",
+        json={"refresh_token": refresh_token},
+    )
+    assert logout_response.status_code == 204
+
+    refresh_response = client.post(
+        "/auth/refresh",
+        json={"refresh_token": refresh_token},
+    )
+    assert refresh_response.status_code == 401

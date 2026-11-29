@@ -120,6 +120,9 @@ class User(Base):
     # Rotated at every successful login; never expose this value to the UI.
     active_session_id = Column(String(64), nullable=True, index=True)
 
+    # Store only a digest of the opaque account refresh token.
+    active_refresh_token_hash = Column(String(64), nullable=True, index=True)
+
     created_at = Column(
         DateTime(),
         default=utc_now_naive,

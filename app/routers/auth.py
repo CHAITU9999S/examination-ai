@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 from app.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     create_access_token,
+    create_refresh_token,
+    hash_refresh_token,
     hash_password,
     verify_password,
 )
@@ -18,6 +20,7 @@ from app.models import ExamSession, LoginHistory, User
 from app.schemas import (
     InitialAdminBootstrapRequest,
     LoginRequest,
+    RefreshTokenRequest,
     StudentRegister,
     TokenResponse,
     UserResponse,
@@ -232,7 +235,9 @@ def login(
         )
 
     active_session_id = secrets.token_urlsafe(32)
+    refresh_token = create_refresh_token()
     user.active_session_id = active_session_id
+    user.active_refresh_token_hash = hash_refresh_token(refresh_token)
 
     # Exam papers and saved answers remain untouched. Only credentials issued
     # to the previous device are revoked; a new device can resume the same
@@ -269,6 +274,7 @@ def login(
 
     return TokenResponse(
         access_token=access_token,
+        refresh_token=refresh_token,
         token_type="bearer",
         expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         user={
@@ -280,3 +286,79 @@ def login(
             "is_active": user.is_active,
         },
     )
+
+
+# -----------------------------------------
+# AUTOMATIC ACCOUNT TOKEN RENEWAL
+# -----------------------------------------
+
+@router.post("/refresh", response_model=TokenResponse)
+def refresh_account_session(
+    refresh_data: RefreshTokenRequest,
+    db: Session = Depends(get_db),
+):
+    """Rotate an account refresh token and issue a new short-lived access token."""
+
+    token_hash = hash_refresh_token(refresh_data.refresh_token)
+    user = db.query(User).filter(
+        User.active_refresh_token_hash == token_hash,
+    ).with_for_update().first()
+
+    if (
+        user is None
+        or not user.is_active
+        or user.is_deleted
+        or not user.active_session_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This login session is no longer active. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # Each successful refresh invalidates the refresh token used for it.
+    new_refresh_token = create_refresh_token()
+    user.active_refresh_token_hash = hash_refresh_token(new_refresh_token)
+    access_token = create_access_token(
+        data={
+            "sub": str(user.id),
+            "auth_session_id": user.active_session_id,
+        }
+    )
+    db.commit()
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=new_refresh_token,
+        token_type="bearer",
+        expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        user={
+            "id": user.id,
+            "full_name": user.full_name,
+            "email": user.email,
+            "department": user.department,
+            "role": user.role,
+            "is_active": user.is_active,
+        },
+    )
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout_account_session(
+    refresh_data: RefreshTokenRequest,
+    db: Session = Depends(get_db),
+):
+    """Revoke this account session without affecting a newer device login."""
+
+    token_hash = hash_refresh_token(refresh_data.refresh_token)
+    user = db.query(User).filter(
+        User.active_refresh_token_hash == token_hash,
+    ).with_for_update().first()
+
+    # Idempotent logout: an old device's refresh token cannot revoke a new login.
+    if user is not None:
+        user.active_refresh_token_hash = None
+        user.active_session_id = None
+        db.commit()
+
+    return None
