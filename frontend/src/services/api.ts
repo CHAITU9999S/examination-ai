@@ -20,14 +20,26 @@ async function refreshAccountToken(): Promise<string | null> {
       });
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
-          localStorage.removeItem(TOKEN_KEY);
-          localStorage.removeItem(REFRESH_TOKEN_KEY);
-          localStorage.removeItem("examguard_user");
+          // Another browser tab may already have rotated this one-time token.
+          const latestRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+          if (latestRefreshToken && latestRefreshToken !== refreshToken) {
+            return localStorage.getItem(TOKEN_KEY);
+          }
+          if (latestRefreshToken === refreshToken) {
+            localStorage.removeItem(TOKEN_KEY);
+            localStorage.removeItem(REFRESH_TOKEN_KEY);
+            localStorage.removeItem("examguard_user");
+            window.location.replace("/login?reason=session_expired");
+          }
         }
         return null;
       }
       const data = await response.json();
       if (typeof data?.access_token !== "string" || typeof data?.refresh_token !== "string") return null;
+      // Do not restore credentials if the user logged out or signed in elsewhere.
+      if (localStorage.getItem(REFRESH_TOKEN_KEY) !== refreshToken) {
+        return localStorage.getItem(TOKEN_KEY);
+      }
       localStorage.setItem(TOKEN_KEY, data.access_token);
       localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
       if (data.user) localStorage.setItem("examguard_user", JSON.stringify(data.user));
@@ -162,7 +174,7 @@ async function request<T>(
     );
   }
 
-  if (response.status === 401 && auth && endpoint !== "/auth/refresh" && endpoint !== "/auth/login" && typeof window !== "undefined" && localStorage.getItem(REFRESH_TOKEN_KEY)) {
+  if (response.status === 401 && auth && token === undefined && endpoint !== "/auth/refresh" && endpoint !== "/auth/login" && typeof window !== "undefined" && localStorage.getItem(REFRESH_TOKEN_KEY)) {
     const renewedToken = await refreshAccountToken();
     if (renewedToken) {
       headers.set("Authorization", `Bearer ${renewedToken}`);
