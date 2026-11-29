@@ -120,6 +120,46 @@ def _get_selection_question_pool(
     return questions
 
 
+def _build_balanced_group_counts(questions, number_of_questions):
+    """Create one fixed type/difficulty distribution for every student's paper."""
+    available_by_group = {}
+    for question in questions:
+        question_type = _enum_value(question.question_type)
+        difficulty = _enum_value(question.difficulty)
+        key = f"{difficulty}|{question_type}"
+        available_by_group[key] = available_by_group.get(key, 0) + 1
+
+    total_available = sum(available_by_group.values())
+    if number_of_questions > total_available:
+        raise ValueError("Not enough eligible questions are available for this examination.")
+
+    # Allocate the requested total proportionally to the eligible question-bank
+    # groups. The deterministic remainder rule makes the same distribution
+    # apply to every student, while each student's actual questions are random.
+    counts = {
+        group: (number_of_questions * available) // total_available
+        for group, available in available_by_group.items()
+    }
+    remainder = number_of_questions - sum(counts.values())
+    ranked_groups = sorted(
+        available_by_group,
+        key=lambda group: (
+            -((number_of_questions * available_by_group[group]) % total_available),
+            group,
+        ),
+    )
+    for group in ranked_groups:
+        if remainder <= 0:
+            break
+        if counts[group] < available_by_group[group]:
+            counts[group] += 1
+            remainder -= 1
+
+    if remainder:
+        raise ValueError("The question bank cannot provide the configured balanced question distribution.")
+
+    return {group: count for group, count in counts.items() if count > 0}
+
 
 def _generate_exact_marks_selection(questions, number_of_questions, total_marks, seed):
     """Choose an exact-size paper whose question marks add to the configured total."""
@@ -337,6 +377,9 @@ def generate_session_question_ids(
     }
 
     group_counts = rules.get("group_counts")
+    if not group_counts and not difficulty_counts and not question_type_counts:
+        group_counts = _build_balanced_group_counts(questions, question_count)
+
     total_combinations = math.comb(len(question_ids), question_count)
     if group_counts:
         available_by_group = {}
