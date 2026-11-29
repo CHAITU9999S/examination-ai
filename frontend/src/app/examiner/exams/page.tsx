@@ -411,7 +411,7 @@ export default function ExaminerExamsPage() {
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
                 <h3 className="font-semibold">Time Settings</h3>
                 <div className="mt-4 space-y-4">
-              <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={useOverallTimer} onChange={(event) => setUseOverallTimer(event.target.checked)} className="h-4 w-4" />Overall examination timer</label>
                 <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={useQuestionTimers} onChange={(event) => setUseQuestionTimers(event.target.checked)} className="h-4 w-4" />Individual question timers by type and difficulty</label>
               </div>
@@ -506,7 +506,7 @@ export default function ExaminerExamsPage() {
               </section>
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
                 <h3 className="font-semibold">Marks Settings</h3>
-              <div className="mt-4 space-y-4">
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="marksMode" checked={marksMode === "total"} onChange={() => setMarksMode("total")} className="h-4 w-4" />Total marks for the complete examination</label>
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="marksMode" checked={marksMode === "question_groups"} onChange={() => setMarksMode("question_groups")} className="h-4 w-4" />Marks per question by type and difficulty</label>
                 {marksMode === "total" && <div>
@@ -530,7 +530,7 @@ export default function ExaminerExamsPage() {
               </section>
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
                 <h3 className="font-semibold">Question Settings</h3>
-              <div className="mt-4 space-y-4">
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={!useGroupCounts} onChange={() => setUseGroupCounts(false)} className="h-4 w-4" />Select only the total number of questions</label>
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={useGroupCounts} onChange={() => setUseGroupCounts(true)} className="h-4 w-4" />Select question counts by type and difficulty</label>
               {!useGroupCounts && <div>
