@@ -329,7 +329,7 @@ def list_exams(
                 maximum = None
         elif len(assigned_questions) == int(exam.total_questions or 0):
             maximum = sum(
-                marks_by_group[(getattr(row[0], "value", row[0]), row[1])]
+                marks_by_group[(row[1], getattr(row[0], "value", row[0]))]
                 for row in assigned_questions
             )
         elif assigned_questions:
