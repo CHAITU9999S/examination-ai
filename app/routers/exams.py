@@ -842,6 +842,12 @@ def add_exam_question(
         ).first()
         next_order = (last_assignment.question_order or 0) + 1 if last_assignment else 1
         configured_time_limits = (exam.selection_rules or {}).get("question_time_limits", {})
+        group_key = f"{question.difficulty}|{question_type}"
+        if configured_time_limits and group_key not in configured_time_limits:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Set a question time limit for this question's type/difficulty group before adding it.",
+            )
         db.add(ExamQuestion(
             exam_id=exam_id,
             question_id=question.id,
@@ -1415,6 +1421,17 @@ def reuse_questions_from_previous_banks(
             new_questions.append(copied)
 
         configured_time_limits = (exam.selection_rules or {}).get("question_time_limits", {})
+        if configured_time_limits:
+            missing_timer_groups = sorted({
+                f"{copied.difficulty}|{getattr(copied.question_type, 'value', copied.question_type)}"
+                for copied in new_questions
+                if f"{copied.difficulty}|{getattr(copied.question_type, 'value', copied.question_type)}" not in configured_time_limits
+            })
+            if missing_timer_groups:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Set a question time limit for every copied question type/difficulty group before reusing these questions.",
+                )
         for offset, copied in enumerate(new_questions, start=1):
             copied_type = getattr(copied.question_type, "value", copied.question_type)
             db.add(ExamQuestion(
