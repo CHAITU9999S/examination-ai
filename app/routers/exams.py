@@ -2251,6 +2251,15 @@ def update_exam_question_marks(
     existing_marks = existing_rules.get("marks_by_group", {})
     if not isinstance(existing_marks, dict):
         existing_marks = {}
+    has_exam_marks = bool(existing_marks)
+    if not has_exam_marks:
+        question_ids = [question.id for question in questions]
+        shared_question = db.query(ExamQuestion.id).filter(
+            ExamQuestion.question_id.in_(question_ids),
+            ExamQuestion.exam_id != exam_id,
+        ).first()
+        if shared_question is not None:
+            raise HTTPException(status_code=409, detail="A question is shared with another examination. Its marks cannot be changed here.")
     changed = any(
         not math.isclose(
             float(existing_marks.get(key, question.marks or 0)),
@@ -2270,9 +2279,14 @@ def update_exam_question_marks(
     if revision_count >= 3:
         raise HTTPException(status_code=409, detail="The three allowed question paper marks revisions have been used.")
 
-    updated_rules = dict(existing_rules)
-    updated_rules["marks_by_group"] = cleaned_marks
-    exam.selection_rules = updated_rules
+    if has_exam_marks:
+        updated_rules = dict(existing_rules)
+        updated_rules["marks_by_group"] = cleaned_marks
+        exam.selection_rules = updated_rules
+    else:
+        for key, group_questions in current_groups.items():
+            for question in group_questions:
+                question.marks = cleaned_marks[key]
 
     db.add(ExamQuestionMarksRevision(
         exam_id=exam_id,

@@ -1350,6 +1350,7 @@ def approve_ai_grading_suggestion(
         question,
         submission.rubric_scores,
         submission.awarded_marks,
+        get_question_maximum_marks(exam, question),
     )
     db.add(AdminActivityLog(
         actor_user_id=current_user.id,
