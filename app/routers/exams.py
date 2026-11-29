@@ -1961,8 +1961,8 @@ def update_exam_configuration(
     ).filter(ExamQuestion.exam_id == exam_id).all()
     assigned_count = len(assigned_questions)
     configured_question_count = data.total_questions if data.total_questions is not None else sum((data.selection_rules or {}).get("group_counts", {}).values()) or None
-    if configured_question_count is not None and assigned_count < configured_question_count:
-        raise HTTPException(status_code=400, detail="The question bank does not contain enough questions for the updated configuration.")
+    # Allow the creator to save configuration while building a question pool
+    # from multiple banks. Student paper generation checks the final pool size.
     if data.subject and any(
         (question.subject or "").casefold() != data.subject.casefold()
         for question in assigned_questions
@@ -1974,25 +1974,26 @@ def update_exam_configuration(
 
     configured_groups = (data.selection_rules or {}).get("group_counts") or {}
     if configured_groups and data.total_marks is not None:
+        available_by_group = {}
         marks_by_group = {}
         for question in assigned_questions:
             q_type = getattr(question.question_type, "value", question.question_type)
+            group_key = f"{question.difficulty}|{q_type}"
+            available_by_group[group_key] = available_by_group.get(group_key, 0) + 1
             marks_by_group[(q_type, question.difficulty)] = float(question.marks or 0)
-        missing_groups = [
-            group for group, count in configured_groups.items()
-            if count > 0 and (
-                group.split("|", 1)[1],
-                group.split("|", 1)[0],
-            ) not in marks_by_group
-        ]
-        if missing_groups:
-            raise HTTPException(status_code=400, detail="The assigned question bank does not contain every configured question group.")
-        configured_maximum = sum(
-            marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
-            for group, count in configured_groups.items()
+        has_complete_group_pool = all(
+            available_by_group.get(group, 0) >= int(required_count)
+            for group, required_count in configured_groups.items()
         )
-        if not math.isclose(configured_maximum, float(data.total_marks), rel_tol=0, abs_tol=0.0001):
-            raise HTTPException(status_code=400, detail=f"Total Marks ({data.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).")
+        # Defer total-mark validation until all configured groups have enough
+        # questions; a partial pool can be completed from other question banks.
+        if has_complete_group_pool:
+            configured_maximum = sum(
+                marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
+                for group, count in configured_groups.items()
+            )
+            if not math.isclose(configured_maximum, float(data.total_marks), rel_tol=0, abs_tol=0.0001):
+                raise HTTPException(status_code=400, detail=f"Total Marks ({data.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).")
 
     snapshot = {
         "title": data.title,
