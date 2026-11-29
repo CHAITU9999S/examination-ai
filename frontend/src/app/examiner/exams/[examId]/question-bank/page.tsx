@@ -425,9 +425,10 @@ export default function ExamQuestionBankPage() {
       return;
     }
     const existingRules = examConfig.selection_rules || {};
-    let selectionRules: Record<string, unknown> = Object.keys(parsedQuestionTimes).length
-      ? { question_time_limits: parsedQuestionTimes }
-      : {};
+    let selectionRules: Record<string, unknown> = {
+      ...(existingRules.marks_by_group ? { marks_by_group: existingRules.marks_by_group } : {}),
+      ...(Object.keys(parsedQuestionTimes).length ? { question_time_limits: parsedQuestionTimes } : {}),
+    };
     let totalMarks: number | null = examConfig.total_marks == null ? null : Number(examConfig.total_marks);
     if (useConfigGroupCounts) {
       const parsed = Object.fromEntries(
