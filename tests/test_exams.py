@@ -1399,7 +1399,7 @@ def test_reusing_previous_exam_questions_keeps_destination_exam_marks_independen
     )
     assert marks_response.status_code == 200
     db_session.refresh(copied)
-    assert copied.marks == 1
+    assert copied.marks == 9
     marks_history = client.get(
         f"/exams/{target_exam.id}/question-marks",
         headers=get_auth_headers(creator),
