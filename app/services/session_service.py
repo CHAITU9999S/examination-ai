@@ -159,7 +159,9 @@ def _build_balanced_group_counts(questions, number_of_questions, total_marks=Non
                     key = (new_count, new_amount)
                     candidate = allocation + ((group, group_count),)
                     current = next_states.get(key)
-                    if current is None or len(candidate) > len(current):
+                    candidate_types = {item[0].split("|", 1)[1] for item in candidate}
+                    current_types = {item[0].split("|", 1)[1] for item in current or ()}
+                    if current is None or (len(candidate_types), len(candidate)) > (len(current_types), len(current)):
                         next_states[key] = candidate
             states = next_states
 
@@ -167,6 +169,12 @@ def _build_balanced_group_counts(questions, number_of_questions, total_marks=Non
         if candidates is None:
             raise ValueError(
                 f"The assigned question bank cannot create a paper with exactly {number_of_questions} questions and {float(total_marks):g} total marks. Add eligible questions or adjust Total Questions/Total Marks."
+            )
+        selected_types = {group.split("|", 1)[1] for group, count in candidates if count > 0}
+        available_types = {group.split("|", 1)[1] for group in available_by_group}
+        if number_of_questions > 1 and len(available_types) > 1 and len(selected_types) < 2:
+            raise ValueError(
+                "The requested Total Questions and Total Marks cannot produce a paper containing more than one question type, although multiple eligible question types are available. Adjust the question count, total marks, or eligible question bank."
             )
         return dict(candidates)
 
