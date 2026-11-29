@@ -27,20 +27,6 @@ interface BankQuestion {
   options?: { id: number; option_text: string; is_correct: boolean }[];
   question_time_limit_seconds?: number | null;
 }
-interface SourceQuestion {
-  question_id: number;
-  question_text: string;
-  question_type: QuestionType;
-  difficulty: Difficulty;
-  marks: number;
-  source_question_id?: number | null;
-}
-interface SourceBank {
-  source_exam_id: number;
-  source_exam_title: string;
-  subject?: string | null;
-  questions: SourceQuestion[];
-}
 interface Student {
   id: number;
   full_name: string;
@@ -133,10 +119,8 @@ export default function ExamQuestionBankPage() {
   const [usesLegacyTypeDifficulty, setUsesLegacyTypeDifficulty] = useState(false);
   const [configGroupCounts, setConfigGroupCounts] = useState<Record<string, string>>(defaultConfigGroupCounts);
   const [staffRole, setStaffRole] = useState<"admin" | "examiner">("examiner");
-  const [sourceBanks, setSourceBanks] = useState<SourceBank[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [assignedStudents, setAssignedStudents] = useState<AssignedStudent[]>([]);
-  const [selectedSources, setSelectedSources] = useState<number[]>([]);
   const [selectedStudents, setSelectedStudents] = useState<number[]>([]);
   const [questionText, setQuestionText] = useState("");
   const [questionType, setQuestionType] = useState<QuestionType>("MCQ");
@@ -244,21 +228,18 @@ export default function ExamQuestionBankPage() {
       if (!config.can_edit) {
         setConfigRevisions([]);
         setRevisionsUsed(0);
-        setSourceBanks([]);
         setStudents([]);
         setAssignedStudents([]);
         return;
       }
 
-      const [sources, eligible, assigned, revisions] = await Promise.all([
-        request(`/exams/${examId}/question-bank/sources`),
+      const [eligible, assigned, revisions] = await Promise.all([
         request(`/exams/${examId}/eligible-students`),
         request(`/exams/${examId}/assignments`),
         request(`/exams/${examId}/configuration-revisions`),
       ]);
       setConfigRevisions(Array.isArray(revisions.revisions) ? revisions.revisions : []);
       setRevisionsUsed(Number(revisions.revisions_used || 0));
-      setSourceBanks(Array.isArray(sources.banks) ? sources.banks : []);
       setStudents(Array.isArray(eligible.students) ? eligible.students : []);
       setAssignedStudents(Array.isArray(assigned.students) ? assigned.students : []);
     } catch (err) {
@@ -291,9 +272,6 @@ export default function ExamQuestionBankPage() {
     return Object.entries(groups).map(([key, group]) => ({ key, ...group }));
   }, [questions]);
 
-  function toggleSource(id: number) {
-    setSelectedSources((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
-  }
   function toggleStudent(id: number) {
     setSelectedStudents((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
   }
@@ -370,38 +348,6 @@ export default function ExamQuestionBankPage() {
     } finally {
       setWorking(false);
     }
-  }
-
-  function isSourceQuestionEligible(question: SourceQuestion) {
-    if (!examConfig) return false;
-    const rules = examConfig.selection_rules || {};
-    const difficulty = question.difficulty.toLowerCase();
-    const group = `${difficulty}|${question.question_type}`;
-    const groupCounts = rules.group_counts as Record<string, number> | undefined;
-    if (groupCounts) return Number(groupCounts[group] || 0) > 0;
-    const requiredDifficulty = rules.difficulty;
-    if (typeof requiredDifficulty === "string" && difficulty !== requiredDifficulty.toLowerCase()) return false;
-    const difficultyCounts = rules.difficulty_counts as Record<string, number> | undefined;
-    if (difficultyCounts && Number(difficultyCounts[difficulty] || 0) <= 0) return false;
-    const typeCounts = rules.question_type_counts as Record<string, number> | undefined;
-    if (typeCounts && Number(typeCounts[question.question_type] || 0) <= 0) return false;
-    return true;
-  }
-
-  async function reuseSelected() {
-    if (!selectedSources.length) return;
-    setWorking(true); setError(""); setMessage("");
-    try {
-      await request(`/exams/${examId}/question-bank/reuse`, {
-        method: "POST",
-        body: JSON.stringify({ question_ids: selectedSources }),
-      });
-      setSelectedSources([]);
-      setMessage("Selected question content and answers were copied as independent snapshots. Source marks were not copied; set the maximum marks for this examination in Question Paper Marks Settings. Changes to source questions will not affect this exam.");
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to reuse selected questions.");
-    } finally { setWorking(false); }
   }
 
   async function removeQuestion(questionId: number) {
@@ -1074,39 +1020,6 @@ export default function ExamQuestionBankPage() {
             <button onClick={validatePaperConfiguration} disabled={working} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50">Validate Paper Configuration</button>
           </div>
           {validationMessage && <p role="status" className="mt-3 text-sm text-emerald-300">{validationMessage}</p>}
-        </section>
-
-        <section className={cardClass}>
-          <h2 className="text-xl font-semibold">Reuse Previous Question Banks</h2>
-          <p className="mt-1 text-sm text-slate-400">Choose questions from earlier examinations. Question text, correct answers, expected answers, options and images are copied as independent snapshots. Source maximum marks are not reused; this examination uses its own marks settings.</p>
-          {sourceBanks.length === 0 ? <p className="py-6 text-sm text-slate-400">No reusable question banks are available.</p> : (
-            <div className="mt-4 space-y-4">
-              {sourceBanks.map((bank) => (
-                <div key={bank.source_exam_id} className="rounded-xl border border-white/10 p-4">
-                  <h3 className="font-semibold">{bank.source_exam_title}</h3>
-                  <div className="mt-3 grid gap-2 md:grid-cols-2">
-                    {bank.questions.filter((question) =>
-                      (filterType === "all" || question.question_type === filterType) &&
-                      (filterDifficulty === "all" || question.difficulty === filterDifficulty)
-                    ).map((question) => {
-                      const alreadySelected = questions.some((current) =>
-                        current.question_id === question.question_id ||
-                        current.source_question_id === question.question_id
-                      );
-                      const eligible = isSourceQuestionEligible(question);
-                      return (
-                        <label key={question.question_id} className={"flex items-start gap-3 rounded-lg p-3 text-sm " + (alreadySelected ? "bg-emerald-500/10" : "bg-slate-800/60")}>
-                          <input type="checkbox" checked={alreadySelected || selectedSources.includes(question.question_id)} disabled={alreadySelected || !eligible} onChange={() => toggleSource(question.question_id)} className="mt-1" />
-                          <span><span className="block">{question.question_text}</span><span className="mt-1 block text-xs text-slate-400">{question.question_type} · {question.difficulty} · Source exam: {question.marks} marks (not copied)</span>{alreadySelected && <span className="mt-1 block text-xs font-semibold text-emerald-300">Already selected — cannot be added again.</span>}{!alreadySelected && !eligible && <span className="mt-1 block text-xs text-amber-300">Not eligible: this question type/difficulty is not configured for this examination.</span>}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-              <button onClick={reuseSelected} disabled={working || selectedSources.length === 0} className="rounded-lg bg-violet-600 px-5 py-2.5 font-semibold hover:bg-violet-500 disabled:opacity-50">Copy Selected Questions ({selectedSources.length})</button>
-            </div>
-          )}
         </section>
 
         <section className={cardClass}>
