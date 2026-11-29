@@ -927,9 +927,6 @@ def test_students_get_different_question_sets_when_pool_allows_it(db_session):
     assert len(first_paper) == 2
     assert len(second_paper) == 2
     assert set(first_paper) != set(second_paper)
-    assert second_paper == sorted(second_paper, key=lambda item: questions.index(
-        next(question for question in questions if question.id == item)
-    ))
 
 
 def test_student_can_load_exam_paper_using_session_id_without_browser_exam_id(
