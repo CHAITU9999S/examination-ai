@@ -283,6 +283,15 @@ def copy_selected_bank_questions_to_exam(
     if len(source_by_id) != len(question_ids):
         raise HTTPException(status_code=404, detail="One or more selected questions could not be found.")
     selected_questions = [source_by_id[question_id] for question_id in question_ids]
+    selected_source_ids = [
+        question.source_question_id or question.id
+        for question in selected_questions
+    ]
+    if len(selected_source_ids) != len(set(selected_source_ids)):
+        raise HTTPException(
+            status_code=400,
+            detail="The same original question cannot be added more than once to one examination.",
+        )
     if exam.subject and any((question.subject or "").casefold() != exam.subject.casefold() for question in selected_questions):
         raise HTTPException(status_code=400, detail="All selected questions must match the examination subject.")
 
