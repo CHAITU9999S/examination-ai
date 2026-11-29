@@ -2270,7 +2270,7 @@ def test_exam_specific_marks_override_different_bank_marks_across_add_assign_and
     list_response = client.get("/exams", headers=get_auth_headers(creator))
     assert list_response.status_code == 200
     listed_exam = next(
-        item for item in list_response.json()["examinations"]
+        item for item in list_response.json()
         if item["id"] == exam.id
     )
     assert listed_exam["maximum_marks"] == 10
