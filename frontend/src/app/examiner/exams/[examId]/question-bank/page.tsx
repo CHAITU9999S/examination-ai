@@ -444,6 +444,8 @@ export default function ExamQuestionBankPage() {
       selectionRules = { ...selectionRules, group_counts: parsed };
     } else if (usesLegacyTypeDifficulty) {
       selectionRules = { ...existingRules };
+      if (Object.keys(parsedQuestionTimes).length) selectionRules.question_time_limits = parsedQuestionTimes;
+      else delete selectionRules.question_time_limits;
     } else if (totalMarks !== null && (!Number.isFinite(totalMarks) || totalMarks <= 0)) {
       setError("Total Marks must be a positive number when provided.");
       return;
@@ -765,9 +767,10 @@ export default function ExamQuestionBankPage() {
                 </label>
                 {useAllConfigQuestions && <p className="mb-4 text-xs text-cyan-300">Every question in the examination bank will be included in each student&apos;s paper. You can add any number of questions from question banks; an individual source question can be added only once.</p>}
                 <label className="flex items-center gap-3 text-sm text-slate-200">
-                  <input type="checkbox" checked={useConfigGroupCounts} onChange={(e) => {
+                  <input type="checkbox" checked={useConfigGroupCounts} disabled={useAllConfigQuestions} onChange={(e) => {
                     setUseConfigGroupCounts(e.target.checked);
                     setUsesLegacyTypeDifficulty(false);
+                    if (e.target.checked) setUseAllConfigQuestions(false);
                   }} />
                   Use exact question counts by type and difficulty
                 </label>
