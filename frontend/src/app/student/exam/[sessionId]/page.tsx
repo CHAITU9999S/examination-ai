@@ -550,6 +550,11 @@ export default function StudentExamPage() {
         setPrestartStage(data.prestart_stage || prestartStage);
         return;
       }
+      if (data.remaining_seconds === null || data.remaining_seconds === undefined) {
+        setRemainingSeconds(null);
+        setIsPaused(Boolean(data.is_paused));
+        return;
+      }
       const seconds = Number(data.remaining_seconds ?? data.remaining_time_seconds ?? data.remaining_time);
       if (!Number.isFinite(seconds) || seconds < 0) {
         throw new Error("Invalid remaining-time response.");
@@ -580,7 +585,7 @@ export default function StudentExamPage() {
       setSummarySecondsUntilAutoContinue(Math.max(0, Number(data.summary_seconds_until_auto_continue ?? 0)));
       setStartWindowSecondsRemaining(data.start_window_seconds_remaining === null || data.start_window_seconds_remaining === undefined ? null : Math.max(0, Number(data.start_window_seconds_remaining)));
       if (data.status === "in_progress") {
-        setRemainingSeconds(Math.max(0, Number(data.remaining_seconds ?? 0)));
+        setRemainingSeconds(data.remaining_seconds === null || data.remaining_seconds === undefined ? null : Math.max(0, Number(data.remaining_seconds)));
         setPaper((current) => current ? { ...current, status: "in_progress" } : current);
         if (!activePaperLoadedRef.current) {
           activePaperLoadedRef.current = true;
@@ -638,7 +643,7 @@ export default function StudentExamPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to start the examination.");
       setPrestartStage("in_progress");
-      setRemainingSeconds(Math.max(0, Number(data.remaining_seconds ?? 0)));
+      setRemainingSeconds(data.remaining_seconds === null || data.remaining_seconds === undefined ? null : Math.max(0, Number(data.remaining_seconds)));
       await loadPaper();
       await loadRemainingTime();
       setMessage("The examination has started. Your timer is now running.");
@@ -723,7 +728,7 @@ export default function StudentExamPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to change exam pause state.");
       setIsPaused(Boolean(data.is_paused));
-      setRemainingSeconds(Number(data.remaining_seconds));
+      setRemainingSeconds(data.remaining_seconds === null || data.remaining_seconds === undefined ? null : Number(data.remaining_seconds));
       setMessage(data.message || (data.is_paused ? "Exam paused." : "Exam resumed."));
       if (!data.is_paused && currentQuestion) void loadQuestionTimer(currentQuestion.id);
     } catch (pauseError) {
@@ -1567,7 +1572,7 @@ export default function StudentExamPage() {
                   : remainingSeconds !== null && remainingSeconds <= 300
                     ? "text-amber-400"
                     : "text-green-400"
-              }`}>{formatTime(remainingSeconds)}</p>
+              }`}>{remainingSeconds === null ? "No overall time limit" : formatTime(remainingSeconds)}</p>
             </div>
             <button
               type="button"
@@ -1654,7 +1659,7 @@ export default function StudentExamPage() {
                   ) : (
                     <span className="rounded-full bg-slate-800 px-3 py-1 text-slate-400">No separate question timer</span>
                   )}
-                  {isPaused && <span className="rounded-full bg-amber-500/20 px-3 py-1 text-amber-300">Paused — overall deadline continues</span>}
+                  {isPaused && <span className="rounded-full bg-amber-500/20 px-3 py-1 text-amber-300">{remainingSeconds !== null ? "Paused — overall deadline continues" : "Paused — question timer stopped"}</span>}
                   {questionTimerLocked && <span className="rounded-full bg-red-500/20 px-3 py-1 text-red-300">Question time expired — answer locked</span>}
                 </div>
                 <h2 className="whitespace-pre-wrap text-lg font-semibold leading-8">
