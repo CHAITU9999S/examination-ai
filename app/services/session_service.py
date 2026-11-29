@@ -202,35 +202,88 @@ def _build_balanced_group_counts(questions, number_of_questions, total_marks=Non
         raise ValueError("The question bank cannot provide the configured balanced question distribution.")
     return {group: count for group, count in counts.items() if count > 0}
 
-def _generate_exact_marks_selection(questions, number_of_questions, total_marks, seed):
-    """Choose an exact-size paper whose question marks add to the configured total."""
+def _generate_exact_marks_selection(
+    questions,
+    number_of_questions,
+    total_marks,
+    seed,
+    group_counts=None,
+    marks_by_group=None,
+    randomize=True,
+):
+    """Select an exact-size paper whose effective question marks equal Total Marks."""
     import random
 
     target_cents = round(float(total_marks) * 100)
     if target_cents <= 0 or not math.isclose(target_cents / 100, float(total_marks), abs_tol=0.0001):
         raise ValueError("Total Marks must be a positive amount with at most two decimal places.")
 
-    type_names = sorted({_enum_value(question.question_type) for question in questions})
-    type_bits = {name: 1 << index for index, name in enumerate(type_names)}
-    shuffled = list(questions)
     rng = random.Random(seed)
-    rng.shuffle(shuffled)
+    configured_marks = marks_by_group if isinstance(marks_by_group, dict) else {}
 
-    # State includes the number of selected questions, accumulated cents,
-    # and question-type bitmask so papers use as many available types as possible.
+    def effective_marks(question):
+        question_type = _enum_value(question.question_type)
+        difficulty = _enum_value(question.difficulty)
+        group_key = f"{difficulty}|{question_type}"
+        value = configured_marks.get(group_key, question.marks or 0)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"Maximum marks must be positive for question group {group_key}.")
+        cents = round(float(value) * 100)
+        if not math.isclose(cents / 100, float(value), abs_tol=0.0001):
+            raise ValueError("Question marks must have at most two decimal places.")
+        return cents
+
+    if group_counts:
+        if sum(group_counts.values()) != number_of_questions:
+            raise ValueError("Configured type/difficulty counts must equal the requested question count.")
+        available_by_group = {}
+        for question in questions:
+            key = f"{_enum_value(question.difficulty)}|{_enum_value(question.question_type)}"
+            available_by_group.setdefault(key, []).append(question)
+
+        selected = []
+        configured_total = 0
+        for group_key, required_count in group_counts.items():
+            if required_count <= 0:
+                continue
+            available = list(available_by_group.get(group_key, []))
+            if required_count > len(available):
+                raise ValueError(f"Not enough questions in the configured group: {group_key}.")
+            group_marks = {effective_marks(question) for question in available}
+            if len(group_marks) != 1:
+                raise ValueError(f"Maximum marks must be equal within the {group_key} question group.")
+            configured_total += next(iter(group_marks)) * required_count
+            if randomize:
+                rng.shuffle(available)
+            selected.extend(available[:required_count])
+
+        if configured_total != target_cents:
+            raise ValueError(
+                f"The selected question groups total {configured_total / 100:g} marks, "
+                f"not the configured Total Marks of {target_cents / 100:g}."
+            )
+        selected_ids = [question.id for question in selected]
+        if randomize:
+            rng.shuffle(selected_ids)
+        return selected_ids
+
+    ordered_questions = list(questions)
+    if randomize:
+        rng.shuffle(ordered_questions)
+
+    type_names = sorted({_enum_value(question.question_type) for question in ordered_questions})
+    type_bits = {name: 1 << index for index, name in enumerate(type_names)}
     states = {(0, 0, 0): ()}
-    for question in shuffled:
-        marks_cents = round(float(question.marks or 0) * 100)
-        if marks_cents <= 0:
-            continue
+
+    for question in ordered_questions:
+        marks_cents = effective_marks(question)
         bit = type_bits[_enum_value(question.question_type)]
-        previous_states = list(states.items())
-        for (count, amount, type_mask), selected in previous_states:
+        for (count, amount, type_mask), selected_ids in list(states.items()):
             if count >= number_of_questions or amount + marks_cents > target_cents:
                 continue
             key = (count + 1, amount + marks_cents, type_mask | bit)
             if key not in states:
-                states[key] = selected + (question.id,)
+                states[key] = selected_ids + (question.id,)
 
     candidates = [
         (mask, ids)
@@ -240,7 +293,7 @@ def _generate_exact_marks_selection(questions, number_of_questions, total_marks,
     if not candidates:
         raise ValueError(
             f"The assigned question bank cannot create a paper with exactly "
-            f"{number_of_questions} questions and {float(total_marks):g} total marks. "
+            f"{number_of_questions} questions and {target_cents / 100:g} total marks. "
             "Add eligible questions or adjust Total Questions/Total Marks."
         )
 
@@ -254,7 +307,6 @@ def _generate_exact_marks_selection(questions, number_of_questions, total_marks,
         )
     diverse_candidates = [ids for mask, ids in candidates if mask.bit_count() == best_type_count]
     return list(rng.choice(diverse_candidates))
-
 
 # ==========================================
 # GENERATE SESSION QUESTION IDS
@@ -399,15 +451,18 @@ def generate_session_question_ids(
                 break
             total_combinations *= math.comb(available, required)
 
-    selected_ids = None
-    # Try many deterministic seeds to find an unused valid paper.
-    seed_range = (
-        range(1)
-        if exam.randomize_questions is False
-        else range(10000) if total_combinations > len(used_papers) else range(0)
-    )
-    for seed_salt in seed_range:
-        candidate = generate_paper(
+    def build_candidate(seed_salt):
+        if exam.total_marks is not None:
+            return _generate_exact_marks_selection(
+                questions=questions,
+                number_of_questions=question_count,
+                total_marks=exam.total_marks,
+                seed=f"{exam.id}-{student_id}-{seed_salt}",
+                group_counts=group_counts,
+                marks_by_group=rules.get("marks_by_group"),
+                randomize=exam.randomize_questions is not False,
+            )
+        return generate_paper(
             question_ids=question_ids,
             student_id=student_id,
             exam_id=exam.id,
@@ -419,6 +474,16 @@ def generate_session_question_ids(
             randomize=exam.randomize_questions is not False,
             seed_salt=seed_salt,
         )
+
+    selected_ids = None
+    # Try many deterministic seeds to find an unused valid paper.
+    seed_range = (
+        range(1)
+        if exam.randomize_questions is False
+        else range(10000) if total_combinations > len(used_papers) else range(0)
+    )
+    for seed_salt in seed_range:
+        candidate = build_candidate(seed_salt)
         if frozenset(candidate) not in used_papers:
             selected_ids = candidate
             break
@@ -426,18 +491,7 @@ def generate_session_question_ids(
     if selected_ids is None:
         # All valid combinations have been used (or the deterministic search
         # could not find another). Do not block an otherwise eligible student.
-        selected_ids = generate_paper(
-            question_ids=question_ids,
-            student_id=student_id,
-            exam_id=exam.id,
-            number_of_questions=question_count,
-            question_details=question_details,
-            difficulty_counts=difficulty_counts,
-            question_type_counts=question_type_counts,
-            group_counts=group_counts,
-            randomize=exam.randomize_questions is not False,
-            seed_salt=10000,
-        )
+        selected_ids = build_candidate(10000)
 
     if exam.randomize_questions is False:
         question_order = {question_id: index for index, question_id in enumerate(question_ids)}

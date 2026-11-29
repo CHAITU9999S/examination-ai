@@ -65,3 +65,59 @@ def test_total_marks_mode_rejects_a_bank_without_an_exact_common_distribution():
         assert "cannot create a paper" in str(error)
     else:
         raise AssertionError("An impossible common question/marks distribution was accepted.")
+
+
+
+def test_total_marks_selects_questions_using_their_question_bank_marks():
+    from app.services.session_service import _generate_exact_marks_selection
+
+    questions = [
+        SimpleNamespace(id=1, question_type="MCQ", difficulty="easy", marks=2),
+        SimpleNamespace(id=2, question_type="short_answer", difficulty="medium", marks=3),
+        SimpleNamespace(id=3, question_type="long_answer", difficulty="hard", marks=4),
+    ]
+
+    selected = _generate_exact_marks_selection(
+        questions, 2, 5, seed="exam-student", randomize=True
+    )
+
+    assert len(selected) == 2
+    assert sum(question.marks for question in questions if question.id in selected) == 5
+
+
+def test_total_marks_respects_configured_type_and_difficulty_counts():
+    from app.services.session_service import _generate_exact_marks_selection
+
+    questions = [
+        SimpleNamespace(id=1, question_type="MCQ", difficulty="easy", marks=2),
+        SimpleNamespace(id=2, question_type="MCQ", difficulty="easy", marks=2),
+        SimpleNamespace(id=3, question_type="short_answer", difficulty="medium", marks=3),
+        SimpleNamespace(id=4, question_type="short_answer", difficulty="medium", marks=3),
+    ]
+
+    selected = _generate_exact_marks_selection(
+        questions,
+        2,
+        5,
+        seed="exam-student",
+        group_counts={"easy|MCQ": 1, "medium|short_answer": 1},
+        randomize=True,
+    )
+
+    assert len(selected) == 2
+    assert sum(question.marks for question in questions if question.id in selected) == 5
+
+
+def test_total_marks_rejects_question_bank_that_cannot_reach_the_target():
+    import pytest
+    from app.services.session_service import _generate_exact_marks_selection
+
+    questions = [
+        SimpleNamespace(id=1, question_type="MCQ", difficulty="easy", marks=2),
+        SimpleNamespace(id=2, question_type="short_answer", difficulty="medium", marks=3),
+    ]
+
+    with pytest.raises(ValueError, match="cannot create a paper"):
+        _generate_exact_marks_selection(
+            questions, 2, 6, seed="exam-student", randomize=True
+        )
