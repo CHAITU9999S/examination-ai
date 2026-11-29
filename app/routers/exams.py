@@ -1110,6 +1110,7 @@ def assign_exam_questions(
             configured_maximum = sum(
                 marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
                 for group, count in configured_groups.items()
+                if count > 0
             )
             if not math.isclose(configured_maximum, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
                 db.rollback()
@@ -1991,6 +1992,7 @@ def update_exam_configuration(
             configured_maximum = sum(
                 marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
                 for group, count in configured_groups.items()
+                if count > 0
             )
             if not math.isclose(configured_maximum, float(data.total_marks), rel_tol=0, abs_tol=0.0001):
                 raise HTTPException(status_code=400, detail=f"Total Marks ({data.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).")
