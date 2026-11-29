@@ -550,8 +550,32 @@ export default function ExamQuestionBankPage() {
     }
   }
 
-  async function saveQuestionMarks(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function saveQuestionMarks() {
+    if (configMarksMode === "total") {
+      const questionMarks = Object.fromEntries(
+        questions.map((question) => [
+          String(question.question_id),
+          Number(questionSettingsDrafts[question.question_id]?.maximumMarks ?? question.marks),
+        ])
+      );
+      if (Object.values(questionMarks).some((value) => !Number.isFinite(value) || value <= 0)) {
+        setError("Enter a positive maximum mark for every question.");
+        return;
+      }
+      setWorking(true); setError(""); setMessage("");
+      try {
+        await request(`/exams/${examId}/question-marks`, {
+          method: "PUT",
+          body: JSON.stringify({ question_marks: questionMarks }),
+        });
+        setMessage("Individual question marks saved. Validate the paper to confirm the exact total.");
+        await loadAll();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Unable to save individual question marks.");
+      } finally { setWorking(false); }
+      return;
+    }
+
     const parsedMarks = Object.fromEntries(
       questionMarkGroups.map((group) => [group.key, Number(questionMarksByGroup[group.key])])
     );
@@ -559,10 +583,7 @@ export default function ExamQuestionBankPage() {
       setError("Enter a positive maximum mark for every question group.");
       return;
     }
-
-    setWorking(true);
-    setError("");
-    setMessage("");
+    setWorking(true); setError(""); setMessage("");
     try {
       await request(`/exams/${examId}/question-marks`, {
         method: "PUT",
@@ -572,9 +593,7 @@ export default function ExamQuestionBankPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update question paper marks.");
-    } finally {
-      setWorking(false);
-    }
+    } finally { setWorking(false); }
   }
 
   async function validatePaperConfiguration() {
@@ -616,26 +635,19 @@ export default function ExamQuestionBankPage() {
       maximumMarks: String(question.marks),
       negativeMarks: String(question.negative_marks ?? 0),
     };
-    const maximumMarks = Number(draft.maximumMarks);
     const negativeMarks = Number(draft.negativeMarks);
-    if (!Number.isFinite(maximumMarks) || maximumMarks <= 0) { setError("Maximum marks must be a positive number."); return; }
     if (!Number.isFinite(negativeMarks) || negativeMarks < 0) { setError("Negative marks must be a non-negative number."); return; }
-    const marksChanged = Math.abs(Number(question.marks) - maximumMarks) >= 0.0001;
     const negativeChanged = Math.abs(Number(question.negative_marks ?? 0) - negativeMarks) >= 0.0001;
-    if (!(marksChanged && configMarksMode === "total") && !negativeChanged) {
+    if (!negativeChanged) {
       setError("");
-      setMessage("There are no unsaved changes for this question.");
+      setMessage(configMarksMode === "total"
+        ? "Maximum marks are pending. Use Save Individual Question Marks to apply all mark changes together."
+        : "There are no unsaved changes for this question.");
       return;
     }
 
     setWorking(true); setError(""); setMessage("");
     try {
-      if (marksChanged && configMarksMode === "total") {
-        await request(`/exams/${examId}/questions/${questionId}/marks`, {
-          method: "PATCH",
-          body: JSON.stringify({ marks: maximumMarks }),
-        });
-      }
       if (negativeChanged) {
         await request(`/exams/${examId}/questions/${questionId}/negative-marks`, {
           method: "PATCH",
@@ -945,7 +957,8 @@ export default function ExamQuestionBankPage() {
         <section className={cardClass}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div><h2 className="text-xl font-semibold">Current Question Bank</h2><p className="mt-1 text-sm text-slate-400">{questions.length} question(s)</p></div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {configMarksMode === "total" && <button type="button" onClick={() => void saveQuestionMarks()} disabled={working || questionMarksLocked || questionMarksRevisionsUsed >= 3} className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{questionMarksRevisionsUsed >= 3 ? "Marks Revision Limit Reached" : "Save Individual Question Marks"}</button>}
               <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className={fieldClass + " w-auto"}><option value="all">All types</option><option value="MCQ">MCQ</option><option value="multi_select">Multiple select</option><option value="short_answer">Short answer</option><option value="long_answer">Long answer</option><option value="image_upload">Image upload</option></select>
               <select value={filterDifficulty} onChange={(e) => setFilterDifficulty(e.target.value)} className={fieldClass + " w-auto"}><option value="all">All levels</option><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select>
             </div>

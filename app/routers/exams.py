@@ -1813,99 +1813,6 @@ def configure_question_timer(
     return {"exam_id": exam_id, "question_id": question_id, "question_time_limit_seconds": assignment.question_time_limit_seconds}
 
 
-@router.patch("/{exam_id}/questions/{question_id}/marks")
-def configure_question_maximum_marks(
-    exam_id: int,
-    question_id: int,
-    data: dict = Body(...),
-    db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
-):
-    """Edit one exam-owned question snapshot's marks in Total Marks mode."""
-    exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
-    if exam is None:
-        raise HTTPException(status_code=404, detail="Exam not found.")
-    if exam.created_by != current_user.id:
-        raise HTTPException(status_code=403, detail="Only the examination creator can change question marks.")
-    if exam.total_marks is None:
-        raise HTTPException(status_code=409, detail="Individual question marks can be edited only in Total Marks mode.")
-    _ensure_exam_bank_not_started(exam)
-    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
-        raise HTTPException(status_code=409, detail="Question marks cannot change after a student session has been created.")
-
-    value = data.get("marks") if isinstance(data, dict) else None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-        raise HTTPException(status_code=400, detail="Maximum marks must be a positive number.")
-    cents = round(float(value) * 100)
-    if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001):
-        raise HTTPException(status_code=400, detail="Maximum marks must have at most two decimal places.")
-
-    question = db.query(QuestionBank).join(
-        ExamQuestion, ExamQuestion.question_id == QuestionBank.id
-    ).filter(
-        ExamQuestion.exam_id == exam_id,
-        QuestionBank.id == question_id,
-    ).first()
-    if question is None:
-        raise HTTPException(status_code=404, detail="Question is not in this examination bank.")
-    if math.isclose(float(question.marks or 0), float(value), rel_tol=0, abs_tol=0.0001):
-        return {"message": "This question already has the requested maximum marks.", "question_id": question_id, "marks": float(question.marks)}
-
-    revision_count = db.query(ExamQuestionMarksRevision).filter(
-        ExamQuestionMarksRevision.exam_id == exam_id
-    ).count()
-    if revision_count >= 3:
-        raise HTTPException(status_code=409, detail="The three allowed question paper marks revisions have been used.")
-
-    all_questions = db.query(QuestionBank).join(
-        ExamQuestion, ExamQuestion.question_id == QuestionBank.id
-    ).filter(ExamQuestion.exam_id == exam_id).all()
-    snapshot = {str(item.id): float(item.marks or 0) for item in all_questions}
-    snapshot[str(question_id)] = float(value)
-    question.marks = float(value)
-    db.add(ExamQuestionMarksRevision(
-        exam_id=exam_id,
-        revision_number=revision_count + 1,
-        marks_snapshot=snapshot,
-        changed_by=current_user.id,
-    ))
-    _audit_exam_action(db, current_user.id, "exam_individual_question_mark_updated", {
-        "exam_id": exam_id,
-        "question_id": question_id,
-        "maximum_marks": float(value),
-        "revision_number": revision_count + 1,
-    })
-    try:
-        rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
-        group_counts = rules.get("group_counts") or {}
-        available_by_group = {}
-        for item in all_questions:
-            group_key = f"{item.difficulty}|{getattr(item.question_type, 'value', item.question_type)}"
-            available_by_group[group_key] = available_by_group.get(group_key, 0) + 1
-        pool_complete = len(all_questions) >= int(exam.total_questions or 0)
-        if group_counts:
-            pool_complete = pool_complete and all(
-                available_by_group.get(key, 0) >= int(required)
-                for key, required in group_counts.items()
-            )
-        if pool_complete:
-            generate_session_question_ids(exam=exam, student_id=current_user.id, db=db)
-        db.commit()
-    except ValueError as error:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=f"These marks cannot produce a valid paper: {error}")
-    except Exception:
-        db.rollback()
-        raise
-    return {
-        "message": "Individual question maximum marks updated.",
-        "question_id": question_id,
-        "marks": float(value),
-        "revisions_used": revision_count + 1,
-        "revisions_remaining": max(0, 2 - revision_count),
-    }
-
-
 # ==========================================
 # CONFIGURE PER-QUESTION NEGATIVE MARKS
 # ==========================================
@@ -2040,17 +1947,22 @@ def update_exam_configuration(
         exam.proctoring_enabled = data.proctoring_enabled
         exam.gaze_tracking_sensitivity = data.gaze_tracking_sensitivity
         exam.max_tab_switch_warnings = data.max_tab_switch_warnings
-        try:
-            generate_session_question_ids(
-                exam=exam,
-                student_id=2147483647,
-                db=db,
-            )
-        except ValueError as error:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Updated configuration cannot generate a valid paper: {error}",
-            )
+        # Total Marks mode is saved before individual question marks are
+        # finalized. The creator can then edit all question marks together and
+        # use Validate Paper Configuration. Paper generation itself always
+        # enforces the exact total and refuses an invalid combination.
+        if exam.total_marks is None:
+            try:
+                generate_session_question_ids(
+                    exam=exam,
+                    student_id=2147483647,
+                    db=db,
+                )
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Updated configuration cannot generate a valid paper: {error}",
+                )
         db.commit()
     except HTTPException:
         db.rollback()
@@ -2267,10 +2179,57 @@ def update_exam_question_marks(
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the examination creator can change question marks.")
     if exam.total_marks is not None:
-        raise HTTPException(
-            status_code=409,
-            detail="This examination uses Total Marks. Change the Examination Settings marks mode before setting marks by question type/difficulty.",
+        _ensure_exam_bank_not_started(exam)
+        if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+            raise HTTPException(status_code=409, detail="Question marks cannot change after a student session has been created.")
+        question_marks = data.get("question_marks") if isinstance(data, dict) else None
+        if not isinstance(question_marks, dict) or not question_marks:
+            raise HTTPException(status_code=400, detail="Provide the maximum marks for the examination questions.")
+        questions = db.query(QuestionBank).join(
+            ExamQuestion, ExamQuestion.question_id == QuestionBank.id
+        ).filter(ExamQuestion.exam_id == exam_id).all()
+        question_by_id = {str(question.id): question for question in questions}
+        if set(question_marks) != set(question_by_id):
+            raise HTTPException(status_code=400, detail="Provide marks for every question in this examination bank.")
+        cleaned_marks = {}
+        for question_id, value in question_marks.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                raise HTTPException(status_code=400, detail=f"Maximum marks for question {question_id} must be a positive number.")
+            cents = round(float(value) * 100)
+            if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001):
+                raise HTTPException(status_code=400, detail=f"Maximum marks for question {question_id} must have at most two decimal places.")
+            cleaned_marks[question_id] = float(value)
+        changed = any(
+            not math.isclose(float(question_by_id[question_id].marks or 0), value, rel_tol=0, abs_tol=0.0001)
+            for question_id, value in cleaned_marks.items()
         )
+        if not changed:
+            return {"message": "The individual question marks are already saved.", "revisions_used": db.query(ExamQuestionMarksRevision).filter(ExamQuestionMarksRevision.exam_id == exam_id).count()}
+        revision_count = db.query(ExamQuestionMarksRevision).filter(
+            ExamQuestionMarksRevision.exam_id == exam_id
+        ).count()
+        if revision_count >= 3:
+            raise HTTPException(status_code=409, detail="The three allowed question paper marks revisions have been used.")
+        for question_id, value in cleaned_marks.items():
+            question_by_id[question_id].marks = value
+        db.add(ExamQuestionMarksRevision(
+            exam_id=exam_id,
+            revision_number=revision_count + 1,
+            marks_snapshot=cleaned_marks,
+            changed_by=current_user.id,
+        ))
+        _audit_exam_action(db, current_user.id, "exam_individual_question_marks_updated", {
+            "exam_id": exam_id,
+            "question_marks": cleaned_marks,
+            "revision_number": revision_count + 1,
+        })
+        db.commit()
+        return {
+            "message": "Individual question marks saved. Validate the examination paper to confirm that every student can receive the exact Total Marks.",
+            "question_marks": cleaned_marks,
+            "revisions_used": revision_count + 1,
+            "revisions_remaining": max(0, 2 - revision_count),
+        }
     _ensure_exam_bank_not_started(exam)
     if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
         raise HTTPException(status_code=409, detail="Question marks cannot change after a student session has been created.")
