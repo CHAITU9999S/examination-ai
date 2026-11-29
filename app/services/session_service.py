@@ -120,22 +120,56 @@ def _get_selection_question_pool(
     return questions
 
 
-def _build_balanced_group_counts(questions, number_of_questions):
+def _build_balanced_group_counts(questions, number_of_questions, total_marks=None):
     """Create one fixed type/difficulty distribution for every student's paper."""
     available_by_group = {}
+    marks_by_group = {}
     for question in questions:
         question_type = _enum_value(question.question_type)
         difficulty = _enum_value(question.difficulty)
         key = f"{difficulty}|{question_type}"
         available_by_group[key] = available_by_group.get(key, 0) + 1
+        marks = float(question.marks or 0)
+        if key in marks_by_group and not math.isclose(marks_by_group[key], marks, rel_tol=0, abs_tol=0.0001):
+            raise ValueError("Maximum marks must be equal within each question type and difficulty group.")
+        marks_by_group[key] = marks
 
     total_available = sum(available_by_group.values())
     if number_of_questions > total_available:
         raise ValueError("Not enough eligible questions are available for this examination.")
 
-    # Allocate the requested total proportionally to the eligible question-bank
-    # groups. The deterministic remainder rule makes the same distribution
-    # apply to every student, while each student's actual questions are random.
+    if total_marks is not None:
+        target_cents = round(float(total_marks) * 100)
+        if target_cents <= 0 or not math.isclose(target_cents / 100, float(total_marks), abs_tol=0.0001):
+            raise ValueError("Total Marks must be a positive amount with at most two decimal places.")
+
+        # Find a fixed group distribution that satisfies both the question count
+        # and total marks. Every student then receives the same group counts.
+        groups = sorted(available_by_group)
+        states = {(0, 0): ()}
+        for group in groups:
+            marks_cents = round(marks_by_group[group] * 100)
+            next_states = dict(states)
+            for (count, amount), allocation in states.items():
+                for group_count in range(1, min(available_by_group[group], number_of_questions - count) + 1):
+                    new_amount = amount + marks_cents * group_count
+                    new_count = count + group_count
+                    if new_amount > target_cents:
+                        break
+                    key = (new_count, new_amount)
+                    if key not in next_states:
+                        next_states[key] = allocation + ((group, group_count),)
+            states = next_states
+
+        candidates = states.get((number_of_questions, target_cents))
+        if candidates is None:
+            raise ValueError(
+                f"The assigned question bank cannot create a paper with exactly {number_of_questions} questions and {float(total_marks):g} total marks. Add eligible questions or adjust Total Questions/Total Marks."
+            )
+        return dict(candidates)
+
+    # Allocate proportionally to the available bank composition. Largest
+    # remainders receive the final places, with a stable tie-break by group.
     counts = {
         group: (number_of_questions * available) // total_available
         for group, available in available_by_group.items()
@@ -154,12 +188,9 @@ def _build_balanced_group_counts(questions, number_of_questions):
         if counts[group] < available_by_group[group]:
             counts[group] += 1
             remainder -= 1
-
     if remainder:
         raise ValueError("The question bank cannot provide the configured balanced question distribution.")
-
     return {group: count for group, count in counts.items() if count > 0}
-
 
 def _generate_exact_marks_selection(questions, number_of_questions, total_marks, seed):
     """Choose an exact-size paper whose question marks add to the configured total."""
@@ -311,38 +342,6 @@ def generate_session_question_ids(
         len(questions),
     )
 
-    # In unconfigured mode, each paper must meet the exact question count
-    # and exact total marks. The session stores the resulting IDs permanently.
-    if not rules.get("group_counts") and exam.total_marks is not None:
-        existing = db.query(ExamSession.selected_question_ids).filter(
-            ExamSession.exam_id == exam.id,
-            ExamSession.selected_question_ids.isnot(None),
-        ).all()
-        used = {
-            frozenset(row[0]) for row in existing
-            if isinstance(row[0], list) and len(row[0]) == question_count
-        }
-        selected = None
-        for seed_salt in range(100):
-            candidate = _generate_exact_marks_selection(
-                questions,
-                question_count,
-                exam.total_marks,
-                f"{exam.id}-{student_id}-{seed_salt}",
-            )
-            if frozenset(candidate) not in used:
-                selected = candidate
-                break
-        if selected is None:
-            selected = _generate_exact_marks_selection(
-                questions, question_count, exam.total_marks,
-                f"{exam.id}-{student_id}-fallback",
-            )
-        if not exam.randomize_questions:
-            order = {question.id: index for index, question in enumerate(questions)}
-            selected.sort(key=lambda question_id: order[question_id])
-        return selected
-
     question_ids = [
         question.id
         for question in questions
@@ -378,7 +377,9 @@ def generate_session_question_ids(
 
     group_counts = rules.get("group_counts")
     if not group_counts and not difficulty_counts and not question_type_counts:
-        group_counts = _build_balanced_group_counts(questions, question_count)
+        group_counts = _build_balanced_group_counts(
+            questions, question_count, exam.total_marks
+        )
 
     total_combinations = math.comb(len(question_ids), question_count)
     if group_counts:
