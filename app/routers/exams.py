@@ -1024,6 +1024,19 @@ def assign_exam_questions(
                 detail="Every assigned question must match the exam subject.",
             )
 
+    configured_time_limits = (exam.selection_rules or {}).get("question_time_limits", {})
+    if configured_time_limits:
+        missing_timer_groups = sorted({
+            f"{question.difficulty}|{getattr(question.question_type, 'value', question.question_type)}"
+            for question in questions
+            if f"{question.difficulty}|{getattr(question.question_type, 'value', question.question_type)}" not in configured_time_limits
+        })
+        if missing_timer_groups:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Set a question time limit for every type/difficulty group used in this examination.",
+            )
+
     marks_by_group = {}
     for question in questions:
         question_type = getattr(question.question_type, "value", question.question_type)
