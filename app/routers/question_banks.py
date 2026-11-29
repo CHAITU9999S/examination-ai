@@ -328,14 +328,19 @@ def copy_selected_bank_questions_to_exam(
 
     # Add to the existing examination pool; never remove questions already added.
     existing_assignments = db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam.id).all()
-    existing_question_ids = [row.question_id for row in existing_assignments]
+    existing_question_ids = {row.question_id for row in existing_assignments}
     existing_source_ids = {
         row[0] for row in db.query(Question.source_question_id).filter(
             Question.id.in_(existing_question_ids),
             Question.source_question_id.isnot(None),
         ).all()
     } if existing_question_ids else set()
-    questions_to_add = [question for question in selected_questions if question.id not in existing_source_ids]
+    # A source question is unique only within this destination examination.
+    # Its original question-bank record remains reusable in other examinations.
+    questions_to_add = [
+        question for question in selected_questions
+        if question.id not in existing_question_ids and question.id not in existing_source_ids
+    ]
     next_order = max((row.question_order or 0 for row in existing_assignments), default=0) + 1
     # Source-bank marks never determine the maximum marks in this examination.
     # Minimum type/difficulty counts are enforced when student papers are generated.
