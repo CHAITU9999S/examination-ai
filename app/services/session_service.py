@@ -385,14 +385,10 @@ def generate_session_question_ids(
         and len(selection[0]) == question_count
     }
 
+    # With no explicit type/difficulty counts, select the configured total
+    # from the complete eligible question pool. Do not invent a balanced
+    # distribution: the creator did not request one.
     group_counts = rules.get("group_counts")
-    if not group_counts and not difficulty_counts and not question_type_counts:
-        group_counts = _build_balanced_group_counts(
-            questions,
-            question_count,
-            exam.total_marks,
-            enforce_group_marks=not bool(rules.get("marks_by_group")),
-        )
 
     total_combinations = math.comb(len(question_ids), question_count)
     if group_counts:
