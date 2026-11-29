@@ -345,11 +345,14 @@ def copy_selected_bank_questions_to_exam(
             Question.source_question_id.isnot(None),
         ).all()
     } if existing_question_ids else set()
+    # Include destination question IDs as well as their original source IDs.
+    # This also blocks selecting a second copied version of the same source.
+    existing_source_ids.update(existing_question_ids)
     # A source question is unique only within this destination examination.
     # Its original question-bank record remains reusable in other examinations.
     questions_to_add = [
         question for question in selected_questions
-        if question.id not in existing_question_ids and question.id not in existing_source_ids
+        if (question.source_question_id or question.id) not in existing_source_ids
     ]
     next_order = max((row.question_order or 0 for row in existing_assignments), default=0) + 1
     # Source-bank marks never determine the maximum marks in this examination.
