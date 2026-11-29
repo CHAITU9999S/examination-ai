@@ -842,13 +842,6 @@ def add_exam_question(
         ).first()
         next_order = (last_assignment.question_order or 0) + 1 if last_assignment else 1
         configured_time_limits = (exam.selection_rules or {}).get("question_time_limits", {})
-        group_key = f"{question.difficulty}|{question_type}"
-        if configured_time_limits and group_key not in configured_time_limits:
-            db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Set a question time limit for this question's type/difficulty group before adding it.",
-            )
         db.add(ExamQuestion(
             exam_id=exam_id,
             question_id=question.id,
@@ -1031,19 +1024,6 @@ def assign_exam_questions(
                 detail="Every assigned question must match the exam subject.",
             )
 
-    configured_time_limits = (exam.selection_rules or {}).get("question_time_limits", {})
-    if configured_time_limits:
-        missing_timer_groups = sorted({
-            f"{question.difficulty}|{getattr(question.question_type, 'value', question.question_type)}"
-            for question in questions
-            if f"{question.difficulty}|{getattr(question.question_type, 'value', question.question_type)}" not in configured_time_limits
-        })
-        if missing_timer_groups:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Set a question time limit for every type/difficulty group used in this examination.",
-            )
-
     marks_by_group = {}
     for question in questions:
         question_type = getattr(question.question_type, "value", question.question_type)
@@ -1104,11 +1084,10 @@ def assign_exam_questions(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=f"Total Marks ({exam.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).",
                     )
-        if configured_groups or exam.total_marks is not None:
+        if configured_groups or exam.total_marks is not None or configured_time_limits:
             try:
-                # Validate exact group counts or the requested exact total marks
-                # before accepting the question-bank configuration.
-                generate_session_question_ids(
+                # Validate the fixed paper distribution before accepting the bank.
+                sample_question_ids = generate_session_question_ids(
                     exam=exam,
                     student_id=current_user.id,
                     db=db,
@@ -1119,6 +1098,21 @@ def assign_exam_questions(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=str(error),
                 )
+            if configured_time_limits:
+                sample_questions = db.query(QuestionBank).filter(
+                    QuestionBank.id.in_(sample_question_ids)
+                ).all()
+                missing_timer_groups = sorted({
+                    f"{question.difficulty}|{getattr(question.question_type, 'value', question.question_type)}"
+                    for question in sample_questions
+                    if f"{question.difficulty}|{getattr(question.question_type, 'value', question.question_type)}" not in configured_time_limits
+                })
+                if missing_timer_groups:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Set a question time limit for every type/difficulty group selected for student papers.",
+                    )
 
         db.commit()
 
@@ -1422,17 +1416,6 @@ def reuse_questions_from_previous_banks(
             new_questions.append(copied)
 
         configured_time_limits = (exam.selection_rules or {}).get("question_time_limits", {})
-        if configured_time_limits:
-            missing_timer_groups = sorted({
-                f"{copied.difficulty}|{getattr(copied.question_type, 'value', copied.question_type)}"
-                for copied in new_questions
-                if f"{copied.difficulty}|{getattr(copied.question_type, 'value', copied.question_type)}" not in configured_time_limits
-            })
-            if missing_timer_groups:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Set a question time limit for every copied question type/difficulty group before reusing these questions.",
-                )
         for offset, copied in enumerate(new_questions, start=1):
             copied_type = getattr(copied.question_type, "value", copied.question_type)
             db.add(ExamQuestion(
