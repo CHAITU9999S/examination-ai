@@ -237,6 +237,7 @@ def list_bank_questions(
         options = db.query(Option).filter(Option.question_id == question.id).order_by(Option.id).all()
         result.append({
             "id": question.id,
+            "source_question_id": question.source_question_id,
             "question_text": question.question_text,
             "question_type": getattr(question.question_type, "value", question.question_type),
             "subject": question.subject,
