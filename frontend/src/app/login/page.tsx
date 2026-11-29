@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 
 interface LoginResponse {
   access_token?: string;
+  refresh_token?: string;
   token_type?: string;
   detail?: string;
   user?: UserResponse;
@@ -121,6 +122,9 @@ export default function LoginPage() {
       }
 
       localStorage.setItem("examguard_access_token", loginData.access_token);
+      if (loginData.refresh_token) {
+        localStorage.setItem("examguard_refresh_token", loginData.refresh_token);
+      }
       localStorage.setItem("examguard_user", JSON.stringify(user));
 
       router.replace(destination);

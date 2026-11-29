@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { authService } from "@/services/authService";
 
 interface StoredUser {
   id?: number;
@@ -44,8 +45,7 @@ export default function Navbar() {
   }, [pathname]);
 
   function logout() {
-    localStorage.removeItem("examguard_access_token");
-    localStorage.removeItem("examguard_user");
+    authService.logout();
 
     setUser(null);
     setMenuOpen(false);

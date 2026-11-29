@@ -235,3 +235,25 @@ def test_logging_in_to_one_account_does_not_invalidate_another_account(
 
     assert first_old_device.status_code == 401
     assert second_account_device.status_code == 200
+
+
+def test_second_login_invalidates_previous_account_refresh_token(client, db_session):
+    create_account(
+        db_session,
+        role="student",
+        email="refresh-device@test.com",
+    )
+    first = login(client, "refresh-device@test.com").json()
+    second = login(client, "refresh-device@test.com").json()
+
+    stale = client.post(
+        "/auth/refresh",
+        json={"refresh_token": first["refresh_token"]},
+    )
+    assert stale.status_code == 401
+
+    current = client.post(
+        "/auth/refresh",
+        json={"refresh_token": second["refresh_token"]},
+    )
+    assert current.status_code == 200

@@ -4,8 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatISTDateTime } from "@/lib/utils";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+import api from "@/services/api";
 
 interface Profile {
   id: number;
@@ -109,36 +108,17 @@ export default function AccountManagementPage() {
       return;
     }
 
-    const headers = { Authorization: `Bearer ${token}` };
     try {
-      const response = await fetch(`${API_URL}/users/me`, {
-        headers,
-        cache: "no-store",
-      });
-      if (response.status === 401 || response.status === 403) {
-        router.replace("/login");
-        return;
-      }
-      if (!response.ok) throw new Error("Unable to load your account details.");
-
-      const data: Profile = await response.json();
+      const data = await api.get<Profile>("/users/me");
       setProfile(data);
       setFullName(data.full_name || "");
       setEmail(data.email || "");
       setDepartment(data.department || "");
       setDateOfBirth(data.date_of_birth || "");
 
-      const historyResponse = await fetch(`${API_URL}/users/me/login-history`, {
-        headers,
-        cache: "no-store",
-      });
-      if (historyResponse.ok) {
-        const historyData: LoginRecord[] = await historyResponse.json();
-        setLoginHistory(historyData);
-        setHistoryError("");
-      } else {
-        setHistoryError("Unable to load recent login history.");
-      }
+      const historyData = await api.get<LoginRecord[]>("/users/me/login-history");
+      setLoginHistory(historyData);
+      setHistoryError("");
     } catch (error) {
       setProfileError(error instanceof Error ? error.message : "Unable to load your account.");
     } finally {
@@ -163,21 +143,12 @@ export default function AccountManagementPage() {
 
     setSavingProfile(true);
     try {
-      const response = await fetch(`${API_URL}/users/me/profile`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          full_name: fullName.trim(),
-          email: email.trim(),
-          department: department.trim() || null,
-          date_of_birth: dateOfBirth || null,
-        }),
+      const data = await api.patch<Profile>("/users/me/profile", {
+        full_name: fullName.trim(),
+        email: email.trim(),
+        department: department.trim() || null,
+        date_of_birth: dateOfBirth || null,
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.detail || "Unable to update your details.");
 
       setProfile(data as Profile);
       setFullName(data.full_name || "");
@@ -220,24 +191,19 @@ export default function AccountManagementPage() {
 
     setChangingPassword(true);
     try {
-      const response = await fetch(`${API_URL}/users/me/password`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          current_password: currentPassword,
-          new_password: newPassword,
-        }),
+      const data = await api.patch<{ message?: string }>("/users/me/password", {
+        current_password: currentPassword,
+        new_password: newPassword,
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.detail || "Unable to change password.");
 
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      setPasswordMessage(data.message || "Password changed successfully.");
+      localStorage.removeItem("examguard_access_token");
+      localStorage.removeItem("examguard_refresh_token");
+      localStorage.removeItem("examguard_user");
+      setPasswordMessage(data.message || "Password changed successfully. Please sign in again.");
+      router.replace("/login?reason=password_changed");
     } catch (error) {
       setPasswordError(error instanceof Error ? error.message : "Unable to change password.");
     } finally {

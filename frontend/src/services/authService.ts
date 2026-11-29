@@ -27,6 +27,7 @@ export interface StudentRegistrationData {
 
 export interface LoginResponse {
   access_token: string;
+  refresh_token: string;
   token_type: string;
 }
 
@@ -36,6 +37,7 @@ export interface PasswordChangeData {
 }
 
 const TOKEN_KEY = "examguard_access_token";
+const REFRESH_TOKEN_KEY = "examguard_refresh_token";
 const USER_KEY = "examguard_user";
 
 function validateLoginResponse(data: LoginResponse): void {
@@ -82,6 +84,7 @@ export const authService = {
 
     const user = await api.get<AuthUser>("/users/me", {
       token,
+      auth: false,
     });
 
     if (!user || !user.id || !user.role) {
@@ -94,6 +97,7 @@ export const authService = {
 
     if (typeof window !== "undefined") {
       localStorage.setItem(TOKEN_KEY, token);
+      localStorage.setItem(REFRESH_TOKEN_KEY, loginResponse.refresh_token);
       localStorage.setItem(USER_KEY, JSON.stringify(user));
     }
 
@@ -136,7 +140,17 @@ export const authService = {
       return;
     }
 
+    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+    if (refreshToken) {
+      void fetch(`${(process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\\/+$/, "")}/auth/logout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+        keepalive: true,
+      }).catch(() => undefined);
+    }
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
 
     // Exam access and refresh tokens are separate from normal login tokens.
