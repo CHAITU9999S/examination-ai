@@ -157,8 +157,10 @@ def _build_balanced_group_counts(questions, number_of_questions, total_marks=Non
                     if new_amount > target_cents:
                         break
                     key = (new_count, new_amount)
-                    if key not in next_states:
-                        next_states[key] = allocation + ((group, group_count),)
+                    candidate = allocation + ((group, group_count),)
+                    current = next_states.get(key)
+                    if current is None or len(candidate) > len(current):
+                        next_states[key] = candidate
             states = next_states
 
         candidates = states.get((number_of_questions, target_cents))
