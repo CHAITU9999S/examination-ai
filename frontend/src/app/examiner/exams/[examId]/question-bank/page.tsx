@@ -127,6 +127,9 @@ export default function ExamQuestionBankPage() {
   const [questionSettingsDrafts, setQuestionSettingsDrafts] = useState<Record<number, QuestionSettingsDraft>>({});
   const [useConfigGroupCounts, setUseConfigGroupCounts] = useState(false);
   const [useAllConfigQuestions, setUseAllConfigQuestions] = useState(false);
+  const [useConfigOverallTimer, setUseConfigOverallTimer] = useState(true);
+  const [useConfigQuestionTimers, setUseConfigQuestionTimers] = useState(false);
+  const [configQuestionTimeLimits, setConfigQuestionTimeLimits] = useState<Record<string, string>>({});
   const [usesLegacyTypeDifficulty, setUsesLegacyTypeDifficulty] = useState(false);
   const [configGroupCounts, setConfigGroupCounts] = useState<Record<string, string>>(defaultConfigGroupCounts);
   const [staffRole, setStaffRole] = useState<"admin" | "examiner">("examiner");
@@ -215,6 +218,10 @@ export default function ExamQuestionBankPage() {
       ].some((key) => Object.prototype.hasOwnProperty.call(savedRules, key));
       setUseConfigGroupCounts(Boolean(savedGroupCounts));
       setUseAllConfigQuestions(config.total_questions == null && !savedGroupCounts && !hasLegacyTypeDifficulty);
+      setUseConfigOverallTimer(config.duration_minutes != null);
+      const savedQuestionTimes = savedRules.question_time_limits as Record<string, number> | undefined;
+      setUseConfigQuestionTimers(Boolean(savedQuestionTimes && Object.keys(savedQuestionTimes).length));
+      setConfigQuestionTimeLimits(Object.fromEntries(Object.entries(savedQuestionTimes || {}).map(([key, value]) => [key, String(value)])));
       setUsesLegacyTypeDifficulty(hasLegacyTypeDifficulty);
       setConfigGroupCounts({
         ...defaultConfigGroupCounts,
@@ -401,12 +408,25 @@ export default function ExamQuestionBankPage() {
   async function updateExamConfiguration(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!examConfig) return;
+    const parsedQuestionTimes = useConfigQuestionTimers
+      ? Object.fromEntries(Object.entries(configQuestionTimeLimits).filter(([, value]) => value.trim() !== "").map(([key, value]) => [key, Number(value)])) as Record<string, number>
+      : {};
+    if (Object.values(parsedQuestionTimes).some((value) => !Number.isInteger(value) || value < 1 || value > 7200)) {
+      setError("Each question-group time must be a whole number of seconds between 1 and 7200.");
+      return;
+    }
+    if (useConfigQuestionTimers && Object.keys(parsedQuestionTimes).length === 0) {
+      setError("Enter at least one question-group time limit.");
+      return;
+    }
+    if (!useConfigOverallTimer && !useConfigQuestionTimers) {
+      setError("Select an overall examination timer, question timers, or both.");
+      return;
+    }
     const existingRules = examConfig.selection_rules || {};
-    let selectionRules: Record<string, unknown> = (
-      existingRules.question_time_limits
-        ? { question_time_limits: existingRules.question_time_limits }
-        : {}
-    );
+    let selectionRules: Record<string, unknown> = Object.keys(parsedQuestionTimes).length
+      ? { question_time_limits: parsedQuestionTimes }
+      : {};
     let totalMarks: number | null = examConfig.total_marks == null ? null : Number(examConfig.total_marks);
     if (useConfigGroupCounts) {
       const parsed = Object.fromEntries(
@@ -437,7 +457,7 @@ export default function ExamQuestionBankPage() {
           ...examConfig,
           selection_rules: selectionRules,
           total_marks: totalMarks,
-          duration_minutes: examConfig.duration_minutes == null ? null : Number(examConfig.duration_minutes),
+          duration_minutes: useConfigOverallTimer ? (examConfig.duration_minutes == null ? null : Number(examConfig.duration_minutes)) : null,
           total_questions: useAllConfigQuestions ? null : Number(examConfig.total_questions),
           start_time: examConfig.start_time ? istDateTimeToIso(examConfig.start_time) : null,
           end_time: examConfig.end_time ? istDateTimeToIso(examConfig.end_time) : null,
@@ -721,15 +741,24 @@ export default function ExamQuestionBankPage() {
                 <label className="text-sm text-slate-300">Subject
                   <input required maxLength={100} value={examConfig.subject} onChange={(e) => setExamConfig((v) => v ? { ...v, subject: e.target.value } : v)} className={fieldClass} />
                 </label>
-                <label className="text-sm text-slate-300">Duration (minutes)
-                  <input type="number" min="1" value={examConfig.duration_minutes == null ? "" : examConfig.duration_minutes} placeholder="Optional with question timers" onChange={(e) => setExamConfig((v) => v ? { ...v, duration_minutes: e.target.value === "" ? null : Number(e.target.value) } : v)} className={fieldClass} />
-                </label>
+                {useConfigOverallTimer && <label className="text-sm text-slate-300">Overall examination time (minutes)
+                  <input required type="number" min="1" value={examConfig.duration_minutes == null ? "" : examConfig.duration_minutes} placeholder="Enter total examination time" onChange={(e) => setExamConfig((v) => v ? { ...v, duration_minutes: e.target.value === "" ? null : Number(e.target.value) } : v)} className={fieldClass} />
+                </label>}
                 {!useAllConfigQuestions && <label className="text-sm text-slate-300">Total questions
                   <input required type="number" min="1" value={examConfig.total_questions ?? ""} onChange={(e) => setExamConfig((v) => v ? { ...v, total_questions: e.target.value === "" ? null : Number(e.target.value) } : v)} className={fieldClass} />
                 </label>}
 
               </div>
               <div className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
+                <h3 className="mb-3 font-semibold text-white">Time Settings</h3>
+                <div className="mb-4 flex flex-wrap gap-5 text-sm text-slate-300">
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={useConfigOverallTimer} onChange={(e) => setUseConfigOverallTimer(e.target.checked)} />Overall examination timer</label>
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={useConfigQuestionTimers} onChange={(e) => setUseConfigQuestionTimers(e.target.checked)} />Individual question timers by type and difficulty</label>
+                </div>
+                {useConfigQuestionTimers && <div className="mb-5 overflow-x-auto rounded-lg border border-white/10 p-3">
+                  <p className="mb-3 text-xs text-slate-400">Enter question-group time limits in seconds. Leave unused groups blank.</p>
+                  <table className="w-full min-w-[720px] text-left text-xs"><thead><tr className="border-b border-white/10 text-slate-400"><th className="p-2">Difficulty</th>{configQuestionTypes.map((type) => <th key={type} className="p-2">{type}</th>)}</tr></thead><tbody>{configDifficulties.map((level) => <tr key={level} className="border-b border-white/5"><th className="p-2 capitalize">{level}</th>{configQuestionTypes.map((type) => { const key = level + "|" + type; return <td key={key} className="p-2"><input type="number" min="1" max="7200" step="1" value={configQuestionTimeLimits[key] ?? ""} onChange={(e) => setConfigQuestionTimeLimits((current) => ({ ...current, [key]: e.target.value }))} placeholder="Seconds" className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-white" /></td>; })}</tr>)}</tbody></table>
+                </div>}
                 <label className="mb-4 flex items-center gap-3 text-sm text-slate-200">
                   <input type="checkbox" checked={useAllConfigQuestions} onChange={(e) => { setUseAllConfigQuestions(e.target.checked); if (e.target.checked) { setUseConfigGroupCounts(false); setUsesLegacyTypeDifficulty(false); } }} />
                   Use all questions added to this examination
