@@ -280,20 +280,25 @@ def list_exams(
         expired_session_counts = {}
         published_result_counts = {}
 
-    # Calculate maximum marks using the same configured question groups.
-    # If the selected paper cannot be calculated safely, return no value.
+    # Calculate maximum marks using examination-specific overrides where present.
+    # If an automatic paper distribution is required, derive it through the same
+    # paper-generation service used when a student session is created.
     max_marks_by_exam = {}
     exam_summary_by_id = {}
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     for exam in exams:
         assigned_questions = questions_by_exam[exam.id]
+        selection_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
         marks_by_group = {}
         for question_type, difficulty, marks in assigned_questions:
             question_type = getattr(question_type, "value", question_type)
             marks_by_group[(difficulty, question_type)] = float(marks or 0)
+        for group_key, configured_mark in (selection_rules.get("marks_by_group") or {}).items():
+            if "|" in group_key:
+                difficulty, question_type = group_key.split("|", 1)
+                marks_by_group[(difficulty, question_type)] = float(configured_mark)
 
-        selection_rules = exam.selection_rules or {}
-        group_counts = selection_rules.get("group_counts") if isinstance(selection_rules, dict) else None
+        group_counts = selection_rules.get("group_counts")
         maximum = None
 
         if exam.total_marks is not None and not group_counts:
@@ -309,8 +314,24 @@ def list_exams(
                     marks_by_group[(difficulty, question_type)] * count
                     for difficulty, question_type, count in needed_groups
                 )
+        elif selection_rules.get("marks_by_group") and assigned_questions:
+            try:
+                paper_ids = generate_session_question_ids(
+                    exam=exam,
+                    student_id=exam.created_by or 0,
+                    db=db,
+                )
+                paper_questions = db.query(QuestionBank).filter(
+                    QuestionBank.id.in_(paper_ids or [-1])
+                ).all()
+                maximum = sum(get_question_maximum_marks(exam, question) for question in paper_questions)
+            except ValueError:
+                maximum = None
         elif len(assigned_questions) == int(exam.total_questions or 0):
-            maximum = sum(float(row[2] or 0) for row in assigned_questions)
+            maximum = sum(
+                marks_by_group[(getattr(row[0], "value", row[0]), row[1])]
+                for row in assigned_questions
+            )
         elif assigned_questions:
             available_marks = {float(row[2] or 0) for row in assigned_questions}
             if len(available_marks) == 1:
@@ -800,7 +821,11 @@ def add_exam_question(
         QuestionBank.question_type == question_type,
         QuestionBank.difficulty == data.difficulty.value,
     ).first()
-    if existing_group and float(existing_group.marks or 0) != float(data.marks):
+    has_exam_group_marks = bool(
+        isinstance(exam.selection_rules, dict)
+        and exam.selection_rules.get("marks_by_group")
+    )
+    if existing_group and not has_exam_group_marks and float(existing_group.marks or 0) != float(data.marks):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Maximum marks must be equal for the same question type and difficulty.",
@@ -1029,11 +1054,15 @@ def assign_exam_questions(
             )
 
     marks_by_group = {}
+    has_exam_group_marks = bool(
+        isinstance(exam.selection_rules, dict)
+        and exam.selection_rules.get("marks_by_group")
+    )
     for question in questions:
         question_type = getattr(question.question_type, "value", question.question_type)
         group = (question_type, question.difficulty)
         configured_marks = float(question.marks or 0)
-        if group in marks_by_group and not math.isclose(
+        if not has_exam_group_marks and group in marks_by_group and not math.isclose(
             marks_by_group[group], configured_marks, rel_tol=0, abs_tol=0.0001
         ):
             raise HTTPException(
