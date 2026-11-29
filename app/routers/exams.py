@@ -18,6 +18,7 @@ from app.schemas import ExamCreate, ExamScheduleUpdate, QuestionCreate, UserRole
 from app.services.question_validation import validate_question
 from app.dependencies import require_role
 from app.services.session_service import generate_session_question_ids
+from app.services.exam_marks import get_question_maximum_marks
 from app.services.evaluation_service import evaluate_exam_session
 from app.services.exam_config import (
     validate_exam_config,
