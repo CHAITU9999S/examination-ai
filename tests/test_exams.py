@@ -2273,7 +2273,7 @@ def test_exam_specific_marks_override_different_bank_marks_across_add_assign_and
         item for item in list_response.json()
         if item["id"] == exam.id
     )
-    assert listed_exam["maximum_marks"] == 10
+    assert listed_exam["max_marks"] == 10
 
 
 def test_exam_creation_accepts_exam_specific_marks_by_group(client, db_session):
