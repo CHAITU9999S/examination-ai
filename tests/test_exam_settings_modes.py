@@ -116,4 +116,4 @@ def test_question_bank_marks_mode_uses_original_marks_to_satisfy_exact_total():
 
     assert {question.id for question in selected} == {2, 3}
     assert sum(get_question_maximum_marks(exam, question) for question in selected) == 7
-    assert [question.marks for question in selected] == [2, 3, 4]
+    assert [question.marks for question in questions] == [2, 3, 4]
