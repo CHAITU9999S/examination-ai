@@ -1038,18 +1038,6 @@ def assign_exam_questions(
             detail="Only questions already copied into this examination bank can be assigned. Use the previous-bank reuse endpoint to create independent copies first.",
         )
 
-    if exam.subject:
-        mismatched = [
-            question.id
-            for question in questions
-            if (question.subject or "").casefold() != exam.subject.casefold()
-        ]
-        if mismatched:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Every assigned question must match the exam subject.",
-            )
-
     marks_by_group = {}
     has_exam_group_marks = bool(
         isinstance(exam.selection_rules, dict)
@@ -1445,9 +1433,6 @@ def reuse_questions_from_previous_banks(
     new_questions = []
     try:
         for source in source_rows:
-            if exam.subject and (source.subject or "").casefold() != exam.subject.casefold():
-                raise HTTPException(status_code=400, detail="Every reused question must match the examination subject.")
-
             group_key = (
                 getattr(source.question_type, "value", source.question_type),
                 source.difficulty,
@@ -1964,15 +1949,6 @@ def update_exam_configuration(
     configured_question_count = data.total_questions if data.total_questions is not None else sum((data.selection_rules or {}).get("group_counts", {}).values()) or None
     # Allow the creator to save configuration while building a question pool
     # from multiple banks. Student paper generation checks the final pool size.
-    if data.subject and any(
-        (question.subject or "").casefold() != data.subject.casefold()
-        for question in assigned_questions
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="The updated examination subject must match every question in its bank.",
-        )
-
     configured_groups = (data.selection_rules or {}).get("group_counts") or {}
     if configured_groups and data.total_marks is not None:
         available_by_group = {}
