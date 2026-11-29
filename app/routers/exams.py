@@ -2182,6 +2182,11 @@ def update_exam_question_marks(
         _ensure_exam_bank_not_started(exam)
         if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
             raise HTTPException(status_code=409, detail="Question marks cannot change after a student session has been created.")
+        if "marks_by_group" in data:
+            raise HTTPException(
+                status_code=409,
+                detail="This examination uses Total Marks. Individual question marks must be saved instead of marks by type/difficulty.",
+            )
         question_marks = data.get("question_marks") if isinstance(data, dict) else None
         if not isinstance(question_marks, dict) or not question_marks:
             raise HTTPException(status_code=400, detail="Provide the maximum marks for the examination questions.")

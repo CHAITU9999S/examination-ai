@@ -2423,6 +2423,51 @@ def test_question_marks_endpoint_cannot_enable_group_marks_while_total_marks_mod
     assert exam.selection_rules is None
     assert db_session.get(QuestionBank, question.id).marks == 2
 
+
+def test_total_marks_mode_saves_individual_question_marks_and_blocks_invalid_papers(client, db_session):
+    creator = create_user(db_session, "examiner", "individual_marks_total@test.com")
+    exam = Exam(
+        title="Individual Marks Total Mode",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        total_marks=2,
+        created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="One question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=2,
+        created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=question.id,
+        question_order=1,
+    ))
+    db_session.commit()
+
+    response = client.put(
+        f"/exams/{exam.id}/question-marks",
+        json={"question_marks": {str(question.id): 5}},
+        headers=get_auth_headers(creator),
+    )
+    assert response.status_code == 200
+    db_session.refresh(question)
+    assert question.marks == 5
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert validation.status_code == 409
+    assert "cannot create a paper" in validation.json()["detail"]
+
+
 def test_exam_can_accept_partial_questions_from_a_configured_group_until_pool_is_complete(
     client, db_session
 ):
