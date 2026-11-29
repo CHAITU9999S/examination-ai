@@ -50,7 +50,7 @@ export default function ExaminerExamsPage() {
   const [proctoringEnabled, setProctoringEnabled] = useState(true);
   const [gazeSensitivity, setGazeSensitivity] = useState("0.5");
   const [maxTabWarnings, setMaxTabWarnings] = useState("3");
-  const [randomizeQuestions, setRandomizeQuestions] = useState(true);
+  const [, setRandomizeQuestions] = useState(true);
   const [useGroupCounts, setUseGroupCounts] = useState(false);
   const [groupCounts, setGroupCounts] = useState<Record<string, string>>(defaultGroupCounts);
 
