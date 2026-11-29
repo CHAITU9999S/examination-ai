@@ -357,7 +357,7 @@ def copy_selected_bank_questions_to_exam(
                 expected_answer_image_mime_type=source.expected_answer_image_mime_type,
                 marks=1.0, negative_marks=0.0,
                 tags=list(source.tags or []), created_by=current_user.id,
-                source_question_id=source.id,
+                source_question_id=source.source_question_id or source.id,
             )
             db.add(copied)
             db.flush()
@@ -778,7 +778,7 @@ def use_bank_questions_in_exam(
             negative_marks=source.negative_marks,
             tags=source.tags,
             created_by=current_user.id,
-            source_question_id=source.id,
+            source_question_id=source.source_question_id or source.id,
         )
         db.add(copied)
         db.flush()
