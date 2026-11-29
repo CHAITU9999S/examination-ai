@@ -838,8 +838,9 @@ def test_exam_creator_can_update_question_marks_and_view_history(client, db_sess
         headers=get_auth_headers(creator),
     )
     assert response.status_code == 200
-    assert db_session.get(QuestionBank, first.id).marks == 3
-    assert db_session.get(QuestionBank, second.id).marks == 3
+    # Examination-specific marks must not mutate reusable Question Bank data.
+    assert db_session.get(QuestionBank, first.id).marks == 2
+    assert db_session.get(QuestionBank, second.id).marks == 2
 
     history = client.get(
         f"/exams/{exam.id}/question-marks",
@@ -1004,8 +1005,20 @@ def test_question_marks_cannot_change_question_shared_with_another_exam(client, 
         json={"marks_by_group": {"medium|short_answer": 3}},
         headers=get_auth_headers(creator),
     )
-    assert response.status_code == 409
+    assert response.status_code == 200
     assert db_session.get(QuestionBank, question.id).marks == 2
+    history = client.get(
+        f"/exams/{first_exam.id}/question-marks",
+        headers=get_auth_headers(creator),
+    )
+    assert history.status_code == 200
+    assert history.json()["marks_by_group"]["medium|short_answer"] == 3
+    other_exam_history = client.get(
+        f"/exams/{second_exam.id}/question-marks",
+        headers=get_auth_headers(creator),
+    )
+    assert other_exam_history.status_code == 200
+    assert other_exam_history.json()["marks_by_group"]["medium|short_answer"] == 2
 
 
 def test_exam_creator_can_delete_whole_question_bank_safely(client, db_session):
@@ -1198,7 +1211,8 @@ def test_question_marks_revisions_do_not_use_exam_configuration_limit(client, db
     update_data = valid_exam_data()
     update_data["total_questions"] = 1
     update_data["selection_rules"] = {}
-    update_data["total_marks"] = 4
+    # Switching back to total-marks mode uses the unchanged bank maximum.
+    update_data["total_marks"] = 1
     update_response = client.put(
         f"/exams/{exam_id}",
         json=update_data,
@@ -1314,8 +1328,14 @@ def test_copying_questions_from_multiple_creators_uses_destination_exam_marks(cl
     assert marks_response.status_code == 200
     db_session.refresh(first_copy)
     db_session.refresh(second_copy)
-    assert first_copy.marks == 6
-    assert second_copy.marks == 6
+    assert first_copy.marks == 1
+    assert second_copy.marks == 1
+    marks_history = client.get(
+        f"/exams/{exam.id}/question-marks",
+        headers=get_auth_headers(exam_creator),
+    )
+    assert marks_history.status_code == 200
+    assert marks_history.json()["marks_by_group"]["easy|MCQ"] == 6
     assert first_question.marks == 2
     assert second_question.marks == 8
 
@@ -1379,7 +1399,13 @@ def test_reusing_previous_exam_questions_keeps_destination_exam_marks_independen
     )
     assert marks_response.status_code == 200
     db_session.refresh(copied)
-    assert copied.marks == 4
+    assert copied.marks == 1
+    marks_history = client.get(
+        f"/exams/{target_exam.id}/question-marks",
+        headers=get_auth_headers(creator),
+    )
+    assert marks_history.status_code == 200
+    assert marks_history.json()["marks_by_group"]["medium|short_answer"] == 4
     assert source_question.marks == 9
 
 
