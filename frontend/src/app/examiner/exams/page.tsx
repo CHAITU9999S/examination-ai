@@ -48,7 +48,7 @@ export default function ExaminerExamsPage() {
   const [totalQuestions, setTotalQuestions] = useState("20");
   const [questionTimeLimits, setQuestionTimeLimits] = useState<Record<string, string>>(defaultQuestionTimeLimits);
   const [totalMarks, setTotalMarks] = useState("");
-  const [marksMode, setMarksMode] = useState<"total" | "question_groups">("question_groups");
+  const [marksMode, setMarksMode] = useState<"total" | "question_groups" | "question_bank">("question_groups");
   const [groupMarks, setGroupMarks] = useState<Record<string, string>>(defaultGroupMarks);
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
@@ -532,6 +532,8 @@ export default function ExaminerExamsPage() {
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="marksMode" checked={marksMode === "total"} onChange={() => setMarksMode("total")} className="h-4 w-4" />Total marks for the complete examination</label>
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="marksMode" checked={marksMode === "question_groups"} onChange={() => setMarksMode("question_groups")} className="h-4 w-4" />Marks per question by type and difficulty</label>
+                <label className="flex items-center gap-3 text-sm sm:col-span-2"><input type="radio" name="marksMode" checked={marksMode === "question_bank"} onChange={() => setMarksMode("question_bank")} className="h-4 w-4" />Use marks assigned to individual questions in the question bank</label>
+                {marksMode === "question_bank" && <p className="text-xs text-slate-400 sm:col-span-2">The marks already assigned to each question in the question bank will be used. You can adjust question marks after selecting questions for this examination.</p>}
                 {marksMode === "total" && <div>
                 <label htmlFor="totalMarks" className="mb-2 block text-sm font-medium">
                   Total Marks
