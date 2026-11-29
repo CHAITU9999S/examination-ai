@@ -39,8 +39,15 @@ async function renewAccountAccessToken(): Promise<string | null> {
         });
         if (!response.ok) {
           if (response.status === 401 || response.status === 403) {
-            clearStoredAuthentication();
-            window.location.replace("/login?reason=session_expired");
+            // Another tab may already have rotated this same refresh token.
+            const latestRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+            if (latestRefreshToken && latestRefreshToken !== refreshToken) {
+              return localStorage.getItem(TOKEN_KEY);
+            }
+            if (latestRefreshToken === refreshToken) {
+              clearStoredAuthentication();
+              window.location.replace("/login?reason=session_expired");
+            }
           }
           return null;
         }
@@ -49,6 +56,10 @@ async function renewAccountAccessToken(): Promise<string | null> {
             !("access_token" in data) || typeof data.access_token !== "string" ||
             !("refresh_token" in data) || typeof data.refresh_token !== "string") {
           return null;
+        }
+        // Do not resurrect credentials after a concurrent logout or login.
+        if (localStorage.getItem(REFRESH_TOKEN_KEY) !== refreshToken) {
+          return localStorage.getItem(TOKEN_KEY);
         }
         localStorage.setItem(TOKEN_KEY, data.access_token);
         localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
@@ -170,7 +181,7 @@ async function request<T>(
     );
   }
 
-  if (auth && response.status === 401 &&
+  if (auth && token === undefined && response.status === 401 &&
       typeof window !== "undefined" && !endpoint.startsWith("/auth/")) {
     const renewedToken = await renewAccountAccessToken();
     if (renewedToken) {

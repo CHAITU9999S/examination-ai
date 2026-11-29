@@ -44,7 +44,9 @@ function validateLoginResponse(data: LoginResponse): void {
   if (
     !data ||
     typeof data.access_token !== "string" ||
-    !data.access_token.trim()
+    !data.access_token.trim() ||
+    typeof data.refresh_token !== "string" ||
+    !data.refresh_token.trim()
   ) {
     throw new Error("Invalid authentication response from server.");
   }
