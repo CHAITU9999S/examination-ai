@@ -395,6 +395,7 @@ export default function ExamQuestionBankPage() {
       ...(existingRules.marks_by_group ? { marks_by_group: existingRules.marks_by_group } : {}),
       ...(Object.keys(parsedQuestionTimes).length ? { question_time_limits: parsedQuestionTimes } : {}),
     };
+    let totalMarks: number | null = examConfig.total_marks == null ? null : Number(examConfig.total_marks);
     if (useConfigGroupCounts) {
       const parsed = Object.fromEntries(
         Object.entries(configGroupCounts).map(([key, value]) => [key, Number(value || 0)])
@@ -414,6 +415,9 @@ export default function ExamQuestionBankPage() {
       selectionRules = { ...existingRules };
       if (Object.keys(parsedQuestionTimes).length) selectionRules.question_time_limits = parsedQuestionTimes;
       else delete selectionRules.question_time_limits;
+    } else if (totalMarks !== null && (!Number.isFinite(totalMarks) || totalMarks <= 0)) {
+      setError("Total Marks must be a positive number when provided.");
+      return;
     }
 
     if (useConfigOverallTimer && useConfigQuestionTimers && questions.length >= totalQuestionCount) {
@@ -457,9 +461,7 @@ export default function ExamQuestionBankPage() {
         body: JSON.stringify({
           ...examConfig,
           selection_rules: selectionRules,
-          // The paper's maximum marks are derived from Question Paper Marks Settings.
-          // Clear any legacy manually-entered overall total to avoid overriding those values.
-          total_marks: null,
+          total_marks: totalMarks,
           duration_minutes: useConfigOverallTimer ? (examConfig.duration_minutes == null ? null : Number(examConfig.duration_minutes)) : null,
           total_questions: totalQuestionCount,
           start_time: examConfig.start_time ? istDateTimeToIso(examConfig.start_time) : null,
@@ -773,6 +775,26 @@ export default function ExamQuestionBankPage() {
                   </label>
                 </div>
                 {!usesLegacyTypeDifficulty && <p className="mt-3 text-xs text-slate-400">{useConfigGroupCounts ? "Only the question type/difficulty groups with positive configured counts can be added. The examination pool may contain extra eligible questions; each student's paper uses the configured count from each group." : "All question types and difficulty levels are eligible. Add questions from any available bank; each student's paper uses the total question count above."}</p>}
+                {!usesLegacyTypeDifficulty && (
+                  <div className="mt-4">
+                    <label className="mb-2 block text-sm text-slate-300">Total Marks (optional)
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={examConfig.total_marks == null ? "" : String(examConfig.total_marks)}
+                        onChange={(e) => setExamConfig((current) => current ? {
+                          ...current,
+                          total_marks: e.target.value === "" ? null : Number(e.target.value),
+                        } : current)}
+                        className={fieldClass}
+                      />
+                    </label>
+                    <p className="mt-2 text-xs text-slate-400">
+                      Question marks are set on individual questions. When group counts are enabled, this total must match the combined marks of the selected questions.
+                    </p>
+                  </div>
+                )}
                 {usesLegacyTypeDifficulty && !useConfigGroupCounts && (
                   <p className="mt-3 text-xs text-slate-400">
                     This examination uses its existing type/difficulty configuration. It will be preserved when you save.
@@ -867,63 +889,6 @@ export default function ExamQuestionBankPage() {
             </form>
           </section>
         )}
-
-        <section className={cardClass}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-semibold">Question Paper Marks Settings</h2>
-              <p className="mt-1 text-sm text-slate-400">Set the maximum marks for this examination's questions by type and difficulty. The per-question field below updates the whole matching type/difficulty group so every question in that group keeps the same maximum marks. These values belong only to this examination, not to the source question banks. This has its own three-revision limit.</p>
-            </div>
-            <span className="text-xs text-cyan-300">{questionMarksRevisionsUsed}/3 revisions used</span>
-          </div>
-          {questionMarkGroups.length === 0 ? (
-            <p className="mt-4 text-sm text-slate-400">Add questions to this bank before setting group marks.</p>
-          ) : (
-            <form onSubmit={saveQuestionMarks} className="mt-4 space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {questionMarkGroups.map((group) => (
-                  <label key={group.key} className="text-sm text-slate-300">
-                    <span className="block capitalize">{group.difficulty} · {group.questionType.replaceAll("_", " ")} ({group.count} question(s))</span>
-                    <input
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      required
-                      value={questionMarksByGroup[group.key] ?? ""}
-                      onChange={(event) => setQuestionMarksByGroup((current) => ({ ...current, [group.key]: event.target.value }))}
-                      className={fieldClass + " mt-2"}
-                    />
-                  </label>
-                ))}
-              </div>
-              <button
-                type="submit"
-                disabled={working || !questionMarksCanEdit || questionMarksRevisionsUsed >= 3}
-                className="rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold hover:bg-cyan-500 disabled:opacity-40"
-              >
-                {questionMarksRevisionsUsed >= 3 ? "Marks Revision Limit Reached" : "Save Question Marks"}
-              </button>
-              {questionMarksLocked && <p className="text-xs text-slate-500">These marks are locked because a student session has already been created.</p>}
-              {!questionMarksLocked && !questionMarksCanEdit && <p className="text-xs text-slate-500">You can view these marks, but only the examination creator can change them.</p>}
-            </form>
-          )}
-          <div className="mt-5 border-t border-white/10 pt-4">
-            <h3 className="font-semibold">Question Marks History</h3>
-            {questionMarksRevisions.length === 0 ? (
-              <p className="mt-2 text-xs text-slate-500">No question marks revisions have been made.</p>
-            ) : (
-              <div className="mt-3 space-y-2">
-                {questionMarksRevisions.map((revision) => (
-                  <div key={revision.revision_number} className="rounded-lg bg-slate-800/60 p-3 text-xs text-slate-300">
-                    <span className="font-semibold">Revision {revision.revision_number}</span>
-                    <span className="ml-3 text-slate-500">{formatISTDateTime(revision.created_at)} · Staff account #{revision.changed_by}</span>
-                    <p className="mt-2 text-slate-400">{Object.entries(revision.marks_snapshot).map(([key, value]) => `${key.replace("|", " · ")}: ${value} marks`).join(" | ")}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
 
         <section className={cardClass}>
           <h2 className="text-xl font-semibold">Add a New Question</h2>
