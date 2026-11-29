@@ -140,7 +140,6 @@ export default function SelectBankForExamPage() {
   function isQuestionEligible(question: Question) {
     if (!exam) return false;
     if (isAlreadySelected(question) || isSelectedElsewhereInCurrentSelection(question)) return false;
-    if (exam.subject && (question.subject || "").toLowerCase() !== exam.subject.toLowerCase()) return false;
     const rules = exam.selection_rules || {};
     const group = `${question.difficulty.toLowerCase()}|${question.question_type}`;
     const groupCounts = rules.group_counts as Record<string, number> | undefined;
