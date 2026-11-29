@@ -2220,3 +2220,57 @@ def test_student_overview_uses_exact_frozen_random_paper_marks_and_count(client,
     ).first()
     assert session is not None
     assert len(session.selected_question_ids) == 2
+
+
+def test_exam_specific_marks_override_different_bank_marks_across_add_assign_and_list(client, db_session):
+    creator = create_user(db_session, "examiner", "exam_override_full_flow@test.com")
+    exam = Exam(
+        title="Examination-Specific Marks",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=2,
+        selection_rules={
+            "group_counts": {"easy|MCQ": 2},
+            "marks_by_group": {"easy|MCQ": 5},
+        },
+        created_by=creator.id,
+    )
+    db_session.add(exam)
+    db_session.commit()
+    db_session.refresh(exam)
+
+    question_ids = []
+    for number, bank_marks in enumerate((2, 9), start=1):
+        response = client.post(
+            f"/exams/{exam.id}/questions",
+            json={
+                "question_text": f"Question {number}",
+                "question_type": "MCQ",
+                "subject": "Science",
+                "difficulty": "easy",
+                "marks": bank_marks,
+                "options": ["A", "B"],
+                "correct_option_index": 0,
+            },
+            headers=get_auth_headers(creator),
+        )
+        assert response.status_code == 201
+        question_ids.append(response.json()["question_id"])
+
+    assignment_response = client.put(
+        f"/exams/{exam.id}/questions",
+        json=question_ids,
+        headers=get_auth_headers(creator),
+    )
+    assert assignment_response.status_code == 200
+
+    assert db_session.get(QuestionBank, question_ids[0]).marks == 2
+    assert db_session.get(QuestionBank, question_ids[1]).marks == 9
+
+    list_response = client.get("/exams", headers=get_auth_headers(creator))
+    assert list_response.status_code == 200
+    listed_exam = next(
+        item for item in list_response.json()["examinations"]
+        if item["id"] == exam.id
+    )
+    assert listed_exam["maximum_marks"] == 10
