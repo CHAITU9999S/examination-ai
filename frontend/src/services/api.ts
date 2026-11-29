@@ -50,6 +50,77 @@ async function refreshAccountToken(): Promise<string | null> {
   return refreshInFlight;
 }
 
+
+// Legacy screens still use fetch() directly. Intercept protected backend calls
+// so they receive the same automatic renewal behavior as requests through api.
+// Examination tokens are excluded; their dedicated refresh endpoint remains
+// responsible for their lifetime.
+let accountFetchInterceptorInstalled = false;
+
+function isAccountAccessToken(token: string | null): boolean {
+  if (!token || typeof window === "undefined") return false;
+  try {
+    const encodedPayload = token.split(".")[1];
+    if (!encodedPayload) return false;
+    const base64 = encodedPayload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const payload = JSON.parse(window.atob(padded)) as { token_type?: string };
+    return payload.token_type === "access";
+  } catch {
+    return false;
+  }
+}
+
+export function installAccountTokenRefreshInterceptor(): void {
+  if (typeof window === "undefined" || accountFetchInterceptorInstalled) return;
+
+  const originalFetch = window.fetch.bind(window);
+  const backendOrigin = new URL(API_BASE_URL, window.location.origin).origin;
+
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    let requestUrl: URL;
+    try {
+      requestUrl = new URL(
+        input instanceof Request ? input.url : input.toString(),
+        window.location.href
+      );
+    } catch {
+      return originalFetch(input, init);
+    }
+
+    // Leave non-backend requests and all authentication endpoints untouched.
+    if (requestUrl.origin !== backendOrigin || requestUrl.pathname.startsWith("/auth/")) {
+      return originalFetch(input, init);
+    }
+
+    const requestHeaders = new Headers(input instanceof Request ? input.headers : undefined);
+    new Headers(init?.headers).forEach((value, key) => requestHeaders.set(key, value));
+    const authorization = requestHeaders.get("Authorization") || "";
+    const accountToken = authorization.match(/^Bearer\\s+(.+)$/i)?.[1] || null;
+
+    // Never substitute an account token for an examination-session token.
+    if (!isAccountAccessToken(accountToken)) return originalFetch(input, init);
+
+    // Clone Request input before sending so a retry can safely reuse its body.
+    const retryRequest = input instanceof Request ? input.clone() : null;
+    const response = await originalFetch(input, init);
+    if (response.status !== 401) return response;
+
+    const renewedToken = await refreshAccountToken();
+    if (!renewedToken) return response;
+
+    const retryHeaders = new Headers(requestHeaders);
+    retryHeaders.set("Authorization", `Bearer ${renewedToken}`);
+
+    if (retryRequest) {
+      return originalFetch(new Request(retryRequest, { ...init, headers: retryHeaders }));
+    }
+    return originalFetch(input, { ...init, headers: retryHeaders });
+  };
+
+  accountFetchInterceptorInstalled = true;
+}
+
 export class ApiError extends Error {
   status: number;
   detail: unknown;

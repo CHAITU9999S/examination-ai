@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import "./globals.css";
 import SectionBreadcrumbNavigation from "./shared/SectionBreadcrumbNavigation";
+import AccountTokenRefresh from "@/components/AccountTokenRefresh";
 
 export const metadata: Metadata = {
   title: {
@@ -41,7 +42,7 @@ export default function RootLayout({
 }: Readonly<RootLayoutProps>) {
   return (
     <html lang="en">
-      <body><SectionBreadcrumbNavigation />{children}</body>
+      <body><AccountTokenRefresh /><SectionBreadcrumbNavigation />{children}</body>
     </html>
   );
 }
