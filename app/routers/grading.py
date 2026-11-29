@@ -173,7 +173,7 @@ def get_session_face_photo(
     )
 
 
-def _validate_rubric_scores(question, rubric_scores, awarded_marks):
+def _validate_rubric_scores(question, rubric_scores, awarded_marks, question_maximum):
     """Validate a per-criterion rubric and ensure its total matches final marks."""
     if not rubric_scores:
         return None
@@ -187,9 +187,7 @@ def _validate_rubric_scores(question, rubric_scores, awarded_marks):
 
     maximum_total = sum(float(item.max_marks) for item in rubric_scores)
     awarded_total = sum(float(item.awarded_marks) for item in rubric_scores)
-    question_maximum = float(question.marks or 0)
-
-    if not math.isclose(maximum_total, question_maximum, rel_tol=0, abs_tol=0.01):
+    if not math.isclose(maximum_total, float(question_maximum), rel_tol=0, abs_tol=0.01):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Rubric maximum marks must add up to the question's maximum marks.",
@@ -381,7 +379,7 @@ def get_all_pending_subjective_answers(
                     if answer.image_path
                     else None
                 ),
-                "marks": question.marks,
+                "marks": get_question_maximum_marks(exam, question),
                 "maximum_marks": get_question_maximum_marks(exam, question),
                 "awarded_marks": answer.awarded_marks,
                 "result_published": bool(result and result.is_published),
@@ -770,6 +768,7 @@ def grade_subjective_answer(
             question,
             submission.rubric_scores,
             submission.awarded_marks,
+            get_question_maximum_marks(exam, question),
         )
         db.add(AdminActivityLog(
             actor_user_id=current_user.id,
@@ -1147,6 +1146,7 @@ def bulk_grade_session_answers(
                 question,
                 item.rubric_scores,
                 item.awarded_marks,
+                get_question_maximum_marks(exam, question),
             )
 
         db.add(AdminActivityLog(
@@ -1396,7 +1396,7 @@ def get_answer_mark_revisions(
         "answer_id": answer.id,
         "exam_id": exam.id,
         "question_id": question.id,
-        "maximum_marks": question.marks,
+        "maximum_marks": get_question_maximum_marks(exam, question),
         "current_final_marks": answer.awarded_marks,
         "revision_limit": 2,
         "evaluation_limit": 3,
@@ -1468,7 +1468,7 @@ def get_previously_graded_subjective_answers(
                 "model_answer_text": question.model_answer_text,
                 "answer_text": answer.answer_text,
                 "image_path": answer.image_path,
-                "marks": question.marks,
+                "marks": get_question_maximum_marks(exam, question),
                 "awarded_marks": answer.awarded_marks,
                 "ai_suggested_marks": answer.ai_suggested_marks,
                 "ai_justification": answer.ai_justification,

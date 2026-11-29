@@ -533,14 +533,17 @@ def get_student_examination_overview(
         question_rows = question_query.all()
 
         group_rows = {}
+        configured_marks = selection_rules.get("marks_by_group") or {}
         for question_type, difficulty, marks, negative_marks, time_limit in question_rows:
             q_type = getattr(question_type, "value", question_type)
             key = (str(difficulty or "unspecified").lower(), str(q_type))
+            configured_mark = configured_marks.get(f"{key[0]}|{key[1]}")
+            effective_marks = float(configured_mark if configured_mark is not None else marks or 0)
             group = group_rows.setdefault(key, {
                 "difficulty": key[0],
                 "question_type": key[1],
                 "count": 0,
-                "marks_per_question": float(marks or 0),
+                "marks_per_question": effective_marks,
                 "negative_marks_per_question": abs(float(negative_marks or 0)),
                 "question_time_limit_seconds": time_limit,
             })
@@ -586,7 +589,7 @@ def get_student_examination_overview(
         if not uses_type_difficulty_configuration and exam.total_marks is not None:
             if selected_question_ids:
                 maximum_marks = float(sum(
-                    float(question.marks or 0)
+                    get_question_maximum_marks(exam, question)
                     for question in db.query(QuestionBank).filter(
                         QuestionBank.id.in_(selected_question_ids)
                     ).all()
@@ -1190,7 +1193,7 @@ def list_exam_questions(
                 ),
                 "subject": question.subject,
                 "difficulty": question.difficulty,
-                "marks": question.marks,
+                "marks": get_question_maximum_marks(exam, question),
                 "negative_marks": question.negative_marks,
                 "tags": question.tags or [],
                 "question_time_limit_seconds": assignment.question_time_limit_seconds,
@@ -2108,7 +2111,7 @@ def validate_exam_question_configuration(
         counts[key] = counts.get(key, 0) + 1
         group = (question.difficulty, question_type)
         marks = float(question.marks or 0)
-        if group in marks_by_group and not math.isclose(marks_by_group[group], marks, rel_tol=0, abs_tol=0.0001):
+        if not (isinstance(exam.selection_rules, dict) and exam.selection_rules.get("marks_by_group") is not None) and group in marks_by_group and not math.isclose(marks_by_group[group], marks, rel_tol=0, abs_tol=0.0001):
             mark_errors.append({
                 "group": key,
                 "expected_marks": marks_by_group[group],
@@ -2169,7 +2172,8 @@ def get_exam_question_marks(
     for question in questions:
         question_type = getattr(question.question_type, "value", question.question_type)
         key = f"{question.difficulty}|{question_type}"
-        marks_by_group.setdefault(key, float(question.marks or 0))
+        configured_marks = (exam.selection_rules or {}).get("marks_by_group", {}) if isinstance(exam.selection_rules, dict) else {}
+        marks_by_group.setdefault(key, float(configured_marks.get(key, question.marks or 0)))
         group_counts[key] = group_counts.get(key, 0) + 1
 
     revisions = db.query(ExamQuestionMarksRevision).filter(
