@@ -686,7 +686,6 @@ export default function ExaminerExamsPage() {
               {creating ? "Creating Examination..." : "Create Examination"}
             </button>
           </form>
-          </form>
         </section>
 
       </div>
