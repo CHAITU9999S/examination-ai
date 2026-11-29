@@ -86,7 +86,7 @@ def create_exam(
         duration_minutes=data.duration_minutes,
         total_questions=data.total_questions if data.total_questions is not None else sum((data.selection_rules or {}).get("group_counts", {}).values()) or None,
         total_marks=data.total_marks,
-        randomize_questions=data.randomize_questions,
+        randomize_questions=True,
         selection_rules=data.selection_rules,
 
         start_time=normalize_schedule_input_to_naive_utc(
@@ -1916,7 +1916,7 @@ def update_exam_configuration(
         "duration_minutes": data.duration_minutes,
         "total_questions": configured_question_count,
         "total_marks": data.total_marks,
-        "randomize_questions": data.randomize_questions,
+        "randomize_questions": True,
         "selection_rules": data.selection_rules,
         "start_time": normalize_schedule_input_to_naive_utc(data.start_time).replace(tzinfo=timezone.utc).isoformat() if data.start_time else None,
         "end_time": normalize_schedule_input_to_naive_utc(data.end_time).replace(tzinfo=timezone.utc).isoformat() if data.end_time else None,
@@ -1941,7 +1941,7 @@ def update_exam_configuration(
         exam.duration_minutes = data.duration_minutes
         exam.total_questions = configured_question_count
         exam.total_marks = data.total_marks
-        exam.randomize_questions = data.randomize_questions
+        exam.randomize_questions = True
         exam.selection_rules = data.selection_rules
         configured_time_limits = (data.selection_rules or {}).get("question_time_limits", {})
         for assignment, question in db.query(ExamQuestion, QuestionBank).join(
