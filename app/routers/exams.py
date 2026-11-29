@@ -1378,6 +1378,40 @@ def reuse_questions_from_previous_banks(
             detail="You may reuse only questions from question banks you are authorized to access.",
         )
 
+    # Apply the same eligibility rules as the all-question-bank picker.
+    # With no type/difficulty restrictions, any question group is eligible.
+    rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+    def is_eligible_for_exam(question):
+        question_type = getattr(question.question_type, "value", question.question_type)
+        difficulty = (question.difficulty or "").casefold()
+        if "group_counts" in rules:
+            group_counts = rules.get("group_counts") or {}
+            return isinstance(group_counts, dict) and group_counts.get(f"{difficulty}|{question_type}", 0) > 0
+        required_difficulty = rules.get("difficulty")
+        if isinstance(required_difficulty, str) and difficulty != required_difficulty.casefold():
+            return False
+        difficulty_counts = rules.get("difficulty_counts")
+        if difficulty_counts is not None and int(difficulty_counts.get(difficulty, 0)) <= 0:
+            return False
+        type_counts = rules.get("question_type_counts")
+        if type_counts is not None and int(type_counts.get(question_type, 0)) <= 0:
+            return False
+        return True
+
+    ineligible = [question for question in source_rows if not is_eligible_for_exam(question)]
+    if ineligible:
+        invalid_groups = sorted({
+            f"{(question.difficulty or 'unspecified').casefold()}|{getattr(question.question_type, 'value', question.question_type)}"
+            for question in ineligible
+        })
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": "Only the question types and difficulty levels configured for this examination can be added.",
+                "ineligible_groups": invalid_groups,
+            },
+        )
+
     existing_ids = {
         row[0] for row in db.query(ExamQuestion.question_id).filter(
             ExamQuestion.exam_id == exam_id,
