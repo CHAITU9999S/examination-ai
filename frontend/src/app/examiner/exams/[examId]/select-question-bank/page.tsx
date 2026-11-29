@@ -193,7 +193,7 @@ export default function SelectBankForExamPage() {
         <div>
           <h1 className="text-3xl font-bold">Select Questions</h1>
           <p className="mt-2 text-slate-400">{exam?.title || "Loading examination..."}. Open any question bank and select individual questions. You can select questions from more than one bank. Existing examination questions will be kept and cannot be added a second time. When no type or difficulty filter is configured, every question type and difficulty is eligible.</p>
-          {exam && <p className="mt-2 text-sm text-cyan-300">Already in this examination: {exam.current_question_count || 0}. Newly selected: {selected.length}. After adding: {(exam.current_question_count || 0) + selected.length}. {exam.total_questions == null ? "Each student receives all questions in the examination bank." : "Each student receives " + exam.total_questions + " eligible questions."}</p>}
+          {exam && <p className="mt-2 text-sm text-cyan-300">Already in this examination: {exam.current_question_count || 0}. Newly selected: {selected.length}. After adding: {(exam.current_question_count || 0) + selected.length}. {exam.total_questions == null ? "Set the required total question count in Examination Settings before assigning students." : "Each student receives " + exam.total_questions + " questions (or the configured count for each type/difficulty group)."}</p>}
         </div>
         {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-red-300">{error}</p>}
 
