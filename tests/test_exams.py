@@ -2373,3 +2373,42 @@ def test_exam_assignment_rejects_missing_exam_specific_marks_for_selected_group(
     assert db_session.query(ExamQuestion).filter(
         ExamQuestion.exam_id == exam.id
     ).count() == 1
+
+
+def test_question_marks_endpoint_cannot_enable_group_marks_while_total_marks_mode_is_active(client, db_session):
+    creator = create_user(db_session, "examiner", "exclusive_marks_mode@test.com")
+    exam = Exam(
+        title="Total Marks Mode",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        total_marks=2,
+        created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="One question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=2,
+        created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=question.id,
+        question_order=1,
+    ))
+    db_session.commit()
+
+    response = client.put(
+        f"/exams/{exam.id}/question-marks",
+        json={"marks_by_group": {"easy|MCQ": 5}},
+        headers=get_auth_headers(creator),
+    )
+    assert response.status_code == 409
+    db_session.refresh(exam)
+    assert exam.total_marks == 2
+    assert exam.selection_rules is None
+    assert db_session.get(QuestionBank, question.id).marks == 2

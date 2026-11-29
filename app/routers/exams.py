@@ -2248,6 +2248,11 @@ def update_exam_question_marks(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the examination creator can change question marks.")
+    if exam.total_marks is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="This examination uses Total Marks. Change the Examination Settings marks mode before setting marks by question type/difficulty.",
+        )
     _ensure_exam_bank_not_started(exam)
     if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
         raise HTTPException(status_code=409, detail="Question marks cannot change after a student session has been created.")
