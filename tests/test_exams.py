@@ -2274,3 +2274,63 @@ def test_exam_specific_marks_override_different_bank_marks_across_add_assign_and
         if item["id"] == exam.id
     )
     assert listed_exam["maximum_marks"] == 10
+
+
+def test_exam_creation_accepts_exam_specific_marks_by_group(client, db_session):
+    creator = create_user(db_session, "examiner", "create_group_marks@test.com")
+    exam_data = valid_exam_data()
+    exam_data["total_questions"] = 1
+    exam_data["total_marks"] = None
+    exam_data["selection_rules"] = {
+        "group_counts": {"easy|MCQ": 1},
+        "marks_by_group": {"easy|MCQ": 7},
+    }
+
+    response = client.post(
+        "/exams/",
+        json=exam_data,
+        headers=get_auth_headers(creator),
+    )
+    assert response.status_code == 201
+    exam = db_session.get(Exam, response.json()["exam_id"])
+    assert exam.selection_rules["marks_by_group"]["easy|MCQ"] == 7
+
+
+def test_question_timer_only_paper_rejects_selected_groups_without_timers(db_session):
+    from app.services.session_service import generate_session_question_ids
+
+    creator = create_user(db_session, "examiner", "timer_coverage_creator@test.com")
+    exam = Exam(
+        title="Question Timer Coverage",
+        subject="Science",
+        duration_minutes=None,
+        total_questions=1,
+        selection_rules={
+            "group_counts": {"easy|MCQ": 1},
+            "question_time_limits": {"medium|MCQ": 30},
+        },
+        created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="Question without a configured group timer",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=1,
+        created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=question.id,
+        question_order=1,
+    ))
+    db_session.commit()
+
+    try:
+        generate_session_question_ids(exam=exam, student_id=creator.id, db=db_session)
+    except ValueError as error:
+        assert "every question in the selected paper" in str(error)
+    else:
+        raise AssertionError("Paper generation should reject a selected question without a timer.")
