@@ -32,6 +32,7 @@ interface SourceQuestion {
   question_type: QuestionType;
   difficulty: Difficulty;
   marks: number;
+  source_question_id?: number | null;
 }
 interface SourceBank {
   source_exam_id: number;
@@ -53,7 +54,7 @@ interface ExamConfiguration {
   title: string;
   subject: string;
   duration_minutes: number | null;
-  total_questions: number;
+  total_questions: number | null;
   total_marks?: number | null;
   randomize_questions: boolean;
   selection_rules: Record<string, unknown>;
@@ -125,6 +126,7 @@ export default function ExamQuestionBankPage() {
   const [questionMarksLocked, setQuestionMarksLocked] = useState(false);
   const [questionSettingsDrafts, setQuestionSettingsDrafts] = useState<Record<number, QuestionSettingsDraft>>({});
   const [useConfigGroupCounts, setUseConfigGroupCounts] = useState(false);
+  const [useAllConfigQuestions, setUseAllConfigQuestions] = useState(false);
   const [usesLegacyTypeDifficulty, setUsesLegacyTypeDifficulty] = useState(false);
   const [configGroupCounts, setConfigGroupCounts] = useState<Record<string, string>>(defaultConfigGroupCounts);
   const [staffRole, setStaffRole] = useState<"admin" | "examiner">("examiner");
@@ -212,6 +214,7 @@ export default function ExamQuestionBankPage() {
         "question_type_counts",
       ].some((key) => Object.prototype.hasOwnProperty.call(savedRules, key));
       setUseConfigGroupCounts(Boolean(savedGroupCounts));
+      setUseAllConfigQuestions(config.total_questions == null && !savedGroupCounts && !hasLegacyTypeDifficulty);
       setUsesLegacyTypeDifficulty(hasLegacyTypeDifficulty);
       setConfigGroupCounts({
         ...defaultConfigGroupCounts,
@@ -435,7 +438,7 @@ export default function ExamQuestionBankPage() {
           selection_rules: selectionRules,
           total_marks: totalMarks,
           duration_minutes: examConfig.duration_minutes == null ? null : Number(examConfig.duration_minutes),
-          total_questions: Number(examConfig.total_questions),
+          total_questions: useAllConfigQuestions ? null : Number(examConfig.total_questions),
           start_time: examConfig.start_time ? istDateTimeToIso(examConfig.start_time) : null,
           end_time: examConfig.end_time ? istDateTimeToIso(examConfig.end_time) : null,
         }),
@@ -721,12 +724,17 @@ export default function ExamQuestionBankPage() {
                 <label className="text-sm text-slate-300">Duration (minutes)
                   <input type="number" min="1" value={examConfig.duration_minutes == null ? "" : examConfig.duration_minutes} placeholder="Optional with question timers" onChange={(e) => setExamConfig((v) => v ? { ...v, duration_minutes: e.target.value === "" ? null : Number(e.target.value) } : v)} className={fieldClass} />
                 </label>
-                <label className="text-sm text-slate-300">Total questions
-                  <input required type="number" min="1" value={examConfig.total_questions} onChange={(e) => setExamConfig((v) => v ? { ...v, total_questions: Number(e.target.value) } : v)} className={fieldClass} />
-                </label>
+                {!useAllConfigQuestions && <label className="text-sm text-slate-300">Total questions
+                  <input required type="number" min="1" value={examConfig.total_questions ?? ""} onChange={(e) => setExamConfig((v) => v ? { ...v, total_questions: e.target.value === "" ? null : Number(e.target.value) } : v)} className={fieldClass} />
+                </label>}
 
               </div>
               <div className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
+                <label className="mb-4 flex items-center gap-3 text-sm text-slate-200">
+                  <input type="checkbox" checked={useAllConfigQuestions} onChange={(e) => { setUseAllConfigQuestions(e.target.checked); if (e.target.checked) { setUseConfigGroupCounts(false); setUsesLegacyTypeDifficulty(false); } }} />
+                  Use all questions added to this examination
+                </label>
+                {useAllConfigQuestions && <p className="mb-4 text-xs text-cyan-300">Every question in the examination bank will be included in each student&apos;s paper. You can add any number of questions from question banks; an individual source question can be added only once.</p>}
                 <label className="flex items-center gap-3 text-sm text-slate-200">
                   <input type="checkbox" checked={useConfigGroupCounts} onChange={(e) => {
                     setUseConfigGroupCounts(e.target.checked);
@@ -734,7 +742,7 @@ export default function ExamQuestionBankPage() {
                   }} />
                   Use exact question counts by type and difficulty
                 </label>
-                {!usesLegacyTypeDifficulty && (
+                {!useAllConfigQuestions && !usesLegacyTypeDifficulty && (
                   <div className="mt-4">
                     <label className="mb-2 block text-sm text-slate-300">Total Marks (optional)
                       <input
@@ -754,12 +762,12 @@ export default function ExamQuestionBankPage() {
                     </p>
                   </div>
                 )}
-                {usesLegacyTypeDifficulty && !useConfigGroupCounts && (
+                {!useAllConfigQuestions && usesLegacyTypeDifficulty && !useConfigGroupCounts && (
                   <p className="mt-3 text-xs text-slate-400">
                     This examination uses its existing type/difficulty configuration. It will be preserved when you save.
                   </p>
                 )}
-                {useConfigGroupCounts && (
+                {useConfigGroupCounts && !useAllConfigQuestions && (
                   <div className="mt-4 overflow-x-auto">
                     <table className="w-full min-w-[720px] text-left text-xs">
                       <thead><tr className="border-b border-white/10 text-slate-400"><th className="p-2">Difficulty</th>{configQuestionTypes.map((type) => <th key={type} className="p-2">{type}</th>)}</tr></thead>
@@ -1022,12 +1030,18 @@ export default function ExamQuestionBankPage() {
                     {bank.questions.filter((question) =>
                       (filterType === "all" || question.question_type === filterType) &&
                       (filterDifficulty === "all" || question.difficulty === filterDifficulty)
-                    ).map((question) => (
-                      <label key={question.question_id} className="flex items-start gap-3 rounded-lg bg-slate-800/60 p-3 text-sm">
-                        <input type="checkbox" checked={selectedSources.includes(question.question_id)} onChange={() => toggleSource(question.question_id)} className="mt-1" />
-                        <span><span className="block">{question.question_text}</span><span className="mt-1 block text-xs text-slate-400">{question.question_type} · {question.difficulty} · Source exam: {question.marks} marks (not copied)</span></span>
-                      </label>
-                    ))}
+                    ).map((question) => {
+                      const alreadySelected = questions.some((current) =>
+                        current.question_id === question.question_id ||
+                        current.source_question_id === question.question_id
+                      );
+                      return (
+                        <label key={question.question_id} className={"flex items-start gap-3 rounded-lg p-3 text-sm " + (alreadySelected ? "bg-emerald-500/10" : "bg-slate-800/60")}>
+                          <input type="checkbox" checked={alreadySelected || selectedSources.includes(question.question_id)} disabled={alreadySelected} onChange={() => toggleSource(question.question_id)} className="mt-1" />
+                          <span><span className="block">{question.question_text}</span><span className="mt-1 block text-xs text-slate-400">{question.question_type} · {question.difficulty} · Source exam: {question.marks} marks (not copied)</span>{alreadySelected && <span className="mt-1 block text-xs font-semibold text-emerald-300">Already selected — cannot be added again.</span>}</span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
               ))}
