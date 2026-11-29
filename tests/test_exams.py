@@ -2046,8 +2046,12 @@ def test_unconfigured_random_papers_are_frozen_when_students_are_assigned(client
         sum(question_marks[question_id] for question_id in session.selected_question_ids) == 4
         for session in sessions
     )
+    # Without explicit type/difficulty counts, any mix is valid.
+    # The paper must still contain the configured number of unique pool questions.
     assert all(
-        len({question_by_id[question_id].question_type for question_id in session.selected_question_ids}) == 2
+        len(session.selected_question_ids) == 2
+        and len(set(session.selected_question_ids)) == 2
+        and set(session.selected_question_ids).issubset(question_by_id)
         for session in sessions
     )
     assert set(first_session.selected_question_ids) != set(second_session.selected_question_ids)
@@ -2069,7 +2073,7 @@ def test_unconfigured_random_papers_are_frozen_when_students_are_assigned(client
 
 
 
-def test_random_paper_rejects_single_type_when_other_types_are_eligible(client, db_session):
+def test_unconfigured_paper_allows_single_type_when_other_types_are_available(client, db_session):
     creator = create_user(db_session, "examiner", "mixed-paper-creator@test.com")
     student = create_user(db_session, "student", "mixed-paper-student@test.com")
     start = datetime.now(timezone.utc) + timedelta(hours=1)
@@ -2081,7 +2085,7 @@ def test_random_paper_rejects_single_type_when_other_types_are_eligible(client, 
             "duration_minutes": 30,
             "total_questions": 2,
             "total_marks": 4,
-            "randomize_questions": True,
+            "randomize_questions": False,
             "selection_rules": {},
             "start_time": start.isoformat(),
             "end_time": (start + timedelta(hours=2)).isoformat(),
@@ -2129,16 +2133,22 @@ def test_random_paper_rejects_single_type_when_other_types_are_eligible(client, 
         json={"student_ids": [student.id]},
         headers=get_auth_headers(creator),
     )
-    assert assignment_response.status_code == 400
-    assert "more than one question type" in assignment_response.json()["detail"]
+    assert assignment_response.status_code == 200
+    session = db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam_id,
+        ExamSession.student_id == student.id,
+    ).one()
+    question_by_id = {question.id: question for question in questions}
+    assert len(session.selected_question_ids) == 2
+    assert set(session.selected_question_ids) == {questions[0].id, questions[1].id}
+    assert {
+        question_by_id[question_id].question_type
+        for question_id in session.selected_question_ids
+    } == {"MCQ"}
     assert db_session.query(ExamAssignment).filter(
         ExamAssignment.exam_id == exam_id,
         ExamAssignment.student_id == student.id,
-    ).first() is None
-    assert db_session.query(ExamSession).filter(
-        ExamSession.exam_id == exam_id,
-        ExamSession.student_id == student.id,
-    ).first() is None
+    ).first() is not None
 
 
 
