@@ -42,7 +42,7 @@ interface ExamPaper {
   creator_role?: string | null;
   assigned_by_name?: string | null;
   assigned_by_role?: string | null;
-  duration_minutes?: number;
+  duration_minutes?: number | null;
   questions: ExamQuestion[];
   proctoring_enabled?: boolean;
   gaze_tracking_sensitivity?: number | null;
@@ -59,7 +59,7 @@ interface ExamPaper {
     student_email?: string | null; student_department?: string | null; total_questions: number;
     question_type_breakdown: Record<string, number>;
     marking_scheme: Array<{ question_type: string; difficulty: string; count: number; positive_marks_per_question: number; negative_marks_per_question: number }>;
-    duration_minutes: number; maximum_marks: number;
+    duration_minutes: number | null; maximum_marks: number;
     negative_marking_enabled: boolean; total_possible_negative_marks: number;
     proctoring_enabled: boolean; randomize_questions: boolean;
     scheduled_start?: string | null; scheduled_end?: string | null;
@@ -1481,7 +1481,7 @@ export default function StudentExamPage() {
                     ["Assigned by", (summary.assigned_by_name || "Not available") + (summary.assigned_by_role ? " (" + summary.assigned_by_role + ")" : "")],
                     ["Student", summary.student_name], ["Student email", summary.student_email || "—"],
                     ["Department", summary.student_department || "—"], ["Total questions", String(summary.total_questions)],
-                    ["Duration", summary.duration_minutes + " minutes"], ["Maximum marks", String(summary.maximum_marks)],
+                    ["Duration", summary.duration_minutes === null ? "Question-specific timers" : summary.duration_minutes + " minutes"], ["Maximum marks", String(summary.maximum_marks)],
                     ["Negative marking", summary.negative_marking_enabled ? "Enabled" : "Disabled"],
                     ["Possible negative marks", String(summary.total_possible_negative_marks)],
                     ["AI proctoring", "Always enabled"],
