@@ -2,6 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import api from "@/services/api";
 
 export type UserRole = "student" | "examiner" | "admin";
 
@@ -21,7 +22,7 @@ interface LoginCredentials {
 
 interface LoginResponse {
   access_token: string;
-  refresh_token?: string;
+  refresh_token: string;
   token_type?: string;
 }
 
@@ -85,14 +86,7 @@ export function useAuth(): UseAuthReturn {
   const logout = useCallback(() => {
     if (typeof window !== "undefined") {
       const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-      if (refreshToken) {
-        void fetch(`${API_URL}/auth/logout`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refresh_token: refreshToken }),
-          keepalive: true,
-        }).catch(() => undefined);
-      }
+      if (refreshToken) void fetch(`${API_URL}/auth/logout`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: refreshToken }), keepalive: true }).catch(() => undefined);
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(REFRESH_TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
@@ -118,72 +112,7 @@ export function useAuth(): UseAuthReturn {
     }
 
     try {
-      let response = await fetch(`${API_URL}/users/me`, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${storedToken}`,
-          Accept: "application/json",
-        },
-        cache: "no-store",
-      });
-
-      if (response.status === 401) {
-        const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-        if (refreshToken) {
-          const refreshResponse = await fetch(`${API_URL}/auth/refresh`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({ refresh_token: refreshToken }),
-            cache: "no-store",
-          });
-          if (refreshResponse.ok) {
-            const refreshed = await refreshResponse.json();
-            if (refreshed.access_token && refreshed.refresh_token) {
-              localStorage.setItem(TOKEN_KEY, refreshed.access_token);
-              localStorage.setItem(REFRESH_TOKEN_KEY, refreshed.refresh_token);
-              response = await fetch(`${API_URL}/users/me`, {
-                method: "GET",
-                headers: { Authorization: `Bearer ${refreshed.access_token}`, Accept: "application/json" },
-                cache: "no-store",
-              });
-              if (response.ok) {
-                const refreshedUser: unknown = await response.json();
-                if (isValidUser(refreshedUser) && refreshedUser.is_active !== false) {
-                  localStorage.setItem(USER_KEY, JSON.stringify(refreshedUser));
-                  setUser(refreshedUser);
-                  setToken(refreshed.access_token);
-                  return refreshedUser;
-                }
-              }
-            }
-          }
-        }
-      }
-
-      if (!response.ok) {
-        if (response.status === 401 || response.status === 403) {
-          const failureData: unknown = await response.json().catch(() => ({}));
-          const failureMessage = getErrorMessage(
-            failureData,
-            "Unable to verify your account."
-          );
-
-          logout();
-
-          if (
-            response.status === 401 &&
-            failureMessage.toLowerCase().includes("another device")
-          ) {
-            window.location.replace("/login?reason=session_replaced");
-          }
-
-          return null;
-        }
-
-        throw new Error("Unable to verify your account.");
-      }
-
-      const currentUser: unknown = await response.json();
+      const currentUser: unknown = await api.get<AuthUser>("/users/me");
 
       if (!isValidUser(currentUser)) {
         logout();
@@ -198,20 +127,23 @@ export function useAuth(): UseAuthReturn {
       localStorage.setItem(USER_KEY, JSON.stringify(currentUser));
 
       setUser(currentUser);
-      setToken(storedToken);
+      setToken(localStorage.getItem(TOKEN_KEY) || storedToken);
 
       return currentUser;
     } catch (err) {
+      const message = err instanceof Error ? err.message : "Unable to verify authentication.";
+      if (err && typeof err === "object" && "status" in err && (err as { status: number }).status === 401) {
+        logout();
+        if (message.toLowerCase().includes("another device")) {
+          window.location.replace("/login?reason=session_replaced");
+        }
+        return null;
+      }
       if (err instanceof TypeError) {
         setError("Unable to connect to the examination server.");
       } else {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to verify authentication."
-        );
+        setError(message);
       }
-
       return null;
     }
   }, [logout]);
@@ -252,23 +184,12 @@ export function useAuth(): UseAuthReturn {
         }
 
         const loginData = responseData as LoginResponse;
+        if (!loginData.refresh_token) throw new Error("The server did not return a session refresh token.");
 
         const loginToken = loginData.access_token;
+        localStorage.setItem(REFRESH_TOKEN_KEY, loginData.refresh_token);
 
-        const userResponse = await fetch(`${API_URL}/users/me`, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${loginToken}`,
-            Accept: "application/json",
-          },
-          cache: "no-store",
-        });
-
-        if (!userResponse.ok) {
-          throw new Error("Login succeeded, but account verification failed.");
-        }
-
-        const currentUser: unknown = await userResponse.json();
+        const currentUser: unknown = await api.get<AuthUser>("/users/me", { token: loginToken });
 
         if (!isValidUser(currentUser)) {
           throw new Error("The server returned invalid user information.");
@@ -278,13 +199,11 @@ export function useAuth(): UseAuthReturn {
           throw new Error("Your account is inactive.");
         }
 
-        localStorage.setItem(TOKEN_KEY, loginToken);
-        if (typeof loginData.refresh_token === "string") {
-          localStorage.setItem(REFRESH_TOKEN_KEY, loginData.refresh_token);
-        }
+        const currentToken = localStorage.getItem(TOKEN_KEY) || loginToken;
+        localStorage.setItem(TOKEN_KEY, currentToken);
         localStorage.setItem(USER_KEY, JSON.stringify(currentUser));
 
-        setToken(loginToken);
+        setToken(currentToken);
         setUser(currentUser);
 
         return currentUser;

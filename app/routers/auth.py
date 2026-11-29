@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 from app.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     create_access_token,
-    create_refresh_token,
-    hash_refresh_token,
+    create_account_refresh_token,
+    hash_account_refresh_token,
     hash_password,
     verify_password,
 )
@@ -20,6 +20,7 @@ from app.models import ExamSession, LoginHistory, User
 from app.schemas import (
     InitialAdminBootstrapRequest,
     LoginRequest,
+    MessageResponse,
     RefreshTokenRequest,
     StudentRegister,
     TokenResponse,
@@ -235,9 +236,9 @@ def login(
         )
 
     active_session_id = secrets.token_urlsafe(32)
-    refresh_token = create_refresh_token()
+    refresh_token = create_account_refresh_token()
     user.active_session_id = active_session_id
-    user.active_refresh_token_hash = hash_refresh_token(refresh_token)
+    user.account_refresh_token_hash = hash_account_refresh_token(refresh_token)
 
     # Exam papers and saved answers remain untouched. Only credentials issued
     # to the previous device are revoked; a new device can resume the same
@@ -288,48 +289,36 @@ def login(
     )
 
 
-# -----------------------------------------
-# AUTOMATIC ACCOUNT TOKEN RENEWAL
-# -----------------------------------------
-
 @router.post("/refresh", response_model=TokenResponse)
-def refresh_account_session(
-    refresh_data: RefreshTokenRequest,
+def refresh_account_access_token(
+    token_data: RefreshTokenRequest,
     db: Session = Depends(get_db),
 ):
-    """Rotate an account refresh token and issue a new short-lived access token."""
+    """Rotate a normal account refresh token and issue a fresh short-lived access token."""
+    try:
+        presented_hash = hash_account_refresh_token(token_data.refresh_token)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your login session has expired. Please sign in again.")
 
-    token_hash = hash_refresh_token(refresh_data.refresh_token)
     user = db.query(User).filter(
-        User.active_refresh_token_hash == token_hash,
+        User.account_refresh_token_hash == presented_hash
     ).with_for_update().first()
 
-    if (
-        user is None
-        or not user.is_active
-        or user.is_deleted
-        or not user.active_session_id
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="This login session is no longer active. Please sign in again.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    if user is None or not user.is_active or user.is_deleted or not user.active_session_id:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your login session has expired. Please sign in again.")
 
-    # Each successful refresh invalidates the refresh token used for it.
-    new_refresh_token = create_refresh_token()
-    user.active_refresh_token_hash = hash_refresh_token(new_refresh_token)
-    access_token = create_access_token(
-        data={
-            "sub": str(user.id),
-            "auth_session_id": user.active_session_id,
-        }
-    )
+    # Rotate under the account row lock: a refresh token can be used only once.
+    replacement_refresh_token = create_account_refresh_token()
+    user.account_refresh_token_hash = hash_account_refresh_token(replacement_refresh_token)
     db.commit()
 
+    access_token = create_access_token(data={
+        "sub": str(user.id),
+        "auth_session_id": user.active_session_id,
+    })
     return TokenResponse(
         access_token=access_token,
-        refresh_token=new_refresh_token,
+        refresh_token=replacement_refresh_token,
         token_type="bearer",
         expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         user={
@@ -343,22 +332,24 @@ def refresh_account_session(
     )
 
 
-@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout_account_session(
-    refresh_data: RefreshTokenRequest,
+@router.post("/logout", response_model=MessageResponse)
+def logout_account(
+    token_data: RefreshTokenRequest,
     db: Session = Depends(get_db),
 ):
-    """Revoke this account session without affecting a newer device login."""
+    """Revoke the current account session using its refresh token."""
+    try:
+        presented_hash = hash_account_refresh_token(token_data.refresh_token)
+    except ValueError:
+        presented_hash = None
 
-    token_hash = hash_refresh_token(refresh_data.refresh_token)
-    user = db.query(User).filter(
-        User.active_refresh_token_hash == token_hash,
-    ).with_for_update().first()
+    if presented_hash:
+        user = db.query(User).filter(
+            User.account_refresh_token_hash == presented_hash
+        ).with_for_update().first()
+        if user is not None:
+            user.account_refresh_token_hash = None
+            user.active_session_id = None
+            db.commit()
 
-    # Idempotent logout: an old device's refresh token cannot revoke a new login.
-    if user is not None:
-        user.active_refresh_token_hash = None
-        user.active_session_id = None
-        db.commit()
-
-    return None
+    return MessageResponse(message="You have been logged out successfully.")

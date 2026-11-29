@@ -202,9 +202,9 @@ def change_my_password(
     current_user.password_hash = hash_password(
         password_data.new_password
     )
-    # A password change revokes this login and all refresh credentials.
+    # A password change revokes every credential from the previous login.
     current_user.active_session_id = None
-    current_user.active_refresh_token_hash = None
+    current_user.account_refresh_token_hash = None
 
     db.commit()
     db.refresh(current_user)

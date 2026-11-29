@@ -44,9 +44,7 @@ function validateLoginResponse(data: LoginResponse): void {
   if (
     !data ||
     typeof data.access_token !== "string" ||
-    !data.access_token.trim() ||
-    typeof data.refresh_token !== "string" ||
-    !data.refresh_token.trim()
+    !data.access_token.trim()
   ) {
     throw new Error("Invalid authentication response from server.");
   }
@@ -83,10 +81,11 @@ export const authService = {
     validateLoginResponse(loginResponse);
 
     const token = loginResponse.access_token;
+    if (!loginResponse.refresh_token) throw new Error("The server did not return a session refresh token.");
+    if (typeof window !== "undefined") localStorage.setItem(REFRESH_TOKEN_KEY, loginResponse.refresh_token);
 
     const user = await api.get<AuthUser>("/users/me", {
       token,
-      auth: false,
     });
 
     if (!user || !user.id || !user.role) {
@@ -97,13 +96,13 @@ export const authService = {
       throw new Error("Your account is inactive.");
     }
 
+    const currentToken = typeof window !== "undefined" ? localStorage.getItem(TOKEN_KEY) || token : token;
     if (typeof window !== "undefined") {
-      localStorage.setItem(TOKEN_KEY, token);
-      localStorage.setItem(REFRESH_TOKEN_KEY, loginResponse.refresh_token);
+      localStorage.setItem(TOKEN_KEY, currentToken);
       localStorage.setItem(USER_KEY, JSON.stringify(user));
     }
 
-    return { user, token };
+    return { user, token: currentToken };
   },
 
   async getCurrentUser(): Promise<AuthUser> {
@@ -128,29 +127,26 @@ export const authService = {
   async changePassword(
     passwordData: PasswordChangeData
   ): Promise<unknown> {
-    return api.patch<unknown>(
-      "/users/me/password",
-      {
-        old_password: passwordData.old_password,
-        new_password: passwordData.new_password,
-      }
-    );
+    const result = await api.patch<unknown>("/users/me/password", {
+      old_password: passwordData.old_password,
+      new_password: passwordData.new_password,
+    });
+    this.clearLocalSession();
+    return result;
   },
 
   logout(): void {
-    if (typeof window === "undefined") {
-      return;
-    }
-
+    if (typeof window === "undefined") return;
     const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
     if (refreshToken) {
-      void fetch(`${(process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\\/+$/, "")}/auth/logout`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: refreshToken }),
-        keepalive: true,
-      }).catch(() => undefined);
+      const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+      void fetch(`${apiUrl}/auth/logout`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: refreshToken }), keepalive: true }).catch(() => undefined);
     }
+    this.clearLocalSession();
+  },
+
+  clearLocalSession(): void {
+    if (typeof window === "undefined") return;
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
     localStorage.removeItem(USER_KEY);

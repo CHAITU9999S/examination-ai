@@ -203,16 +203,16 @@ def hash_exam_refresh_token(token: str) -> str:
 
 
 # ==========================================
-# NORMAL ACCOUNT REFRESH TOKENS
+# ROTATING NORMAL ACCOUNT REFRESH TOKENS
 # ==========================================
 
-def create_refresh_token() -> str:
-    """Create a high-entropy opaque token for renewing an account session."""
+def create_account_refresh_token() -> str:
+    """Create a high-entropy opaque refresh token for a normal account session."""
     return secrets.token_urlsafe(48)
 
 
-def hash_refresh_token(token: str) -> str:
-    """Hash an account refresh token before storing it in the database."""
+def hash_account_refresh_token(token: str) -> str:
+    """Hash a refresh token before storing it in the database."""
     if not isinstance(token, str) or len(token) < 32:
         raise ValueError("A valid account refresh token is required")
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
