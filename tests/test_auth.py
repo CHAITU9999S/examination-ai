@@ -230,7 +230,7 @@ def test_logout_revokes_account_refresh_token(client, db_session):
         "/auth/logout",
         json={"refresh_token": refresh_token},
     )
-    assert logout_response.status_code == 204
+    assert logout_response.status_code == 200
 
     refresh_response = client.post(
         "/auth/refresh",
