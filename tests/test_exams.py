@@ -2422,3 +2422,84 @@ def test_question_marks_endpoint_cannot_enable_group_marks_while_total_marks_mod
     assert exam.total_marks == 2
     assert exam.selection_rules is None
     assert db_session.get(QuestionBank, question.id).marks == 2
+
+def test_exam_can_accept_partial_questions_from_a_configured_group_until_pool_is_complete(
+    client, db_session
+):
+    creator = create_user(db_session, "examiner", "partial_group_pool@test.com")
+    exam = Exam(
+        title="Partial Configured Group Pool",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=2,
+        randomize_questions=False,
+        selection_rules={"group_counts": {"easy|MCQ": 2}},
+        created_by=creator.id,
+    )
+    db_session.add(exam)
+    db_session.flush()
+
+    first_question = QuestionBank(
+        question_text="First easy MCQ",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=1,
+        created_by=creator.id,
+    )
+    db_session.add(first_question)
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=first_question.id,
+        question_order=1,
+    ))
+    db_session.commit()
+
+    partial_response = client.put(
+        f"/exams/{exam.id}/questions",
+        json=[first_question.id],
+        headers=get_auth_headers(creator),
+    )
+    assert partial_response.status_code == 200
+    assert partial_response.json()["total_assigned"] == 1
+
+    # A partial pool can be saved, but it cannot yet produce the required paper.
+    incomplete_validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert incomplete_validation.status_code == 409
+
+    second_question = QuestionBank(
+        question_text="Second easy MCQ",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=1,
+        created_by=creator.id,
+    )
+    db_session.add(second_question)
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=second_question.id,
+        question_order=2,
+    ))
+    db_session.commit()
+
+    complete_response = client.put(
+        f"/exams/{exam.id}/questions",
+        json=[first_question.id, second_question.id],
+        headers=get_auth_headers(creator),
+    )
+    assert complete_response.status_code == 200
+    assert complete_response.json()["total_assigned"] == 2
+
+    complete_validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert complete_validation.status_code == 200
+    assert complete_validation.json()["valid"] is True
+
