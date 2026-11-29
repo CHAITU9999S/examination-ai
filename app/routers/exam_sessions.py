@@ -496,7 +496,8 @@ def start_exam(
             if session is None or expire_session_if_needed(session, db, get_current_utc_time()):
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Could not create an exam session. Please try again.")
 
-    if exam.duration_minutes is None:
+    question_timers_enabled = bool((exam.selection_rules or {}).get("question_time_limits"))
+    if exam.duration_minutes is None or question_timers_enabled:
         selected_ids = session.selected_question_ids or []
         timed_count = db.query(ExamQuestion.question_id).filter(
             ExamQuestion.exam_id == exam_id,
@@ -506,7 +507,7 @@ def start_exam(
         if not selected_ids or timed_count != len(selected_ids):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Every question in this paper must have a configured question-group time limit when no overall examination time is set.",
+                detail="Every question in this paper must have a configured question-group time limit when question timers are enabled.",
             )
 
     # Rotate the opaque refresh token whenever a session is issued.
