@@ -394,11 +394,6 @@ export default function ExamQuestionBankPage() {
       setError("Overall examination time must be a positive whole number of minutes.");
       return;
     }
-    const totalQuestionCount = Number(examConfig.total_questions);
-    if (!Number.isInteger(totalQuestionCount) || totalQuestionCount <= 0) {
-      setError("Total number of questions must be a positive whole number.");
-      return;
-    }
     const existingRules = examConfig.selection_rules || {};
     let parsedGroupCounts: Record<string, number> | null = null;
     let selectionRules: Record<string, unknown> = { ...existingRules };
