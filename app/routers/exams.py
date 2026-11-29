@@ -1004,12 +1004,9 @@ def assign_exam_questions(
             detail="Duplicate question IDs are not allowed.",
         )
 
-    if len(question_ids) < exam.total_questions:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Assigned questions cannot be fewer than the exam question count.",
-        )
-
+    # Partial question pools are allowed while the creator gathers questions
+    # from multiple banks. The final paper generator still enforces the full
+    # configured question counts before a student can start.
     existing_sessions = db.query(ExamSession.id).filter(
         ExamSession.exam_id == exam_id,
     ).first()
@@ -1092,35 +1089,40 @@ def assign_exam_questions(
 
         db.flush()
         configured_groups = (exam.selection_rules or {}).get("group_counts") or {}
+        available_by_group = {}
+        for question in questions:
+            question_type = getattr(question.question_type, "value", question.question_type)
+            group_key = f"{question.difficulty}|{question_type}"
+            available_by_group[group_key] = available_by_group.get(group_key, 0) + 1
+
+        # A bank may contribute only part of a configured group. Keep that
+        # selection; the creator can add the remaining questions from other
+        # banks. Paper generation remains blocked until every configured
+        # group has its full required count.
+        pool_is_complete = len(questions) >= int(exam.total_questions or 0)
         if configured_groups:
-            missing_groups = [
-                group for group, count in configured_groups.items()
-                if count > 0 and (
-                    group.split("|", 1)[1],
-                    group.split("|", 1)[0],
-                ) not in marks_by_group
-            ]
-            if missing_groups:
+            pool_is_complete = pool_is_complete and all(
+                available_by_group.get(group, 0) >= int(required_count)
+                for group, required_count in configured_groups.items()
+            )
+
+        if configured_groups and exam.total_marks is not None and pool_is_complete:
+            configured_maximum = sum(
+                marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
+                for group, count in configured_groups.items()
+            )
+            if not math.isclose(configured_maximum, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
                 db.rollback()
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="The assigned question bank does not contain enough questions for every configured type/difficulty group.",
+                    detail=f"Total Marks ({exam.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).",
                 )
-            if exam.total_marks is not None:
-                configured_maximum = sum(
-                    marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
-                    for group, count in configured_groups.items()
-                )
-                if not math.isclose(configured_maximum, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
-                    db.rollback()
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f"Total Marks ({exam.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).",
-                    )
+
         configured_group_marks = (exam.selection_rules or {}).get("marks_by_group", {})
-        if configured_groups or exam.total_marks is not None or configured_time_limits or configured_group_marks:
+        if pool_is_complete and (configured_groups or exam.total_marks is not None or configured_time_limits or configured_group_marks):
             try:
-                # Validate the fixed paper distribution before accepting the bank.
+                # Validate the fixed paper distribution only after the pool
+                # contains enough questions for a complete student paper.
                 sample_question_ids = generate_session_question_ids(
                     exam=exam,
                     student_id=current_user.id,
