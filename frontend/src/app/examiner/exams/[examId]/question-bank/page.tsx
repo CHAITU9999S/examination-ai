@@ -814,10 +814,19 @@ export default function ExamQuestionBankPage() {
                   </div>
                 )}
               </div>
-              <div className="flex flex-wrap gap-5 text-sm text-slate-300">
-                <label className="flex items-center gap-2"><input type="checkbox" checked={examConfig.randomize_questions} onChange={(e) => setExamConfig((v) => v ? { ...v, randomize_questions: e.target.checked } : v)} /> Randomize papers</label>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={examConfig.negative_marking} onChange={(e) => setExamConfig((v) => v ? { ...v, negative_marking: e.target.checked } : v)} /> Negative marking</label>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={examConfig.proctoring_enabled} onChange={(e) => setExamConfig((v) => v ? { ...v, proctoring_enabled: e.target.checked } : v)} /> Proctoring</label>
+              <div className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
+                <h3 className="mb-3 font-semibold text-white">Examination Settings</h3>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={examConfig.randomize_questions} onChange={(e) => setExamConfig((v) => v ? { ...v, randomize_questions: e.target.checked } : v)} /> Randomized question selection</label>
+                  <label className="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={examConfig.negative_marking} onChange={(e) => setExamConfig((v) => v ? { ...v, negative_marking: e.target.checked } : v)} /> Enable negative marking</label>
+                  <label className="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={examConfig.proctoring_enabled} onChange={(e) => setExamConfig((v) => v ? { ...v, proctoring_enabled: e.target.checked } : v)} /> Enable proctoring</label>
+                  <label className="text-sm text-slate-300">Gaze tracking sensitivity (0–1)
+                    <input type="number" min="0" max="1" step="0.1" value={examConfig.gaze_tracking_sensitivity ?? 0.5} onChange={(e) => setExamConfig((v) => v ? { ...v, gaze_tracking_sensitivity: Number(e.target.value) } : v)} className={fieldClass + " mt-2"} />
+                  </label>
+                  <label className="text-sm text-slate-300">Maximum tab-switch warnings
+                    <input type="number" min="0" step="1" value={examConfig.max_tab_switch_warnings ?? 3} onChange={(e) => setExamConfig((v) => v ? { ...v, max_tab_switch_warnings: Number(e.target.value) } : v)} className={fieldClass + " mt-2"} />
+                  </label>
+                </div>
               </div>
               <button type="submit" disabled={working || !examConfig.can_edit || revisionsUsed >= 3} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:opacity-40">
                 {revisionsUsed >= 3 ? "Revision Limit Reached" : "Save Configuration Revision"}
