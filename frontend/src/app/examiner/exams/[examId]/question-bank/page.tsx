@@ -211,17 +211,12 @@ export default function ExamQuestionBankPage() {
         ? config.selection_rules as Record<string, unknown>
         : {};
       const savedGroupCounts = savedRules.group_counts as Record<string, number> | undefined;
-      const hasLegacyTypeDifficulty = !savedGroupCounts && [
-        "difficulty",
-        "difficulty_counts",
-        "question_type_counts",
-      ].some((key) => Object.prototype.hasOwnProperty.call(savedRules, key));
       setUseConfigGroupCounts(Boolean(savedGroupCounts));
       setUseConfigOverallTimer(config.duration_minutes != null);
       const savedQuestionTimes = savedRules.question_time_limits as Record<string, number> | undefined;
       setUseConfigQuestionTimers(Boolean(savedQuestionTimes && Object.keys(savedQuestionTimes).length));
       setConfigQuestionTimeLimits(Object.fromEntries(Object.entries(savedQuestionTimes || {}).map(([key, value]) => [key, String(value)])));
-      setUsesLegacyTypeDifficulty(hasLegacyTypeDifficulty);
+      // The current configuration supports only unrestricted total-count mode or explicit group counts.\n      // Legacy single-filter settings are cleared when the creator saves the updated configuration.\n      setUsesLegacyTypeDifficulty(false);
       setConfigGroupCounts({
         ...defaultConfigGroupCounts,
         ...(savedGroupCounts
