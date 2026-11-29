@@ -58,6 +58,7 @@ export default function ExaminerExamsPage() {
   const [maxTabWarnings, setMaxTabWarnings] = useState("3");
   const [randomizeQuestions, setRandomizeQuestions] = useState(true);
   const [useGroupCounts, setUseGroupCounts] = useState(false);
+  const [useAllQuestions, setUseAllQuestions] = useState(false);
   const [groupCounts, setGroupCounts] = useState<Record<string, string>>(defaultGroupCounts);
 
   const [error, setError] = useState("");
@@ -129,6 +130,7 @@ export default function ExaminerExamsPage() {
     setMaxTabWarnings("3");
     setRandomizeQuestions(true);
     setUseGroupCounts(false);
+    setUseAllQuestions(false);
     setGroupCounts(defaultGroupCounts);
   }
 
@@ -147,7 +149,7 @@ export default function ExaminerExamsPage() {
       Object.entries(groupCounts).map(([key, value]) => [key, Number(value || 0)])
     ) as Record<string, number>;
     const configuredGroupTotal = Object.values(parsedGroupCounts).reduce((sum, value) => sum + value, 0);
-    const questionCount = useGroupCounts ? configuredGroupTotal : Number(totalQuestions);
+    const questionCount = useAllQuestions ? null : (useGroupCounts ? configuredGroupTotal : Number(totalQuestions));
     const parsedQuestionTimes = useQuestionTimers ? Object.fromEntries(
       Object.entries(questionTimeLimits)
         .filter(([, value]) => value.trim() !== "")
@@ -170,8 +172,7 @@ export default function ExaminerExamsPage() {
     }
 
     if (
-      !Number.isInteger(questionCount) ||
-      questionCount <= 0
+      questionCount !== null && (!Number.isInteger(questionCount) || questionCount <= 0)
     ) {
       setError(useGroupCounts ? "Configure at least one question in the type/difficulty groups." : "Question count must be a positive whole number.");
       return;
@@ -269,7 +270,7 @@ export default function ExaminerExamsPage() {
     }
 
     let selectionRules: Record<string, unknown> = {};
-    if (useGroupCounts) {
+    if (useGroupCounts && !useAllQuestions) {
       if (Object.values(parsedGroupCounts).some((value) => !Number.isInteger(value) || value < 0)) {
         setError("Every type/difficulty count must be a non-negative whole number.");
         return;
@@ -563,9 +564,11 @@ export default function ExaminerExamsPage() {
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <label className="flex items-center gap-3 text-sm sm:col-span-2"><input type="checkbox" checked={randomizeQuestions} onChange={(event) => setRandomizeQuestions(event.target.checked)} className="h-4 w-4" />Randomized question selection</label>
                 <p className="text-xs text-slate-400 sm:col-span-2">When enabled, the system randomly selects questions from this examination's configured question pool for each student's paper. When disabled, each paper follows the configured question-bank order.</p>
-                <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={!useGroupCounts} onChange={() => setUseGroupCounts(false)} className="h-4 w-4" />Select only the total number of questions</label>
-                <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={useGroupCounts} onChange={() => setUseGroupCounts(true)} className="h-4 w-4" />Select question counts by type and difficulty</label>
-              {!useGroupCounts && <div>
+                <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={!useGroupCounts} onChange={() => { setUseGroupCounts(false); setUseAllQuestions(false); }} className="h-4 w-4" />Select a fixed total number of questions</label>
+                <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={useGroupCounts} onChange={() => { setUseGroupCounts(true); setUseAllQuestions(false); }} className="h-4 w-4" />Select question counts by type and difficulty</label>
+                <label className="mt-3 flex items-center gap-3 text-sm"><input type="checkbox" checked={useAllQuestions} onChange={(event) => { setUseAllQuestions(event.target.checked); if (event.target.checked) setUseGroupCounts(false); }} className="h-4 w-4" />Use all questions added to this examination</label>
+                {useAllQuestions && <p className="mt-2 text-xs text-cyan-300">Every question you add from the selected question banks will be included in each student&apos;s paper. You can add any number of questions, and each source question can be added only once.</p>}
+              {!useGroupCounts && !useAllQuestions && <div>
                 <label htmlFor="totalQuestions" className="mb-2 block text-sm font-medium">
                   Total number of questions
                 </label>
@@ -581,7 +584,7 @@ export default function ExaminerExamsPage() {
                 />
                 <p className="mt-2 text-xs text-slate-400">The system automatically selects a consistent type/difficulty distribution from the assigned question bank. Every student receives the same question count and maximum marks. Question selection follows the randomization setting.</p>
               </div>}
-              {useGroupCounts && (
+              {useGroupCounts && !useAllQuestions && (
                 <div className="mt-4 overflow-x-auto">
                   <p className="mb-3 text-xs text-slate-400">These exact counts apply to every student. The question bank must contain enough questions in every selected group.</p>
                   <table className="w-full min-w-[720px] text-left text-xs">
