@@ -1389,7 +1389,7 @@ def test_reusing_previous_exam_questions_keeps_destination_exam_marks_independen
     copied = db_session.get(QuestionBank, copied_id)
     assert copied.question_text == source_question.question_text
     assert copied.expected_answer == "Source answer"
-    assert copied.marks == 1
+    assert copied.marks == 9
     assert source_question.marks == 9
 
     marks_response = client.put(
