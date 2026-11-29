@@ -295,3 +295,39 @@ def test_question_bank_selection_allows_extra_pool_questions_but_enforces_group_
     assert "question type and difficulty" in reject_ineligible_question.json()["detail"]["message"]
     assert db_session.query(ExamQuestion).filter(ExamQuestion.exam_id == exam.id).count() == 2
 
+def test_question_bank_selection_does_not_require_matching_exam_subject(client, db_session):
+    creator = create_user(db_session, "examiner", "bank_subject_independent@test.com")
+    bank = add_bank_with_questions(
+        db_session,
+        creator,
+        "Science Question Bank",
+        "Science",
+        [("A science question", "MCQ", "easy", 1)],
+    )
+    source_id = db_session.query(QuestionCollectionItem.question_id).filter(
+        QuestionCollectionItem.collection_id == bank.id,
+    ).scalar()
+    exam = Exam(
+        title="Mathematics Examination",
+        subject="Mathematics",
+        duration_minutes=30,
+        total_questions=1,
+        selection_rules={},
+        created_by=creator.id,
+    )
+    db_session.add(exam)
+    db_session.commit()
+
+    response = client.post(
+        f"/question-banks/select-for-exam/{exam.id}",
+        json={"question_ids": [source_id]},
+        headers=auth_headers(creator),
+    )
+
+    assert response.status_code == 201
+    assert response.json()["question_count"] == 1
+    copied = db_session.query(QuestionBank).join(
+        ExamQuestion, ExamQuestion.question_id == QuestionBank.id,
+    ).filter(ExamQuestion.exam_id == exam.id).one()
+    assert copied.subject == "Science"
+
