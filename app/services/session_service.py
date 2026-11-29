@@ -410,7 +410,11 @@ def generate_session_question_ids(
 
     selected_ids = None
     # Try many deterministic seeds to find an unused valid paper.
-    seed_range = range(10000) if total_combinations > len(used_papers) else range(0)
+    seed_range = (
+        range(1)
+        if not exam.randomize_questions
+        else range(10000) if total_combinations > len(used_papers) else range(0)
+    )
     for seed_salt in seed_range:
         candidate = generate_paper(
             question_ids=question_ids,

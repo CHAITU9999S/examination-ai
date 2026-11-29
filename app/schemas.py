@@ -1,4 +1,5 @@
 from datetime import date, datetime
+import math
 from enum import Enum
 from typing import Any
 
@@ -299,7 +300,7 @@ class ExamCreate(BaseModel):
             allowed_groups = {f"{difficulty}|{question_type}" for difficulty in ("easy", "medium", "hard") for question_type in ("MCQ", "multi_select", "short_answer", "long_answer", "image_upload")}
             if not isinstance(marks_by_group, dict) or not marks_by_group or set(marks_by_group) - allowed_groups:
                 raise ValueError("Marks by type/difficulty must be a non-empty map of valid question groups.")
-            if any(isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0 for value in marks_by_group.values()):
+            if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0 for value in marks_by_group.values()):
                 raise ValueError("Maximum marks for each configured question group must be positive.")
         if self.total_marks is not None and self.total_questions is None and not group_counts:
             raise ValueError("Total Questions is required when validating Total Marks.")
