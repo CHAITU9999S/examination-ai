@@ -547,6 +547,7 @@ export default function ExaminerExamsPage() {
                   placeholder="Enter total question count"
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
                 />
+                <p className="mt-2 text-xs text-slate-400">The system automatically selects a consistent type/difficulty distribution from the assigned question bank. Every student receives the same question count and maximum marks, with randomized questions.</p>
               </div>}
               {useGroupCounts && (
                 <div className="mt-4 overflow-x-auto">
