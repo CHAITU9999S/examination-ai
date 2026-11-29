@@ -1117,7 +1117,8 @@ def assign_exam_questions(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=f"Total Marks ({exam.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).",
                     )
-        if configured_groups or exam.total_marks is not None or configured_time_limits:
+        configured_group_marks = (exam.selection_rules or {}).get("marks_by_group", {})
+        if configured_groups or exam.total_marks is not None or configured_time_limits or configured_group_marks:
             try:
                 # Validate the fixed paper distribution before accepting the bank.
                 sample_question_ids = generate_session_question_ids(
