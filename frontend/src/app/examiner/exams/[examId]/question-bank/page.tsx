@@ -376,6 +376,22 @@ export default function ExamQuestionBankPage() {
     }
   }
 
+  function isSourceQuestionEligible(question: SourceQuestion) {
+    if (!examConfig) return false;
+    const rules = examConfig.selection_rules || {};
+    const difficulty = question.difficulty.toLowerCase();
+    const group = `${difficulty}|${question.question_type}`;
+    const groupCounts = rules.group_counts as Record<string, number> | undefined;
+    if (groupCounts) return Number(groupCounts[group] || 0) > 0;
+    const requiredDifficulty = rules.difficulty;
+    if (typeof requiredDifficulty === "string" && difficulty !== requiredDifficulty.toLowerCase()) return false;
+    const difficultyCounts = rules.difficulty_counts as Record<string, number> | undefined;
+    if (difficultyCounts && Number(difficultyCounts[difficulty] || 0) <= 0) return false;
+    const typeCounts = rules.question_type_counts as Record<string, number> | undefined;
+    if (typeCounts && Number(typeCounts[question.question_type] || 0) <= 0) return false;
+    return true;
+  }
+
   async function reuseSelected() {
     if (!selectedSources.length) return;
     setWorking(true); setError(""); setMessage("");
@@ -1079,10 +1095,11 @@ export default function ExamQuestionBankPage() {
                         current.question_id === question.question_id ||
                         current.source_question_id === question.question_id
                       );
+                      const eligible = isSourceQuestionEligible(question);
                       return (
                         <label key={question.question_id} className={"flex items-start gap-3 rounded-lg p-3 text-sm " + (alreadySelected ? "bg-emerald-500/10" : "bg-slate-800/60")}>
-                          <input type="checkbox" checked={alreadySelected || selectedSources.includes(question.question_id)} disabled={alreadySelected} onChange={() => toggleSource(question.question_id)} className="mt-1" />
-                          <span><span className="block">{question.question_text}</span><span className="mt-1 block text-xs text-slate-400">{question.question_type} · {question.difficulty} · Source exam: {question.marks} marks (not copied)</span>{alreadySelected && <span className="mt-1 block text-xs font-semibold text-emerald-300">Already selected — cannot be added again.</span>}</span>
+                          <input type="checkbox" checked={alreadySelected || selectedSources.includes(question.question_id)} disabled={alreadySelected || !eligible} onChange={() => toggleSource(question.question_id)} className="mt-1" />
+                          <span><span className="block">{question.question_text}</span><span className="mt-1 block text-xs text-slate-400">{question.question_type} · {question.difficulty} · Source exam: {question.marks} marks (not copied)</span>{alreadySelected && <span className="mt-1 block text-xs font-semibold text-emerald-300">Already selected — cannot be added again.</span>}{!alreadySelected && !eligible && <span className="mt-1 block text-xs text-amber-300">Not eligible: this question type/difficulty is not configured for this examination.</span>}</span>
                         </label>
                       );
                     })}
