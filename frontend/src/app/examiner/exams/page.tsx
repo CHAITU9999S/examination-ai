@@ -411,9 +411,13 @@ export default function ExaminerExamsPage() {
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
                 <h3 className="font-semibold">Time Settings</h3>
                 <div className="mt-4 space-y-4">
-              <div>
+              <div className="space-y-3">
+                <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={useOverallTimer} onChange={(event) => setUseOverallTimer(event.target.checked)} className="h-4 w-4" />Overall examination timer</label>
+                <label className="flex items-center gap-3 text-sm"><input type="checkbox" checked={useQuestionTimers} onChange={(event) => setUseQuestionTimers(event.target.checked)} className="h-4 w-4" />Individual question timers by type and difficulty</label>
+              </div>
+              {useOverallTimer && <div>
                 <label htmlFor="duration" className="mb-2 block text-sm font-medium">
-                  Overall examination time (minutes, optional)
+                  Overall examination time (minutes)
                 </label>
                 <input
                   id="duration"
@@ -422,10 +426,10 @@ export default function ExaminerExamsPage() {
                   step="1"
                   value={duration}
                   onChange={(event) => setDuration(event.target.value)}
-                  placeholder="Leave blank to use question-group timers"
+                  placeholder="Enter total examination time"
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
                 />
-              </div>
+              </div>}
 
               <div>
                 <label htmlFor="startTime" className="mb-2 block text-sm font-medium">
@@ -456,7 +460,7 @@ export default function ExaminerExamsPage() {
               </div>
             <p className="text-xs text-slate-400">You can leave both schedule times empty and schedule this examination later from its management page. Students cannot start an examination until it has been scheduled.</p>
                 </div>
-                <div className="mt-5 border-t border-white/10 pt-4">
+                {useQuestionTimers && <div className="mt-5 border-t border-white/10 pt-4">
             <div className="rounded-xl border border-white/10 bg-slate-800/60 p-5">
               <h3 className="font-semibold">Question Time Limits</h3>
               <p className="mt-2 text-xs text-slate-400">
@@ -498,13 +502,16 @@ export default function ExaminerExamsPage() {
                 </table>
               </div>
             </div>
-                </div>
+                </div>}
               </section>
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
                 <h3 className="font-semibold">Marks Settings</h3>
-              <div className="mt-4">
+              <div className="mt-4 space-y-4">
+                <label className="flex items-center gap-3 text-sm"><input type="radio" name="marksMode" checked={marksMode === "total"} onChange={() => setMarksMode("total")} className="h-4 w-4" />Total marks for the complete examination</label>
+                <label className="flex items-center gap-3 text-sm"><input type="radio" name="marksMode" checked={marksMode === "question_groups"} onChange={() => setMarksMode("question_groups")} className="h-4 w-4" />Marks per question by type and difficulty</label>
+                {marksMode === "total" && <div>
                 <label htmlFor="totalMarks" className="mb-2 block text-sm font-medium">
-                  Total Marks (optional)
+                  Total Marks
                 </label>
                 <input
                   id="totalMarks"
@@ -513,20 +520,22 @@ export default function ExaminerExamsPage() {
                   step="0.01"
                   value={totalMarks}
                   onChange={(event) => setTotalMarks(event.target.value)}
-                  placeholder="Leave blank to use the selected questions' marks"
+                  placeholder="Enter total marks for the examination"
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
                 />
-                <p className="mt-2 text-xs text-slate-400">
-                  Question marks are taken from the question bank. Marks must be equal within each question type and difficulty group. If you enter Total Marks with group counts, it must equal the configured groups' combined marks.
-                </p>
+                </div>}
+                {marksMode === "question_groups" && <p className="text-xs text-slate-400">Each question receives its marks from the question bank. Marks are equal within the same type and difficulty group. Total possible marks are calculated from the selected questions.</p>}
               </div>
 
               </section>
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
                 <h3 className="font-semibold">Question Settings</h3>
-              <div>
+              <div className="mt-4 space-y-4">
+                <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={!useGroupCounts} onChange={() => setUseGroupCounts(false)} className="h-4 w-4" />Select only the total number of questions</label>
+                <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={useGroupCounts} onChange={() => setUseGroupCounts(true)} className="h-4 w-4" />Select question counts by type and difficulty</label>
+              {!useGroupCounts && <div>
                 <label htmlFor="totalQuestions" className="mb-2 block text-sm font-medium">
-                  Total questions (optional with group counts)
+                  Total number of questions
                 </label>
                 <input
                   id="totalQuestions"
@@ -535,32 +544,13 @@ export default function ExaminerExamsPage() {
                   step="1"
                   value={totalQuestions}
                   onChange={(event) => setTotalQuestions(event.target.value)}
-                  placeholder={useGroupCounts ? "Optional total to cross-check group counts" : "Enter total question count"}
+                  placeholder="Enter total question count"
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
                 />
-              </div>
-
-
-              <label className="flex items-center gap-3 text-sm font-semibold text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={useGroupCounts}
-                  onChange={(event) => {
-                    const enabled = event.target.checked;
-                    setUseGroupCounts(enabled);
-                    if (enabled) setTotalQuestions("");
-                    else if (!totalQuestions.trim()) setTotalQuestions("20");
-                  }}
-                  className="h-4 w-4"
-                />
-                Configure each student's paper by question type and difficulty
-              </label>
-
+              </div>}
               {useGroupCounts && (
                 <div className="mt-4 overflow-x-auto">
-                  <p className="mb-3 text-xs text-slate-400">
-                    These counts define the exact distribution in each student's paper. The examination pool may contain additional eligible questions; every configured group must have at least this many.
-                  </p>
+                  <p className="mb-3 text-xs text-slate-400">These exact counts apply to every student. The question bank must contain enough questions in every selected group.</p>
                   <table className="w-full min-w-[720px] text-left text-xs">
                     <thead>
                       <tr className="border-b border-white/10 text-slate-400">
@@ -593,10 +583,11 @@ export default function ExaminerExamsPage() {
                     </tbody>
                   </table>
                   <p className="mt-3 text-xs text-cyan-300">
-                    Configured: {Object.values(groupCounts).reduce((sum, value) => sum + (Number(value) || 0), 0)} / {totalQuestions || 0}
+                    Total selected questions: {Object.values(groupCounts).reduce((sum, value) => sum + (Number(value) || 0), 0)}
                   </p>
                 </div>
               )}
+              </div>
               </section>
             </div>
             <div className="grid items-start gap-5 lg:grid-cols-2">
