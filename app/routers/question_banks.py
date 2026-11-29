@@ -770,6 +770,9 @@ def use_bank_questions_in_exam(
     ).all()
     if len(source_questions) != len(question_ids):
         raise HTTPException(status_code=403, detail="You can use only questions you created.")
+    source_identity_ids = [question.source_question_id or question.id for question in source_questions]
+    if len(source_identity_ids) != len(set(source_identity_ids)):
+        raise HTTPException(status_code=400, detail="The same original question cannot be added more than once to one examination.")
     if exam.subject and any((q.subject or "").casefold() != exam.subject.casefold() for q in source_questions):
         raise HTTPException(status_code=400, detail="All selected questions must match the examination subject.")
 
