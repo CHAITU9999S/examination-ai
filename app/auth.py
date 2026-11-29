@@ -108,6 +108,8 @@ def create_access_token(
 
     payload["iat"] = now
     payload["exp"] = now + expires_delta
+    # Ensure rapid token renewals always produce distinct signed JWTs.
+    payload["jti"] = secrets.token_urlsafe(16)
     payload["token_type"] = "access"
 
     return jwt.encode(
