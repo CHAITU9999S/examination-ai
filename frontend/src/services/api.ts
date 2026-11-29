@@ -96,7 +96,7 @@ export function installAccountTokenRefreshInterceptor(): void {
     const requestHeaders = new Headers(input instanceof Request ? input.headers : undefined);
     new Headers(init?.headers).forEach((value, key) => requestHeaders.set(key, value));
     const authorization = requestHeaders.get("Authorization") || "";
-    const accountToken = authorization.match(/^Bearer\\s+(.+)$/i)?.[1] || null;
+    const accountToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || null;
 
     // Never substitute an account token for an examination-session token.
     if (!isAccountAccessToken(accountToken)) return originalFetch(input, init);
