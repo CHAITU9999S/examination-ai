@@ -2221,7 +2221,8 @@ def get_exam_question_marks(
         "group_counts": group_counts,
         "revisions_used": len(revisions),
         "revisions_remaining": max(0, 3 - len(revisions)),
-        "can_edit": is_owner and not has_sessions,
+        "can_edit": is_owner and not has_sessions and exam.total_marks is None,
+        "marks_mode": "total" if exam.total_marks is not None else "question_groups",
         "has_sessions": has_sessions,
         "revisions": [
             {
