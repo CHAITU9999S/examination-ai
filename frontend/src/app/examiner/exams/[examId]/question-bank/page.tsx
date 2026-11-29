@@ -202,7 +202,12 @@ export default function ExamQuestionBankPage() {
         : {};
       const savedGroupCounts = savedRules.group_counts as Record<string, number> | undefined;
       const savedMarksByGroup = savedRules.marks_by_group as Record<string, number> | undefined;
-      setConfigMarksMode(config.total_marks != null ? "total" : savedMarksByGroup && Object.keys(savedMarksByGroup).length ? "question_groups" : "question_bank");
+      const savedMarksMode = savedRules.marks_mode;
+      setConfigMarksMode(
+        savedMarksMode === "total" || savedMarksMode === "question_groups" || savedMarksMode === "question_bank"
+          ? savedMarksMode
+          : config.total_marks != null ? "total" : savedMarksByGroup && Object.keys(savedMarksByGroup).length ? "question_groups" : "question_bank"
+      );
       setConfigGroupMarks({ ...defaultConfigGroupMarks, ...Object.fromEntries(Object.entries(savedMarksByGroup || {}).map(([key, value]) => [key, String(value)])) });
       setUseConfigGroupCounts(Boolean(savedGroupCounts));
       setUseConfigOverallTimer(config.duration_minutes != null);
@@ -403,7 +408,8 @@ export default function ExamQuestionBankPage() {
       delete selectionRules.question_type_counts;
     }
 
-    if (configMarksMode === "total") {
+    selectionRules.marks_mode = configMarksMode;
+    if (configMarksMode === "total" || configMarksMode === "question_bank") {
       totalMarks = examConfig.total_marks == null ? null : Number(examConfig.total_marks);
       if (totalMarks === null || !Number.isFinite(totalMarks) || totalMarks <= 0) {
         setError("Enter a positive Total Marks value.");
@@ -805,14 +811,14 @@ export default function ExamQuestionBankPage() {
                   <label className="flex items-center gap-2 text-sm text-slate-200"><input type="radio" name="editMarksMode" checked={configMarksMode === "question_groups"} onChange={() => setConfigMarksMode("question_groups")} />Marks per question by type and difficulty</label>
                   <label className="flex items-center gap-2 text-sm text-slate-200 sm:col-span-2"><input type="radio" name="editMarksMode" checked={configMarksMode === "question_bank"} onChange={() => setConfigMarksMode("question_bank")} />Use marks assigned to individual questions in the question bank</label>
                 </div>
-                {configMarksMode === "total" && <label className="mt-4 block max-w-md text-sm text-slate-300">Total Marks
+                {(configMarksMode === "total" || configMarksMode === "question_bank") && <label className="mt-4 block max-w-md text-sm text-slate-300">Total Marks
                   <input type="number" min="0.01" step="0.01" value={examConfig.total_marks == null ? "" : String(examConfig.total_marks)} onChange={(e) => setExamConfig((v) => v ? { ...v, total_marks: e.target.value === "" ? null : Number(e.target.value) } : v)} className={fieldClass + " mt-2"} />
                 </label>}
                 {configMarksMode === "question_groups" && <div className="mt-4 overflow-x-auto">
                   <p className="mb-3 text-xs text-slate-400">Set examination-specific marks for each question type and difficulty group. These marks override the marks stored in the question bank for this examination only.</p>
                   <table className="w-full min-w-[720px] text-left text-xs"><thead><tr className="border-b border-white/10 text-slate-400"><th className="p-2">Difficulty</th>{configQuestionTypes.map((type) => <th key={type} className="p-2">{type}</th>)}</tr></thead><tbody>{configDifficulties.map((level) => <tr key={level} className="border-b border-white/5"><th className="p-2 capitalize">{level}</th>{configQuestionTypes.map((type) => { const key = level + "|" + type; return <td key={key} className="p-2"><input type="number" min="0.01" step="0.01" value={configGroupMarks[key] ?? ""} onChange={(e) => setConfigGroupMarks((current) => ({ ...current, [key]: e.target.value }))} placeholder="Marks" className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-white" aria-label={level + " " + type + " maximum marks"} /></td>; })}</tr>)}</tbody></table>
                 </div>}
-                {configMarksMode === "question_bank" && <p className="mt-3 text-xs text-slate-400">The original marks assigned to each selected question in its source question bank will be used. Individual question marks cannot be edited in this mode.</p>}
+                {configMarksMode === "question_bank" && <p className="mt-3 text-xs text-slate-400">The original question-bank marks are used without modification. Enter the exact Total Marks required for every student's paper; the system selects questions whose original marks add up to that total. Individual question marks cannot be edited in this mode.</p>}
               </section>
               <section className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
                 <h3 className="mb-3 font-semibold text-white">Examination Settings</h3>

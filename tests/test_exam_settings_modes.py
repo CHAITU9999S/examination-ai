@@ -89,3 +89,31 @@ def test_total_marks_rejects_group_counts_without_an_exact_individual_question_c
             group_counts={"easy|MCQ": 1, "medium|short_answer": 1},
             randomize=False,
         )
+
+
+def test_question_bank_marks_mode_uses_original_marks_to_satisfy_exact_total():
+    from app.services.session_service import _generate_exact_marks_selection
+
+    questions = [
+        SimpleNamespace(id=1, question_type="MCQ", difficulty="easy", marks=2),
+        SimpleNamespace(id=2, question_type="MCQ", difficulty="easy", marks=3),
+        SimpleNamespace(id=3, question_type="short_answer", difficulty="medium", marks=4),
+    ]
+    exam = SimpleNamespace(
+        total_marks=7,
+        selection_rules={"marks_mode": "question_bank"},
+    )
+
+    selected_ids = _generate_exact_marks_selection(
+        questions=questions,
+        number_of_questions=2,
+        total_marks=exam.total_marks,
+        seed="question-bank-paper",
+        group_counts={"easy|MCQ": 1, "medium|short_answer": 1},
+        randomize=False,
+    )
+    selected = [question for question in questions if question.id in selected_ids]
+
+    assert {question.id for question in selected} == {2, 3}
+    assert sum(get_question_maximum_marks(exam, question) for question in selected) == 7
+    assert [question.marks for question in selected] == [2, 3, 4]

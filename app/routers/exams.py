@@ -2178,6 +2178,12 @@ def update_exam_question_marks(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the examination creator can change question marks.")
+    saved_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+    if exam.total_marks is not None and saved_rules.get("marks_mode") == "question_bank":
+        raise HTTPException(
+            status_code=409,
+            detail="Question-bank marks are locked in this mode. Change the marks mode to Total Marks to edit individual question marks.",
+        )
     if exam.total_marks is not None:
         _ensure_exam_bank_not_started(exam)
         if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():

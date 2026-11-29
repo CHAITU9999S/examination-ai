@@ -139,7 +139,7 @@ export default function ExaminerExamsPage() {
     setMessage("");
 
     const durationValue = useOverallTimer && duration.trim() ? Number(duration) : null;
-    const totalMarksValue = marksMode === "total" && totalMarks.trim() ? Number(totalMarks) : null;
+    const totalMarksValue = (marksMode === "total" || marksMode === "question_bank") && totalMarks.trim() ? Number(totalMarks) : null;
     const parsedGroupMarks = Object.fromEntries(
       Object.entries(groupMarks).filter(([, value]) => value.trim() !== "").map(([key, value]) => [key, Number(value)])
     ) as Record<string, number>;
@@ -176,7 +176,7 @@ export default function ExaminerExamsPage() {
       return;
     }
 
-    if (marksMode === "total" && (totalMarksValue === null || !Number.isFinite(totalMarksValue) || totalMarksValue <= 0)) {
+    if ((marksMode === "total" || marksMode === "question_bank") && (totalMarksValue === null || !Number.isFinite(totalMarksValue) || totalMarksValue <= 0)) {
       setError("Enter a positive Total Marks value.");
       return;
     }
@@ -267,7 +267,7 @@ export default function ExaminerExamsPage() {
       return;
     }
 
-    let selectionRules: Record<string, unknown> = {};
+    let selectionRules: Record<string, unknown> = { marks_mode: marksMode };
     if (useGroupCounts) {
       if (Object.values(parsedGroupCounts).some((value) => !Number.isInteger(value) || value < 0)) {
         setError("Every type/difficulty count must be a non-negative whole number.");
@@ -533,8 +533,8 @@ export default function ExaminerExamsPage() {
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="marksMode" checked={marksMode === "total"} onChange={() => setMarksMode("total")} className="h-4 w-4" />Total marks for the complete examination</label>
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="marksMode" checked={marksMode === "question_groups"} onChange={() => setMarksMode("question_groups")} className="h-4 w-4" />Marks per question by type and difficulty</label>
                 <label className="flex items-center gap-3 text-sm sm:col-span-2"><input type="radio" name="marksMode" checked={marksMode === "question_bank"} onChange={() => setMarksMode("question_bank")} className="h-4 w-4" />Use marks assigned to individual questions in the question bank</label>
-                {marksMode === "question_bank" && <p className="text-xs text-slate-400 sm:col-span-2">The marks already assigned to each selected question in its source question bank will be used. Individual question marks cannot be edited in this mode.</p>}
-                {marksMode === "total" && <div>
+                {marksMode === "question_bank" && <p className="text-xs text-slate-400 sm:col-span-2">The original marks assigned to each selected question in its question bank will be used. Enter the exact Total Marks required for every student's paper; the system will select questions whose original marks add up to that total. Individual question marks cannot be edited in this mode.</p>}
+                {(marksMode === "total" || marksMode === "question_bank") && <div>
                 <label htmlFor="totalMarks" className="mb-2 block text-sm font-medium">
                   Total Marks
                 </label>
@@ -548,7 +548,7 @@ export default function ExaminerExamsPage() {
                   placeholder="Enter total marks for every student's paper"
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
                 />
-                <p className="mt-2 text-xs text-slate-400">Every student's generated paper must add up to this exact total while satisfying the configured question count and type/difficulty distribution. After adding questions, you can edit each question's marks in the examination question list.</p>
+                <p className="mt-2 text-xs text-slate-400">{marksMode === "total" ? "Every student's generated paper must add up to this exact total while satisfying the configured question count and type/difficulty distribution. After adding questions, you can edit each question's marks in the examination question list." : "Every student's paper must add up to this exact total using the original question-bank marks. Question marks remain unchanged and cannot be edited in this mode."}</p>
                 </div>}
                 {marksMode === "question_groups" && <div className="sm:col-span-2">
                   <p className="mb-3 text-xs text-slate-400">Assign maximum marks here for each question type and difficulty. These examination-specific marks do not change the question bank.</p>

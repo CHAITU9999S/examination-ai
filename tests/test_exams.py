@@ -2424,6 +2424,47 @@ def test_question_marks_endpoint_cannot_enable_group_marks_while_total_marks_mod
     assert db_session.get(QuestionBank, question.id).marks == 2
 
 
+def test_question_bank_marks_mode_accepts_total_marks_without_allowing_mark_edits(client, db_session):
+    creator = create_user(db_session, "examiner", "bank_marks_total@test.com")
+    exam = Exam(
+        title="Question Bank Marks with Total",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        total_marks=3,
+        selection_rules={"marks_mode": "question_bank"},
+        created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="Original bank-marked question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=3,
+        created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=question.id,
+        question_order=1,
+    ))
+    db_session.commit()
+
+    response = client.put(
+        f"/exams/{exam.id}/question-marks",
+        json={"question_marks": {str(question.id): 5}},
+        headers=get_auth_headers(creator),
+    )
+    assert response.status_code == 409
+    assert "Question-bank marks are locked" in response.json()["detail"]
+    db_session.refresh(question)
+    assert question.marks == 3
+    assert exam.total_marks == 3
+    assert exam.selection_rules["marks_mode"] == "question_bank"
+
+
 def test_total_marks_mode_saves_individual_question_marks_and_blocks_invalid_papers(client, db_session):
     creator = create_user(db_session, "examiner", "individual_marks_total@test.com")
     exam = Exam(
