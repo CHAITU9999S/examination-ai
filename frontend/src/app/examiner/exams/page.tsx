@@ -190,7 +190,7 @@ export default function ExaminerExamsPage() {
       return;
     }
 
-    if (!useOverallTimer && useGroupCounts) {
+    if (useQuestionTimers && useGroupCounts) {
       const untimedGroups = Object.entries(parsedGroupCounts)
         .filter(([key, count]) => count > 0 && parsedQuestionTimes[key] === undefined)
         .map(([key]) => key.replace("|", " / "));
