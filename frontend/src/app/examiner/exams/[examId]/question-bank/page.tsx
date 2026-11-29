@@ -792,6 +792,7 @@ export default function ExamQuestionBankPage() {
                     Select question counts by type and difficulty
                   </label>
                 </div>
+                {!usesLegacyTypeDifficulty && <p className="mt-3 text-xs text-slate-400">{useConfigGroupCounts ? "Only the question type/difficulty groups with positive configured counts can be added. The examination pool may contain extra eligible questions; each student's paper uses the configured count from each group." : "All question types and difficulty levels are eligible. Add questions from any available bank; each student's paper uses the total question count above."}</p>}
                 {!usesLegacyTypeDifficulty && (
                   <div className="mt-4">
                     <label className="mb-2 block text-sm text-slate-300">Total Marks (optional)
@@ -840,6 +841,7 @@ export default function ExamQuestionBankPage() {
                 <h3 className="mb-3 font-semibold text-white">Examination Settings</h3>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={examConfig.randomize_questions} onChange={(e) => setExamConfig((v) => v ? { ...v, randomize_questions: e.target.checked } : v)} /> Randomized question selection</label>
+                  <p className="text-xs text-slate-400 sm:col-span-2">When enabled, the system randomly selects the configured total number of questions, or the configured number from each selected type/difficulty group, for each student's paper. When disabled, papers follow the examination question-bank order.</p>
                   <label className="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={examConfig.negative_marking} onChange={(e) => setExamConfig((v) => v ? { ...v, negative_marking: e.target.checked } : v)} /> Enable negative marking</label>
                   <label className="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={examConfig.proctoring_enabled} onChange={(e) => setExamConfig((v) => v ? { ...v, proctoring_enabled: e.target.checked } : v)} /> Enable proctoring</label>
                   <label className="text-sm text-slate-300">Gaze tracking sensitivity (0–1)
