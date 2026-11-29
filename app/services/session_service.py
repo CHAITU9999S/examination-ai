@@ -120,7 +120,7 @@ def _get_selection_question_pool(
     return questions
 
 
-def _build_balanced_group_counts(questions, number_of_questions, total_marks=None):
+def _build_balanced_group_counts(questions, number_of_questions, total_marks=None, enforce_group_marks=True):
     """Create one fixed type/difficulty distribution for every student's paper."""
     available_by_group = {}
     marks_by_group = {}
@@ -130,7 +130,7 @@ def _build_balanced_group_counts(questions, number_of_questions, total_marks=Non
         key = f"{difficulty}|{question_type}"
         available_by_group[key] = available_by_group.get(key, 0) + 1
         marks = float(question.marks or 0)
-        if key in marks_by_group and not math.isclose(marks_by_group[key], marks, rel_tol=0, abs_tol=0.0001):
+        if enforce_group_marks and key in marks_by_group and not math.isclose(marks_by_group[key], marks, rel_tol=0, abs_tol=0.0001):
             raise ValueError("Maximum marks must be equal within each question type and difficulty group.")
         marks_by_group[key] = marks
 
@@ -300,7 +300,7 @@ def generate_session_question_ids(
             _enum_value(question.difficulty),
         )
         marks = float(question.marks or 0)
-        if group in marks_by_group and not math.isclose(
+        if not (isinstance(exam.selection_rules, dict) and exam.selection_rules.get("marks_by_group") is not None) and group in marks_by_group and not math.isclose(
             marks_by_group[group], marks, rel_tol=0, abs_tol=0.0001
         ):
             raise ValueError(
@@ -388,7 +388,10 @@ def generate_session_question_ids(
     group_counts = rules.get("group_counts")
     if not group_counts and not difficulty_counts and not question_type_counts:
         group_counts = _build_balanced_group_counts(
-            questions, question_count, exam.total_marks
+            questions,
+            question_count,
+            exam.total_marks,
+            enforce_group_marks=not bool(rules.get("marks_by_group")),
         )
 
     total_combinations = math.comb(len(question_ids), question_count)
@@ -412,7 +415,7 @@ def generate_session_question_ids(
     # Try many deterministic seeds to find an unused valid paper.
     seed_range = (
         range(1)
-        if not exam.randomize_questions
+        if exam.randomize_questions is False
         else range(10000) if total_combinations > len(used_papers) else range(0)
     )
     for seed_salt in seed_range:
@@ -425,7 +428,7 @@ def generate_session_question_ids(
             difficulty_counts=difficulty_counts,
             question_type_counts=question_type_counts,
             group_counts=group_counts,
-            randomize=bool(exam.randomize_questions),
+            randomize=exam.randomize_questions is not False,
             seed_salt=seed_salt,
         )
         if frozenset(candidate) not in used_papers:
@@ -444,11 +447,11 @@ def generate_session_question_ids(
             difficulty_counts=difficulty_counts,
             question_type_counts=question_type_counts,
             group_counts=group_counts,
-            randomize=bool(exam.randomize_questions),
+            randomize=exam.randomize_questions is not False,
             seed_salt=10000,
         )
 
-    if not exam.randomize_questions:
+    if exam.randomize_questions is False:
         question_order = {question_id: index for index, question_id in enumerate(question_ids)}
         selected_ids.sort(key=lambda question_id: question_order[question_id])
 

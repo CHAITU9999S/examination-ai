@@ -24,3 +24,18 @@ def test_disabled_randomization_preserves_question_bank_order_within_group():
         question_details=question_details, group_counts={"easy|MCQ": 2}, randomize=False,
     )
     assert selected == [1, 2]
+
+def test_exam_group_marks_do_not_depend_on_question_bank_mark_consistency():
+    from app.services.session_service import _build_balanced_group_counts
+
+    questions = [
+        SimpleNamespace(question_type="MCQ", difficulty="easy", marks=1),
+        SimpleNamespace(question_type="MCQ", difficulty="easy", marks=5),
+        SimpleNamespace(question_type="short_answer", difficulty="medium", marks=2),
+    ]
+
+    distribution = _build_balanced_group_counts(
+        questions, 2, enforce_group_marks=False
+    )
+
+    assert sum(distribution.values()) == 2

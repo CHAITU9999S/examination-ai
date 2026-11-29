@@ -1057,7 +1057,7 @@ def bulk_grade_session_answers(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Exam session not found.",
         )
-    get_authorized_exam(session.exam_id, current_user, db)
+    exam = get_authorized_exam(session.exam_id, current_user, db)
 
     if session.status not in {"submitted", "auto_submitted"}:
         raise HTTPException(
@@ -1196,7 +1196,7 @@ def publish_session_result(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Exam session not found.",
         )
-    get_authorized_exam(session.exam_id, current_user, db)
+    exam = get_authorized_exam(session.exam_id, current_user, db)
 
     if session.status not in {"submitted", "auto_submitted"}:
         raise HTTPException(

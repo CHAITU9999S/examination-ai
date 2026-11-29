@@ -296,6 +296,8 @@ class ExamCreate(BaseModel):
             if configured_count <= 0:
                 raise ValueError("Configure at least one question in the type/difficulty groups.")
         marks_by_group = selection_rules.get("marks_by_group")
+        if marks_by_group is not None and self.total_marks is not None:
+            raise ValueError("Choose either total examination marks or marks by question type/difficulty, not both.")
         if marks_by_group is not None:
             allowed_groups = {f"{difficulty}|{question_type}" for difficulty in ("easy", "medium", "hard") for question_type in ("MCQ", "multi_select", "short_answer", "long_answer", "image_upload")}
             if not isinstance(marks_by_group, dict) or not marks_by_group or set(marks_by_group) - allowed_groups:
