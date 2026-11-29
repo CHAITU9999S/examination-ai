@@ -17,6 +17,7 @@ type Bank = {
 };
 type Question = {
   id: number;
+  source_question_id?: number | null;
   question_text: string;
   question_type: string;
   difficulty: string;
@@ -123,7 +124,7 @@ export default function SelectBankForExamPage() {
 
   function isQuestionEligible(question: Question) {
     if (!exam) return false;
-    if (alreadySelectedIds.includes(question.id)) return false;
+    if (isAlreadySelected(question)) return false;
     if (exam.subject && (question.subject || "").toLowerCase() !== exam.subject.toLowerCase()) return false;
     const rules = exam.selection_rules || {};
     const group = `${question.difficulty.toLowerCase()}|${question.question_type}`;
@@ -138,8 +139,9 @@ export default function SelectBankForExamPage() {
     return true;
   }
 
-  function isAlreadySelected(questionId: number) {
-    return alreadySelectedIds.includes(questionId);
+  function isAlreadySelected(question: Question) {
+    return alreadySelectedIds.includes(question.id)
+      || (question.source_question_id != null && alreadySelectedIds.includes(question.source_question_id));
   }
 
   function toggleQuestion(id: number, checked: boolean) {
@@ -232,7 +234,7 @@ export default function SelectBankForExamPage() {
             {loadingQuestions ? <p className="py-8 text-center text-slate-400">Loading questions...</p> : questions.length === 0 ? <p className="py-8 text-slate-400">This question bank has no questions yet.</p> : (
               <div className="mt-4 space-y-2">
                 {questions.map((question) => {
-                  const alreadySelected = isAlreadySelected(question.id);
+                  const alreadySelected = isAlreadySelected(question);
                   const eligible = isQuestionEligible(question);
                   return (
                     <label key={question.id} className={"flex items-start gap-3 rounded-lg p-4 " + (eligible ? "bg-slate-800/70" : "bg-slate-900/70 opacity-60")}>
