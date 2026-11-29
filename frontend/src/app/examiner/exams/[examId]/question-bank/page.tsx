@@ -216,7 +216,8 @@ export default function ExamQuestionBankPage() {
       const savedQuestionTimes = savedRules.question_time_limits as Record<string, number> | undefined;
       setUseConfigQuestionTimers(Boolean(savedQuestionTimes && Object.keys(savedQuestionTimes).length));
       setConfigQuestionTimeLimits(Object.fromEntries(Object.entries(savedQuestionTimes || {}).map(([key, value]) => [key, String(value)])));
-      // The current configuration supports only unrestricted total-count mode or explicit group counts.\n      // Legacy single-filter settings are cleared when the creator saves the updated configuration.\n      setUsesLegacyTypeDifficulty(false);
+      // The current configuration supports only unrestricted total-count mode or explicit group counts.
+      // Legacy single-filter settings are cleared when the creator saves the updated configuration.\n      setUsesLegacyTypeDifficulty(false);
       setConfigGroupCounts({
         ...defaultConfigGroupCounts,
         ...(savedGroupCounts
