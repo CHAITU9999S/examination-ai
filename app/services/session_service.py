@@ -283,14 +283,6 @@ def generate_session_question_ids(
         db,
     )
 
-    if exam.subject and any(
-        (question.subject or "").casefold() != exam.subject.casefold()
-        for question in questions
-    ):
-        raise ValueError(
-            "Every question in the examination bank must match the examination subject."
-        )
-
     # Enforce one maximum-mark value for each type/difficulty group
     # at paper-generation time, not only in the creator interface.
     marks_by_group = {}
@@ -468,6 +460,38 @@ def generate_session_question_ids(
                 "Configure a valid question-group time limit for every question in the selected paper: "
                 + ", ".join(sorted(missing_timer_groups))
                 + "."
+            )
+
+    # When both timer modes are enabled, the individual limits for the
+    # generated paper must fit inside its overall examination duration.
+    if exam.duration_minutes is not None:
+        assignment_timers = dict(
+            db.query(
+                ExamQuestion.question_id,
+                ExamQuestion.question_time_limit_seconds,
+            ).filter(
+                ExamQuestion.exam_id == exam.id,
+                ExamQuestion.question_id.in_(selected_ids),
+            ).all()
+        )
+        total_question_time_seconds = 0
+        for question_id in selected_ids:
+            details = question_details[question_id]
+            group_key = f"{_enum_value(details.get('difficulty'))}|{_enum_value(details.get('question_type'))}"
+            seconds = assignment_timers.get(question_id)
+            if seconds is None:
+                seconds = question_time_limits.get(group_key)
+            if seconds is not None:
+                if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 1 or seconds > 7200:
+                    raise ValueError(f"Invalid individual time limit for question group {group_key}.")
+                total_question_time_seconds += seconds
+
+        overall_duration_seconds = exam.duration_minutes * 60
+        if total_question_time_seconds > overall_duration_seconds:
+            raise ValueError(
+                f"The total individual question time ({total_question_time_seconds} seconds) "
+                f"exceeds the overall examination duration ({overall_duration_seconds} seconds). "
+                "Increase the overall duration or reduce the question time limits."
             )
 
     marks_by_group = rules.get("marks_by_group")

@@ -2503,3 +2503,114 @@ def test_exam_can_accept_partial_questions_from_a_configured_group_until_pool_is
     assert complete_validation.status_code == 200
     assert complete_validation.json()["valid"] is True
 
+
+
+
+def test_editing_exam_accepts_questions_from_different_subjects(client, db_session):
+    creator = create_user(db_session, "examiner", "edit_mixed_subjects@test.com")
+    exam = Exam(
+        title="Mathematics Examination",
+        subject="Mathematics",
+        duration_minutes=2,
+        total_questions=2,
+        randomize_questions=False,
+        selection_rules={},
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text="A science question",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="easy",
+            marks=1,
+            created_by=creator.id,
+        ),
+        QuestionBank(
+            question_text="A history question",
+            question_type="MCQ",
+            subject="History",
+            difficulty="easy",
+            marks=1,
+            created_by=creator.id,
+        ),
+    ]
+    db_session.add(exam)
+    db_session.flush()
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    update_data = valid_exam_data()
+    update_data["title"] = "Edited Mixed Subject Examination"
+    update_data["subject"] = "Mathematics"
+    update_data["duration_minutes"] = 2
+    update_data["total_questions"] = 2
+    update_data["selection_rules"] = {
+        "group_counts": {"easy|MCQ": 2},
+        "question_time_limits": {"easy|MCQ": 30},
+    }
+
+    response = client.put(
+        f"/exams/{exam.id}",
+        json=update_data,
+        headers=get_auth_headers(creator),
+    )
+
+    assert response.status_code == 200
+    db_session.refresh(exam)
+    assert exam.title == "Edited Mixed Subject Examination"
+
+
+def test_editing_exam_rejects_individual_question_time_above_overall_duration(client, db_session):
+    creator = create_user(db_session, "examiner", "edit_timer_budget@test.com")
+    exam = Exam(
+        title="Timer Budget Examination",
+        subject="Mathematics",
+        duration_minutes=1,
+        total_questions=2,
+        randomize_questions=False,
+        selection_rules={},
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Timed question {index}",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="easy",
+            marks=1,
+            created_by=creator.id,
+        )
+        for index in range(2)
+    ]
+    db_session.add(exam)
+    db_session.flush()
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    update_data = valid_exam_data()
+    update_data["duration_minutes"] = 1
+    update_data["total_questions"] = 2
+    update_data["selection_rules"] = {
+        "group_counts": {"easy|MCQ": 2},
+        "question_time_limits": {"easy|MCQ": 40},
+    }
+
+    response = client.put(
+        f"/exams/{exam.id}",
+        json=update_data,
+        headers=get_auth_headers(creator),
+    )
+
+    assert response.status_code == 400
+    assert "exceeds the overall examination duration" in response.json()["detail"]

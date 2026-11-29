@@ -787,12 +787,6 @@ def add_exam_question(
             status_code=status.HTTP_409_CONFLICT,
             detail="Questions cannot be added after an exam session has been created.",
         )
-    if exam.subject and data.subject.casefold() != exam.subject.casefold():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The question subject must match the examination subject.",
-        )
-
     question_type = getattr(data.question_type, "value", data.question_type)
     options = data.options or []
     try:
@@ -1288,8 +1282,6 @@ def list_reusable_question_banks(
     rows = query.order_by(Exam.id.desc(), ExamQuestion.question_order.asc()).all()
     banks = {}
     for source_exam, assignment, question in rows:
-        if target.subject and (question.subject or "").casefold() != target.subject.casefold():
-            continue
         bank = banks.setdefault(source_exam.id, {
             "source_exam_id": source_exam.id,
             "source_exam_title": source_exam.title,

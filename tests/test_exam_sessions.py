@@ -10,7 +10,7 @@ from app.auth import (
     create_exam_access_token,
     verify_token,
 )
-from app.services.session_service import get_or_create_session_question_ids
+from app.services.session_service import generate_session_question_ids, get_or_create_session_question_ids
 from app.models import (
     User,
     Exam,
@@ -1035,3 +1035,114 @@ def test_student_cannot_load_another_session_paper_by_session_id(
     )
 
     assert response.status_code == 403
+
+
+
+def test_paper_generation_allows_questions_from_any_subject(db_session):
+    exam = create_exam(db_session, title="Mixed Subject Examination")
+    exam.subject = "Mathematics"
+    question = QuestionBank(
+        question_text="A science question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=1,
+        negative_marks=0,
+    )
+    db_session.add(question)
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=question.id,
+        question_order=1,
+    ))
+    db_session.commit()
+
+    selected_ids = generate_session_question_ids(
+        exam=exam,
+        student_id=987654,
+        db=db_session,
+    )
+
+    assert selected_ids == [question.id]
+
+
+def test_paper_generation_rejects_question_times_exceeding_overall_duration(db_session):
+    exam = create_exam(db_session, title="Question Time Budget")
+    exam.duration_minutes = 1
+    exam.total_questions = 2
+    exam.selection_rules = {
+        "group_counts": {"easy|MCQ": 2},
+        "question_time_limits": {"easy|MCQ": 40},
+    }
+    questions = [
+        QuestionBank(
+            question_text=f"Timed question {index}",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="easy",
+            marks=1,
+            negative_marks=0,
+        )
+        for index in range(2)
+    ]
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(
+            exam_id=exam.id,
+            question_id=question.id,
+            question_order=index,
+            question_time_limit_seconds=40,
+        )
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    try:
+        generate_session_question_ids(exam=exam, student_id=987655, db=db_session)
+    except ValueError as error:
+        assert "exceeds the overall examination duration" in str(error)
+    else:
+        raise AssertionError("A paper whose individual timers exceed the overall duration must be rejected.")
+
+
+def test_paper_generation_accepts_question_times_equal_to_overall_duration(db_session):
+    exam = create_exam(db_session, title="Exact Question Time Budget")
+    exam.duration_minutes = 1
+    exam.total_questions = 2
+    exam.selection_rules = {
+        "group_counts": {"easy|MCQ": 2},
+        "question_time_limits": {"easy|MCQ": 30},
+    }
+    questions = [
+        QuestionBank(
+            question_text=f"Timed question {index}",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="easy",
+            marks=1,
+            negative_marks=0,
+        )
+        for index in range(2)
+    ]
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(
+            exam_id=exam.id,
+            question_id=question.id,
+            question_order=index,
+            question_time_limit_seconds=30,
+        )
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    selected_ids = generate_session_question_ids(
+        exam=exam,
+        student_id=987656,
+        db=db_session,
+    )
+
+    assert len(selected_ids) == 2

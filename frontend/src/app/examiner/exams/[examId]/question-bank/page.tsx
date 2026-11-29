@@ -380,12 +380,17 @@ export default function ExamQuestionBankPage() {
       setError("Select an overall examination timer, question timers, or both.");
       return;
     }
+    if (useConfigOverallTimer && (!Number.isInteger(examConfig.duration_minutes) || Number(examConfig.duration_minutes) <= 0)) {
+      setError("Overall examination time must be a positive whole number of minutes.");
+      return;
+    }
     const totalQuestionCount = Number(examConfig.total_questions);
     if (!Number.isInteger(totalQuestionCount) || totalQuestionCount <= 0) {
       setError("Total number of questions must be a positive whole number.");
       return;
     }
     const existingRules = examConfig.selection_rules || {};
+    let parsedGroupCounts: Record<string, number> | null = null;
     let selectionRules: Record<string, unknown> = {
       ...(existingRules.marks_by_group ? { marks_by_group: existingRules.marks_by_group } : {}),
       ...(Object.keys(parsedQuestionTimes).length ? { question_time_limits: parsedQuestionTimes } : {}),
@@ -399,6 +404,7 @@ export default function ExamQuestionBankPage() {
         setError("Question group counts must be non-negative whole numbers.");
         return;
       }
+      parsedGroupCounts = parsed;
       const configuredTotal = Object.values(parsed).reduce((sum, value) => sum + value, 0);
       if (configuredTotal !== totalQuestionCount) {
         setError(`Question group counts must add up to ${examConfig.total_questions}. Current total: ${configuredTotal}.`);
@@ -412,6 +418,40 @@ export default function ExamQuestionBankPage() {
     } else if (totalMarks !== null && (!Number.isFinite(totalMarks) || totalMarks <= 0)) {
       setError("Total Marks must be a positive number when provided.");
       return;
+    }
+
+    if (useConfigOverallTimer && useConfigQuestionTimers && questions.length >= totalQuestionCount) {
+      let totalQuestionTimeSeconds = 0;
+      if (parsedGroupCounts) {
+        for (const [group, count] of Object.entries(parsedGroupCounts)) {
+          if (count <= 0) continue;
+          const seconds = parsedQuestionTimes[group];
+          if (!Number.isInteger(seconds) || seconds < 1 || seconds > 7200) {
+            setError(`Set a valid individual time limit for the ${group.replace("|", " ")} question group.`);
+            return;
+          }
+          totalQuestionTimeSeconds += count * seconds;
+        }
+      } else {
+        const candidateTimes = questions.map((question) => {
+          const group = `${question.difficulty}|${question.question_type}`;
+          return parsedQuestionTimes[group] ?? question.question_time_limit_seconds ?? null;
+        });
+        if (candidateTimes.some((seconds) => seconds == null)) {
+          setError("Set an individual time limit for every question that may appear in the examination.");
+          return;
+        }
+        totalQuestionTimeSeconds = (candidateTimes as number[])
+          .sort((a, b) => b - a)
+          .slice(0, totalQuestionCount)
+          .reduce((sum, seconds) => sum + seconds, 0);
+      }
+
+      const overallDurationSeconds = Number(examConfig.duration_minutes) * 60;
+      if (totalQuestionTimeSeconds > overallDurationSeconds) {
+        setError(`The total individual question time is ${totalQuestionTimeSeconds} seconds, but the overall examination time is only ${overallDurationSeconds} seconds. Increase the overall time or reduce the question time limits.`);
+        return;
+      }
     }
 
     setWorking(true); setError(""); setMessage("");
