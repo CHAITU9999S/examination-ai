@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 
 from app.auth import create_access_token
-from app.models import AdminActivityLog, Exam, QuestionBank, User
+from app.models import AdminActivityLog, Exam, ExamQuestion, QuestionBank, User
 from app.question_bank_models import QuestionCollection, QuestionCollectionItem
 
 
@@ -181,4 +181,117 @@ def test_question_bank_creation_log_contains_saved_bank_id(client, db_session):
     ).one()
     assert log.details["bank_id"] == bank_id
     assert log.details["bank_name"] == "Logged Bank"
+
+def test_questions_can_be_added_once_per_exam_and_reused_in_other_exams(client, db_session):
+    creator = create_user(db_session, "examiner", "bank_reuse_across_exams@test.com")
+    bank = add_bank_with_questions(
+        db_session,
+        creator,
+        "Reusable Science Questions",
+        "Science",
+        [
+            ("Question one", "MCQ", "easy", 1),
+            ("Question two", "short_answer", "medium", 2),
+        ],
+    )
+    source_ids = [
+        row[0] for row in db_session.query(QuestionCollectionItem.question_id)
+        .filter(QuestionCollectionItem.collection_id == bank.id)
+        .order_by(QuestionCollectionItem.id)
+        .all()
+    ]
+    first_exam = Exam(
+        title="First Destination",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        selection_rules={},
+        created_by=creator.id,
+    )
+    second_exam = Exam(
+        title="Second Destination",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        selection_rules={},
+        created_by=creator.id,
+    )
+    db_session.add_all([first_exam, second_exam])
+    db_session.commit()
+
+    first_add = client.post(
+        f"/question-banks/select-for-exam/{first_exam.id}",
+        json={"question_ids": source_ids},
+        headers=auth_headers(creator),
+    )
+    assert first_add.status_code == 201
+    assert first_add.json()["question_count"] == 2
+    assert first_add.json()["total_question_count"] == 2
+
+    duplicate_add = client.post(
+        f"/question-banks/select-for-exam/{first_exam.id}",
+        json={"question_ids": [source_ids[0]]},
+        headers=auth_headers(creator),
+    )
+    assert duplicate_add.status_code == 201
+    assert duplicate_add.json()["question_count"] == 0
+    assert db_session.query(ExamQuestion).filter(ExamQuestion.exam_id == first_exam.id).count() == 2
+
+    reuse_in_another_exam = client.post(
+        f"/question-banks/select-for-exam/{second_exam.id}",
+        json={"question_ids": [source_ids[0]]},
+        headers=auth_headers(creator),
+    )
+    assert reuse_in_another_exam.status_code == 201
+    assert reuse_in_another_exam.json()["question_count"] == 1
+    assert db_session.query(ExamQuestion).filter(ExamQuestion.exam_id == second_exam.id).count() == 1
+
+
+def test_question_bank_selection_allows_extra_pool_questions_but_enforces_group_counts(client, db_session):
+    creator = create_user(db_session, "examiner", "bank_group_selection@test.com")
+    bank = add_bank_with_questions(
+        db_session,
+        creator,
+        "Configured Group Questions",
+        "Science",
+        [
+            ("Eligible one", "MCQ", "easy", 1),
+            ("Eligible two", "MCQ", "easy", 1),
+            ("Ineligible", "long_answer", "hard", 3),
+        ],
+    )
+    source_questions = db_session.query(QuestionBank).join(
+        QuestionCollectionItem,
+        QuestionCollectionItem.question_id == QuestionBank.id,
+    ).filter(
+        QuestionCollectionItem.collection_id == bank.id,
+    ).order_by(QuestionBank.id.asc()).all()
+    exam = Exam(
+        title="One Easy MCQ Paper",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        selection_rules={"group_counts": {"easy|MCQ": 1}},
+        created_by=creator.id,
+    )
+    db_session.add(exam)
+    db_session.commit()
+
+    add_eligible_questions = client.post(
+        f"/question-banks/select-for-exam/{exam.id}",
+        json={"question_ids": [source_questions[0].id, source_questions[1].id]},
+        headers=auth_headers(creator),
+    )
+    assert add_eligible_questions.status_code == 201
+    assert add_eligible_questions.json()["question_count"] == 2
+    assert add_eligible_questions.json()["total_question_count"] == 2
+
+    reject_ineligible_question = client.post(
+        f"/question-banks/select-for-exam/{exam.id}",
+        json={"question_ids": [source_questions[2].id]},
+        headers=auth_headers(creator),
+    )
+    assert reject_ineligible_question.status_code == 400
+    assert "question type and difficulty" in reject_ineligible_question.json()["detail"]["message"]
+    assert db_session.query(ExamQuestion).filter(ExamQuestion.exam_id == exam.id).count() == 2
 
