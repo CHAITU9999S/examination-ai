@@ -365,6 +365,7 @@ export default function ExaminerExamsPage() {
 
           <form onSubmit={createExam} className="mt-6 space-y-6">
             <div className="grid gap-5 sm:grid-cols-2">
+            <div className="grid gap-5 sm:grid-cols-2">
               <div>
                 <label htmlFor="title" className="mb-2 block text-sm font-medium">
                   Examination title
@@ -396,7 +397,11 @@ export default function ExaminerExamsPage() {
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
                 />
               </div>
-
+            </div>
+            <div className="grid items-start gap-5 xl:grid-cols-3">
+              <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
+                <h3 className="font-semibold">Time Settings</h3>
+                <div className="mt-4 space-y-4">
               <div>
                 <label htmlFor="duration" className="mb-2 block text-sm font-medium">
                   Overall examination time (minutes, optional)
@@ -409,22 +414,6 @@ export default function ExaminerExamsPage() {
                   value={duration}
                   onChange={(event) => setDuration(event.target.value)}
                   placeholder="Leave blank to use question-group timers"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="totalQuestions" className="mb-2 block text-sm font-medium">
-                  Total questions (optional with group counts)
-                </label>
-                <input
-                  id="totalQuestions"
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={totalQuestions}
-                  onChange={(event) => setTotalQuestions(event.target.value)}
-                  placeholder={useGroupCounts ? "Optional total to cross-check group counts" : "Enter total question count"}
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
                 />
               </div>
@@ -456,128 +445,9 @@ export default function ExaminerExamsPage() {
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:border-blue-500"
                 />
               </div>
-            </div>
             <p className="text-xs text-slate-400">You can leave both schedule times empty and schedule this examination later from its management page. Students cannot start an examination until it has been scheduled.</p>
-
-            <div className="rounded-xl border border-white/10 bg-slate-800/60 p-5">
-              <h3 className="font-semibold">Examination Settings</h3>
-
-              <div className="mt-4 space-y-4">
-                <label className="flex items-center gap-3 text-sm text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={randomizeQuestions}
-                    onChange={(event) =>
-                      setRandomizeQuestions(event.target.checked)
-                    }
-                    className="h-4 w-4"
-                  />
-                  Randomize question order
-                </label>
-
-                <label className="flex items-center gap-3 text-sm text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={negativeMarking}
-                    onChange={(event) =>
-                      setNegativeMarking(event.target.checked)
-                    }
-                    className="h-4 w-4"
-                  />
-                  Enable negative marking
-                </label>
-
-                <label className="flex items-center gap-3 text-sm text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={proctoringEnabled}
-                    onChange={(event) =>
-                      setProctoringEnabled(event.target.checked)
-                    }
-                    className="h-4 w-4"
-                  />
-                  Enable AI-assisted proctoring
-                </label>
-              </div>
-            </div>
-
-
-            <div className="rounded-xl border border-white/10 bg-slate-800/60 p-5">
-              <label className="flex items-center gap-3 text-sm font-semibold text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={useGroupCounts}
-                  onChange={(event) => {
-                    const enabled = event.target.checked;
-                    setUseGroupCounts(enabled);
-                    if (enabled) setTotalQuestions("");
-                    else if (!totalQuestions.trim()) setTotalQuestions("20");
-                  }}
-                  className="h-4 w-4"
-                />
-                Configure each student's paper by question type and difficulty
-              </label>
-              <div className="mt-4">
-                <label htmlFor="totalMarks" className="mb-2 block text-sm font-medium">
-                  Total Marks (optional)
-                </label>
-                <input
-                  id="totalMarks"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  value={totalMarks}
-                  onChange={(event) => setTotalMarks(event.target.value)}
-                  placeholder="Leave blank to use the selected questions' marks"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
-                />
-                <p className="mt-2 text-xs text-slate-400">
-                  Question marks are taken from the question bank. Marks must be equal within each question type and difficulty group. If you enter Total Marks with group counts, it must equal the configured groups' combined marks.
-                </p>
-              </div>
-              {useGroupCounts && (
-                <div className="mt-4 overflow-x-auto">
-                  <p className="mb-3 text-xs text-slate-400">
-                    These counts define the exact distribution in each student's paper. The examination pool may contain additional eligible questions; every configured group must have at least this many.
-                  </p>
-                  <table className="w-full min-w-[720px] text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-white/10 text-slate-400">
-                        <th className="p-2">Difficulty</th>
-                        {questionTypes.map((type) => <th key={type} className="p-2">{type}</th>)}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {difficultyLevels.map((level) => (
-                        <tr key={level} className="border-b border-white/5">
-                          <th className="p-2 capitalize text-slate-300">{level}</th>
-                          {questionTypes.map((type) => {
-                            const key = `${level}|${type}`;
-                            return (
-                              <td key={key} className="p-2">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="1"
-                                  value={groupCounts[key] ?? "0"}
-                                  onChange={(event) => setGroupCounts((current) => ({ ...current, [key]: event.target.value }))}
-                                  className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-white"
-                                  aria-label={`${level} ${type} question count`}
-                                />
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <p className="mt-3 text-xs text-cyan-300">
-                    Configured: {Object.values(groupCounts).reduce((sum, value) => sum + (Number(value) || 0), 0)} / {totalQuestions || 0}
-                  </p>
                 </div>
-              )}
-            </div>
-
+                <div className="mt-5 border-t border-white/10 pt-4">
             <div className="rounded-xl border border-white/10 bg-slate-800/60 p-5">
               <h3 className="font-semibold">Question Time Limits</h3>
               <p className="mt-2 text-xs text-slate-400">
@@ -619,7 +489,149 @@ export default function ExaminerExamsPage() {
                 </table>
               </div>
             </div>
+                </div>
+              </section>
+              <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
+                <h3 className="font-semibold">Marks Settings</h3>
+              <div className="mt-4">
+                <label htmlFor="totalMarks" className="mb-2 block text-sm font-medium">
+                  Total Marks (optional)
+                </label>
+                <input
+                  id="totalMarks"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={totalMarks}
+                  onChange={(event) => setTotalMarks(event.target.value)}
+                  placeholder="Leave blank to use the selected questions' marks"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
+                />
+                <p className="mt-2 text-xs text-slate-400">
+                  Question marks are taken from the question bank. Marks must be equal within each question type and difficulty group. If you enter Total Marks with group counts, it must equal the configured groups' combined marks.
+                </p>
+              </div>
 
+              </section>
+              <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
+                <h3 className="font-semibold">Question Settings</h3>
+              <div>
+                <label htmlFor="totalQuestions" className="mb-2 block text-sm font-medium">
+                  Total questions (optional with group counts)
+                </label>
+                <input
+                  id="totalQuestions"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={totalQuestions}
+                  onChange={(event) => setTotalQuestions(event.target.value)}
+                  placeholder={useGroupCounts ? "Optional total to cross-check group counts" : "Enter total question count"}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
+                />
+              </div>
+
+
+              <label className="flex items-center gap-3 text-sm font-semibold text-slate-200">
+                <input
+                  type="checkbox"
+                  checked={useGroupCounts}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    setUseGroupCounts(enabled);
+                    if (enabled) setTotalQuestions("");
+                    else if (!totalQuestions.trim()) setTotalQuestions("20");
+                  }}
+                  className="h-4 w-4"
+                />
+                Configure each student's paper by question type and difficulty
+              </label>
+
+              {useGroupCounts && (
+                <div className="mt-4 overflow-x-auto">
+                  <p className="mb-3 text-xs text-slate-400">
+                    These counts define the exact distribution in each student's paper. The examination pool may contain additional eligible questions; every configured group must have at least this many.
+                  </p>
+                  <table className="w-full min-w-[720px] text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-white/10 text-slate-400">
+                        <th className="p-2">Difficulty</th>
+                        {questionTypes.map((type) => <th key={type} className="p-2">{type}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {difficultyLevels.map((level) => (
+                        <tr key={level} className="border-b border-white/5">
+                          <th className="p-2 capitalize text-slate-300">{level}</th>
+                          {questionTypes.map((type) => {
+                            const key = `${level}|${type}`;
+                            return (
+                              <td key={key} className="p-2">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={groupCounts[key] ?? "0"}
+                                  onChange={(event) => setGroupCounts((current) => ({ ...current, [key]: event.target.value }))}
+                                  className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-white"
+                                  aria-label={`${level} ${type} question count`}
+                                />
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="mt-3 text-xs text-cyan-300">
+                    Configured: {Object.values(groupCounts).reduce((sum, value) => sum + (Number(value) || 0), 0)} / {totalQuestions || 0}
+                  </p>
+                </div>
+              )}
+              </section>
+            </div>
+            <div className="grid items-start gap-5 lg:grid-cols-2">
+            <div className="rounded-xl border border-white/10 bg-slate-800/60 p-5">
+              <h3 className="font-semibold">Examination Settings</h3>
+
+              <div className="mt-4 space-y-4">
+                <label className="flex items-center gap-3 text-sm text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={randomizeQuestions}
+                    onChange={(event) =>
+                      setRandomizeQuestions(event.target.checked)
+                    }
+                    className="h-4 w-4"
+                  />
+                  Randomize question order
+                </label>
+
+                <label className="flex items-center gap-3 text-sm text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={negativeMarking}
+                    onChange={(event) =>
+                      setNegativeMarking(event.target.checked)
+                    }
+                    className="h-4 w-4"
+                  />
+                  Enable negative marking
+                </label>
+
+                <label className="flex items-center gap-3 text-sm text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={proctoringEnabled}
+                    onChange={(event) =>
+                      setProctoringEnabled(event.target.checked)
+                    }
+                    className="h-4 w-4"
+                  />
+                  Enable AI-assisted proctoring
+                </label>
+              </div>
+            </div>
             {proctoringEnabled && (
               <div className="grid gap-5 sm:grid-cols-2">
                 <div>
@@ -666,7 +678,7 @@ export default function ExaminerExamsPage() {
                 </div>
               </div>
             )}
-
+            </div>
             <button
               type="submit"
               disabled={creating}
@@ -674,6 +686,7 @@ export default function ExaminerExamsPage() {
             >
               {creating ? "Creating Examination..." : "Create Examination"}
             </button>
+          </form>
           </form>
         </section>
 
