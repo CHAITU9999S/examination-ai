@@ -455,6 +455,25 @@ def generate_session_question_ids(
         question_order = {question_id: index for index, question_id in enumerate(question_ids)}
         selected_ids.sort(key=lambda question_id: question_order[question_id])
 
+    # If question-group timers are enabled, every question in the generated
+    # paper must have a timer. Reject an incomplete timer configuration before
+    # assigning or starting a student paper, rather than failing at exam entry.
+    question_time_limits = rules.get("question_time_limits") or {}
+    if question_time_limits:
+        missing_timer_groups = set()
+        for question_id in selected_ids:
+            details = question_details[question_id]
+            group_key = f"{_enum_value(details.get('difficulty'))}|{_enum_value(details.get('question_type'))}"
+            seconds = question_time_limits.get(group_key)
+            if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 1 or seconds > 7200:
+                missing_timer_groups.add(group_key)
+        if missing_timer_groups:
+            raise ValueError(
+                "Configure a valid question-group time limit for every question in the selected paper: "
+                + ", ".join(sorted(missing_timer_groups))
+                + "."
+            )
+
     marks_by_group = rules.get("marks_by_group")
     if marks_by_group is not None:
         for question_id in selected_ids:

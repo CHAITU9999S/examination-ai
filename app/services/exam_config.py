@@ -218,6 +218,7 @@ def validate_exam_config(
             "question_type_counts",
             "group_counts",
             "question_time_limits",
+            "marks_by_group",
         }
 
         if not set(selection_rules).issubset(allowed_keys):
@@ -258,6 +259,26 @@ def validate_exam_config(
             if total_questions is not None and configured_total != total_questions:
                 raise ValueError("group_counts must add up to total_questions.")
             total_questions = configured_total
+
+        marks_by_group = selection_rules.get("marks_by_group")
+        if marks_by_group is not None:
+            allowed_groups = {
+                f"{difficulty}|{question_type}"
+                for difficulty in VALID_DIFFICULTIES
+                for question_type in VALID_QUESTION_TYPES
+            }
+            if not isinstance(marks_by_group, dict) or not marks_by_group:
+                raise ValueError("marks_by_group must be a non-empty dictionary.")
+            for group, marks in marks_by_group.items():
+                if group not in allowed_groups:
+                    raise ValueError(f"Invalid maximum-marks question group: {group}")
+                if (
+                    isinstance(marks, bool)
+                    or not isinstance(marks, (int, float))
+                    or not math.isfinite(marks)
+                    or marks <= 0
+                ):
+                    raise ValueError("Maximum marks for each question group must be a positive finite number.")
 
         question_time_limits = selection_rules.get("question_time_limits", {})
         if question_time_limits:
