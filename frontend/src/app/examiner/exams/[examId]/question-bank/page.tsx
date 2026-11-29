@@ -395,7 +395,6 @@ export default function ExamQuestionBankPage() {
       ...(existingRules.marks_by_group ? { marks_by_group: existingRules.marks_by_group } : {}),
       ...(Object.keys(parsedQuestionTimes).length ? { question_time_limits: parsedQuestionTimes } : {}),
     };
-    let totalMarks: number | null = examConfig.total_marks == null ? null : Number(examConfig.total_marks);
     if (useConfigGroupCounts) {
       const parsed = Object.fromEntries(
         Object.entries(configGroupCounts).map(([key, value]) => [key, Number(value || 0)])
@@ -415,9 +414,6 @@ export default function ExamQuestionBankPage() {
       selectionRules = { ...existingRules };
       if (Object.keys(parsedQuestionTimes).length) selectionRules.question_time_limits = parsedQuestionTimes;
       else delete selectionRules.question_time_limits;
-    } else if (totalMarks !== null && (!Number.isFinite(totalMarks) || totalMarks <= 0)) {
-      setError("Total Marks must be a positive number when provided.");
-      return;
     }
 
     if (useConfigOverallTimer && useConfigQuestionTimers && questions.length >= totalQuestionCount) {
@@ -461,7 +457,9 @@ export default function ExamQuestionBankPage() {
         body: JSON.stringify({
           ...examConfig,
           selection_rules: selectionRules,
-          total_marks: totalMarks,
+          // The paper's maximum marks are derived from Question Paper Marks Settings.
+          // Clear any legacy manually-entered overall total to avoid overriding those values.
+          total_marks: null,
           duration_minutes: useConfigOverallTimer ? (examConfig.duration_minutes == null ? null : Number(examConfig.duration_minutes)) : null,
           total_questions: totalQuestionCount,
           start_time: examConfig.start_time ? istDateTimeToIso(examConfig.start_time) : null,
@@ -775,26 +773,6 @@ export default function ExamQuestionBankPage() {
                   </label>
                 </div>
                 {!usesLegacyTypeDifficulty && <p className="mt-3 text-xs text-slate-400">{useConfigGroupCounts ? "Only the question type/difficulty groups with positive configured counts can be added. The examination pool may contain extra eligible questions; each student's paper uses the configured count from each group." : "All question types and difficulty levels are eligible. Add questions from any available bank; each student's paper uses the total question count above."}</p>}
-                {!usesLegacyTypeDifficulty && (
-                  <div className="mt-4">
-                    <label className="mb-2 block text-sm text-slate-300">Total Marks (optional)
-                      <input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={examConfig.total_marks == null ? "" : String(examConfig.total_marks)}
-                        onChange={(e) => setExamConfig((current) => current ? {
-                          ...current,
-                          total_marks: e.target.value === "" ? null : Number(e.target.value),
-                        } : current)}
-                        className={fieldClass}
-                      />
-                    </label>
-                    <p className="mt-2 text-xs text-slate-400">
-                      Question marks are set in Question Paper Marks Settings. When group counts are enabled, this total must match the configured groups' combined marks.
-                    </p>
-                  </div>
-                )}
                 {usesLegacyTypeDifficulty && !useConfigGroupCounts && (
                   <p className="mt-3 text-xs text-slate-400">
                     This examination uses its existing type/difficulty configuration. It will be preserved when you save.
