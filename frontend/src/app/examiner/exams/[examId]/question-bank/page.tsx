@@ -13,6 +13,7 @@ type Difficulty = "easy" | "medium" | "hard";
 interface BankQuestion {
   question_id: number;
   question_order: number;
+  source_question_id?: number | null;
   question_text: string;
   question_type: QuestionType;
   subject?: string | null;
