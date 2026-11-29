@@ -293,9 +293,6 @@ def copy_selected_bank_questions_to_exam(
             status_code=400,
             detail="The same original question cannot be added more than once to one examination.",
         )
-    if exam.subject and any((question.subject or "").casefold() != exam.subject.casefold() for question in selected_questions):
-        raise HTTPException(status_code=400, detail="All selected questions must match the examination subject.")
-
     # Imported questions must belong to a type/difficulty group allowed by
     # the exam configuration. A positive configured count makes the group
     # eligible; the pool may contain more questions than the required count.
@@ -773,8 +770,6 @@ def use_bank_questions_in_exam(
     source_identity_ids = [question.source_question_id or question.id for question in source_questions]
     if len(source_identity_ids) != len(set(source_identity_ids)):
         raise HTTPException(status_code=400, detail="The same original question cannot be added more than once to one examination.")
-    if exam.subject and any((q.subject or "").casefold() != exam.subject.casefold() for q in source_questions):
-        raise HTTPException(status_code=400, detail="All selected questions must match the examination subject.")
 
     db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam.id).delete(synchronize_session=False)
     for order, source in enumerate(source_questions, start=1):
