@@ -24,6 +24,7 @@ type Question = {
   marks: number;
   options: { id: number; option_text: string; is_correct: boolean }[];
 };
+type CurrentExamQuestion = { question_id: number; source_question_id?: number | null };
 type Exam = {
   title: string;
   subject?: string | null;
@@ -42,6 +43,7 @@ export default function SelectBankForExamPage() {
   const [activeBankId, setActiveBankId] = useState<number | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
+  const [alreadySelectedIds, setAlreadySelectedIds] = useState<number[]>([]);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("newest");
   const [error, setError] = useState("");
@@ -81,6 +83,11 @@ export default function SelectBankForExamPage() {
         throw new Error(currentQuestions.detail || "Unable to load the current examination question pool.");
       }
       setBanks(Array.isArray(bankData) ? bankData : []);
+      const currentExamQuestions: CurrentExamQuestion[] = Array.isArray(currentQuestions.questions) ? currentQuestions.questions : [];
+      setAlreadySelectedIds(Array.from(new Set(currentExamQuestions.flatMap((question) => [
+        Number(question.question_id),
+        ...(question.source_question_id == null ? [] : [Number(question.source_question_id)]),
+      ]).filter((id) => Number.isInteger(id) && id > 0))));
       setExam({ ...examData, current_question_count: Number(currentQuestions.total_assigned || 0) });
     }).catch((reason) => setError(reason instanceof Error ? reason.message : "Unable to load question banks."));
   }, [examId, getHeaders]);
@@ -116,6 +123,7 @@ export default function SelectBankForExamPage() {
 
   function isQuestionEligible(question: Question) {
     if (!exam) return false;
+    if (alreadySelectedIds.includes(question.id)) return false;
     if (exam.subject && (question.subject || "").toLowerCase() !== exam.subject.toLowerCase()) return false;
     const rules = exam.selection_rules || {};
     const group = `${question.difficulty.toLowerCase()}|${question.question_type}`;
@@ -128,6 +136,10 @@ export default function SelectBankForExamPage() {
     const typeCounts = rules.question_type_counts as Record<string, number> | undefined;
     if (typeCounts && Number(typeCounts[question.question_type] || 0) <= 0) return false;
     return true;
+  }
+
+  function isAlreadySelected(questionId: number) {
+    return alreadySelectedIds.includes(questionId);
   }
 
   function toggleQuestion(id: number, checked: boolean) {
@@ -180,7 +192,7 @@ export default function SelectBankForExamPage() {
       <div className="mx-auto max-w-7xl space-y-6 px-6 py-10">
         <div>
           <h1 className="text-3xl font-bold">Select Questions</h1>
-          <p className="mt-2 text-slate-400">{exam?.title || "Loading examination..."}. Open any question bank and select individual questions. You can select questions from more than one bank. Existing examination questions will be kept. Every selected question must match a question type and difficulty configured for this examination.</p>
+          <p className="mt-2 text-slate-400">{exam?.title || "Loading examination..."}. Open any question bank and select individual questions. You can select questions from more than one bank. Existing examination questions will be kept and cannot be added a second time. When no type or difficulty filter is configured, every question type and difficulty is eligible.</p>
           {exam && <p className="mt-2 text-sm text-cyan-300">Already in this examination: {exam.current_question_count || 0}. Newly selected: {selected.length}. After adding: {(exam.current_question_count || 0) + selected.length}. Each student receives {exam.total_questions} eligible questions.</p>}
         </div>
         {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-red-300">{error}</p>}
@@ -220,14 +232,16 @@ export default function SelectBankForExamPage() {
             {loadingQuestions ? <p className="py-8 text-center text-slate-400">Loading questions...</p> : questions.length === 0 ? <p className="py-8 text-slate-400">This question bank has no questions yet.</p> : (
               <div className="mt-4 space-y-2">
                 {questions.map((question) => {
+                  const alreadySelected = isAlreadySelected(question.id);
                   const eligible = isQuestionEligible(question);
                   return (
                     <label key={question.id} className={"flex items-start gap-3 rounded-lg p-4 " + (eligible ? "bg-slate-800/70" : "bg-slate-900/70 opacity-60")}>
-                      <input type="checkbox" checked={selected.includes(question.id)} disabled={!eligible} onChange={(event) => toggleQuestion(question.id, event.target.checked)} className="mt-1" />
+                      <input type="checkbox" checked={alreadySelected || selected.includes(question.id)} disabled={alreadySelected || !eligible} onChange={(event) => toggleQuestion(question.id, event.target.checked)} className="mt-1" />
                       <span className="min-w-0 flex-1">
                         <span className="block whitespace-pre-wrap">{question.question_text}</span>
                         <span className="mt-1 block text-xs text-slate-400">{question.question_type} · {question.difficulty}</span>
-                        {!eligible && <span className="mt-1 block text-xs text-amber-300">Not eligible: this question type/difficulty is not configured for this examination.</span>}
+                        {alreadySelected && <span className="mt-1 block text-xs font-semibold text-emerald-300">Already selected — this question can be added only once.</span>}
+                        {!alreadySelected && !eligible && <span className="mt-1 block text-xs text-amber-300">Not eligible: this question type/difficulty is not configured for this examination.</span>}
                         {question.options?.map((option) => <span key={option.id} className="mt-1 block text-sm text-slate-400">{option.option_text}</span>)}
                       </span>
                     </label>
@@ -240,7 +254,7 @@ export default function SelectBankForExamPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-900 p-5">
           <div className="min-w-0 flex-1">
-            <p className="text-sm text-slate-400">Select additional eligible questions from one or more banks. They will be added to the existing examination pool; existing questions will not be deleted. You can add more questions than each student's paper requires, but every question must belong to a configured type/difficulty group. Source maximum marks and negative marks are not copied. Set maximum marks in Question Paper Marks Settings and configure negative marks and timers in the examination question list. Original banks remain unchanged.</p>
+            <p className="text-sm text-slate-400">Select additional eligible questions from one or more banks. They will be added to the existing examination pool; existing questions will not be deleted. Questions already in this examination are shown as Already selected and cannot be added again. When no type/difficulty restriction is configured, questions of every type and difficulty are eligible. Source maximum marks and negative marks are not copied. Set maximum marks in Question Paper Marks Settings and configure negative marks and timers in the examination question list. Original banks remain unchanged.</p>
             {exam && (exam.current_question_count || 0) + selected.length < exam.total_questions && <p className="mt-2 text-xs text-amber-300">The combined pool is currently below the paper size of {exam.total_questions}. Add more eligible questions before students start.</p>}
           </div>
           <button type="button" disabled={working || !exam} onClick={saveSelection} className="rounded-lg bg-blue-600 px-5 py-3 font-semibold disabled:opacity-50">{working ? "Adding questions..." : "Add selected questions"}</button>
