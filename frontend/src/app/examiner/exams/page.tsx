@@ -562,7 +562,7 @@ export default function ExaminerExamsPage() {
                 <h3 className="font-semibold">Examination Settings</h3>
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <label className="flex items-center gap-3 text-sm sm:col-span-2"><input type="checkbox" checked={randomizeQuestions} onChange={(event) => setRandomizeQuestions(event.target.checked)} className="h-4 w-4" />Randomized question selection</label>
-                <p className="text-xs text-slate-400 sm:col-span-2">When enabled, question selection and order are randomized. When disabled, questions follow their configured question-bank order.</p>
+                <p className="text-xs text-slate-400 sm:col-span-2">When enabled, the system randomly selects questions from this examination's configured question pool for each student's paper. When disabled, each paper follows the configured question-bank order.</p>
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={!useGroupCounts} onChange={() => setUseGroupCounts(false)} className="h-4 w-4" />Select only the total number of questions</label>
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={useGroupCounts} onChange={() => setUseGroupCounts(true)} className="h-4 w-4" />Select question counts by type and difficulty</label>
               {!useGroupCounts && <div>
@@ -628,16 +628,6 @@ export default function ExaminerExamsPage() {
               <h3 className="font-semibold">Examination Settings</h3>
 
               <div className="mt-4 space-y-4">
-                <label className="flex items-center gap-3 text-sm text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={true}
-                    disabled
-                    className="h-4 w-4"
-                  />
-                  Randomize question selection and order for every student
-                </label>
-
                 <label className="flex items-center gap-3 text-sm text-slate-300">
                   <input
                     type="checkbox"
