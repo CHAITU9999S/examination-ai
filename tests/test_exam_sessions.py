@@ -888,7 +888,7 @@ def test_students_get_different_question_sets_when_pool_allows_it(db_session):
         subject="General Knowledge",
         duration_minutes=30,
         total_questions=2,
-        randomize_questions=False,
+        randomize_questions=True,
         selection_rules={"group_counts": {"easy|MCQ": 2}},
         created_by=None,
     )
