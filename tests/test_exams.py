@@ -2334,3 +2334,42 @@ def test_question_timer_only_paper_rejects_selected_groups_without_timers(db_ses
         assert "every question in the selected paper" in str(error)
     else:
         raise AssertionError("Paper generation should reject a selected question without a timer.")
+
+
+def test_exam_assignment_rejects_missing_exam_specific_marks_for_selected_group(client, db_session):
+    creator = create_user(db_session, "examiner", "missing_group_mark_creator@test.com")
+    exam = Exam(
+        title="Incomplete Group Marks",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        selection_rules={"marks_by_group": {"medium|MCQ": 5}},
+        created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="Easy question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=2,
+        created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=question.id,
+        question_order=1,
+    ))
+    db_session.commit()
+
+    response = client.put(
+        f"/exams/{exam.id}/questions",
+        json=[question.id],
+        headers=get_auth_headers(creator),
+    )
+    assert response.status_code == 400
+    assert "Maximum marks must be configured" in response.json()["detail"]
+    assert db_session.query(ExamQuestion).filter(
+        ExamQuestion.exam_id == exam.id
+    ).count() == 1
