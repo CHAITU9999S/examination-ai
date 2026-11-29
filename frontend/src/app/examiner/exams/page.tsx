@@ -38,9 +38,12 @@ export default function ExaminerExamsPage() {
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("");
   const [duration, setDuration] = useState("60");
+  const [useOverallTimer, setUseOverallTimer] = useState(true);
+  const [useQuestionTimers, setUseQuestionTimers] = useState(false);
   const [totalQuestions, setTotalQuestions] = useState("20");
   const [questionTimeLimits, setQuestionTimeLimits] = useState<Record<string, string>>(defaultQuestionTimeLimits);
   const [totalMarks, setTotalMarks] = useState("");
+  const [marksMode, setMarksMode] = useState<"total" | "question_groups">("question_groups");
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
   const [negativeMarking, setNegativeMarking] = useState(false);
@@ -105,9 +108,12 @@ export default function ExaminerExamsPage() {
     setTitle("");
     setSubject("");
     setDuration("60");
+    setUseOverallTimer(true);
+    setUseQuestionTimers(false);
     setTotalQuestions("20");
     setQuestionTimeLimits(defaultQuestionTimeLimits);
     setTotalMarks("");
+    setMarksMode("question_groups");
     setStartTime("");
     setEndTime("");
     setNegativeMarking(false);
@@ -125,18 +131,18 @@ export default function ExaminerExamsPage() {
     setError("");
     setMessage("");
 
-    const durationValue = duration.trim() ? Number(duration) : null;
-    const totalMarksValue = totalMarks.trim() ? Number(totalMarks) : null;
+    const durationValue = useOverallTimer && duration.trim() ? Number(duration) : null;
+    const totalMarksValue = marksMode === "total" && totalMarks.trim() ? Number(totalMarks) : null;
     const parsedGroupCounts = Object.fromEntries(
       Object.entries(groupCounts).map(([key, value]) => [key, Number(value || 0)])
     ) as Record<string, number>;
     const configuredGroupTotal = Object.values(parsedGroupCounts).reduce((sum, value) => sum + value, 0);
     const questionCount = useGroupCounts ? configuredGroupTotal : Number(totalQuestions);
-    const parsedQuestionTimes = Object.fromEntries(
+    const parsedQuestionTimes = useQuestionTimers ? Object.fromEntries(
       Object.entries(questionTimeLimits)
         .filter(([, value]) => value.trim() !== "")
         .map(([key, value]) => [key, Number(value)])
-    ) as Record<string, number>;
+    ) as Record<string, number> : {};
     const sensitivity = Number(gazeSensitivity);
     const tabWarnings = Number(maxTabWarnings);
 
@@ -161,8 +167,8 @@ export default function ExaminerExamsPage() {
       return;
     }
 
-    if (totalMarksValue !== null && (!Number.isFinite(totalMarksValue) || totalMarksValue <= 0)) {
-      setError("Total Marks must be a positive number when provided.");
+    if (marksMode === "total" && (totalMarksValue === null || !Number.isFinite(totalMarksValue) || totalMarksValue <= 0)) {
+      setError("Enter a positive Total Marks value.");
       return;
     }
 
@@ -171,12 +177,20 @@ export default function ExaminerExamsPage() {
       return;
     }
 
-    if (durationValue === null && Object.keys(parsedQuestionTimes).length === 0) {
-      setError("Configure an overall examination time, question-group time limits, or both.");
+    if (!useOverallTimer && !useQuestionTimers) {
+      setError("Select an overall examination timer, question timers, or both.");
+      return;
+    }
+    if (useOverallTimer && durationValue === null) {
+      setError("Enter the overall examination time.");
+      return;
+    }
+    if (useQuestionTimers && Object.keys(parsedQuestionTimes).length === 0) {
+      setError("Enter at least one question-group time limit.");
       return;
     }
 
-    if (durationValue === null && useGroupCounts) {
+    if (!useOverallTimer && useGroupCounts) {
       const untimedGroups = Object.entries(parsedGroupCounts)
         .filter(([key, count]) => count > 0 && parsedQuestionTimes[key] === undefined)
         .map(([key]) => key.replace("|", " / "));
@@ -237,13 +251,9 @@ export default function ExaminerExamsPage() {
         setError("Every type/difficulty count must be a non-negative whole number.");
         return;
       }
-      if (totalQuestions.trim() && Number(totalQuestions) !== configuredGroupTotal) {
-        setError(`Total Questions must equal the type/difficulty group total (${configuredGroupTotal}).`);
-        return;
-      }
       selectionRules.group_counts = parsedGroupCounts;
     }
-    if (Object.keys(parsedQuestionTimes).length) {
+    if (useQuestionTimers && Object.keys(parsedQuestionTimes).length) {
       selectionRules.question_time_limits = parsedQuestionTimes;
     }
 
@@ -256,7 +266,7 @@ export default function ExaminerExamsPage() {
       const payload = {
         title: title.trim(),
         subject: subject.trim(),
-        duration_minutes: durationValue,
+        duration_minutes: useOverallTimer ? durationValue : null,
         total_questions: questionCount,
         total_marks: totalMarksValue,
         start_time: startIso,
