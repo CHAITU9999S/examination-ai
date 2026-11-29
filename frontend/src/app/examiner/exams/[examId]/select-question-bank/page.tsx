@@ -28,7 +28,7 @@ type CurrentExamQuestion = { question_id: number; source_question_id?: number | 
 type Exam = {
   title: string;
   subject?: string | null;
-  total_questions: number;
+  total_questions: number | null;
   can_edit: boolean;
   current_question_count?: number;
   selection_rules?: Record<string, unknown> | null;
@@ -193,7 +193,7 @@ export default function SelectBankForExamPage() {
         <div>
           <h1 className="text-3xl font-bold">Select Questions</h1>
           <p className="mt-2 text-slate-400">{exam?.title || "Loading examination..."}. Open any question bank and select individual questions. You can select questions from more than one bank. Existing examination questions will be kept and cannot be added a second time. When no type or difficulty filter is configured, every question type and difficulty is eligible.</p>
-          {exam && <p className="mt-2 text-sm text-cyan-300">Already in this examination: {exam.current_question_count || 0}. Newly selected: {selected.length}. After adding: {(exam.current_question_count || 0) + selected.length}. Each student receives {exam.total_questions} eligible questions.</p>}
+          {exam && <p className="mt-2 text-sm text-cyan-300">Already in this examination: {exam.current_question_count || 0}. Newly selected: {selected.length}. After adding: {(exam.current_question_count || 0) + selected.length}. {exam.total_questions == null ? "Each student receives all questions in the examination bank." : "Each student receives " + exam.total_questions + " eligible questions."}</p>}
         </div>
         {error && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-red-300">{error}</p>}
 
@@ -255,7 +255,7 @@ export default function SelectBankForExamPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-900 p-5">
           <div className="min-w-0 flex-1">
             <p className="text-sm text-slate-400">Select additional eligible questions from one or more banks. They will be added to the existing examination pool; existing questions will not be deleted. Questions already in this examination are shown as Already selected and cannot be added again. When no type/difficulty restriction is configured, questions of every type and difficulty are eligible. Source maximum marks and negative marks are not copied. Set maximum marks in Question Paper Marks Settings and configure negative marks and timers in the examination question list. Original banks remain unchanged.</p>
-            {exam && (exam.current_question_count || 0) + selected.length < exam.total_questions && <p className="mt-2 text-xs text-amber-300">The combined pool is currently below the paper size of {exam.total_questions}. Add more eligible questions before students start.</p>}
+            {exam && exam.total_questions != null && (exam.current_question_count || 0) + selected.length < exam.total_questions && <p className="mt-2 text-xs text-amber-300">The combined pool is currently below the paper size of {exam.total_questions}. Add more eligible questions before students start.</p>}
           </div>
           <button type="button" disabled={working || !exam} onClick={saveSelection} className="rounded-lg bg-blue-600 px-5 py-3 font-semibold disabled:opacity-50">{working ? "Adding questions..." : "Add selected questions"}</button>
         </div>
