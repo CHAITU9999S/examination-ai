@@ -805,26 +805,9 @@ def add_exam_question(
             detail=str(error),
         )
 
-    # All questions of the same type and difficulty in an exam share
-    # one maximum-mark value.
-    existing_group = db.query(QuestionBank).join(
-        ExamQuestion,
-        ExamQuestion.question_id == QuestionBank.id,
-    ).filter(
-        ExamQuestion.exam_id == exam_id,
-        QuestionBank.question_type == question_type,
-        QuestionBank.difficulty == data.difficulty.value,
-    ).first()
-    has_exam_group_marks = bool(
-        isinstance(exam.selection_rules, dict)
-        and exam.selection_rules.get("marks_by_group")
-    )
-    if existing_group and not has_exam_group_marks and float(existing_group.marks or 0) != float(data.marks):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Maximum marks must be equal for the same question type and difficulty.",
-        )
-
+    # Individual marks are permitted in Total Marks and question-bank modes.
+    # Type/difficulty mode uses its explicit marks_by_group override.
+    
     tags = list(data.tags or [])
     if data.topic and data.topic not in tags:
         tags.append(data.topic)
@@ -1032,24 +1015,8 @@ def assign_exam_questions(
             detail="Only questions already copied into this examination bank can be assigned. Use the previous-bank reuse endpoint to create independent copies first.",
         )
 
-    marks_by_group = {}
-    has_exam_group_marks = bool(
-        isinstance(exam.selection_rules, dict)
-        and exam.selection_rules.get("marks_by_group")
-    )
-    for question in questions:
-        question_type = getattr(question.question_type, "value", question.question_type)
-        group = (question_type, question.difficulty)
-        configured_marks = float(question.marks or 0)
-        if not has_exam_group_marks and group in marks_by_group and not math.isclose(
-            marks_by_group[group], configured_marks, rel_tol=0, abs_tol=0.0001
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Maximum marks must be equal within each question type and difficulty group.",
-            )
-        marks_by_group[group] = configured_marks
-
+    # Individual question marks are allowed outside the type/difficulty mode.
+    
     try:
         db.query(ExamQuestion).filter(
             ExamQuestion.exam_id == exam_id,
@@ -1087,19 +1054,6 @@ def assign_exam_questions(
                 available_by_group.get(group, 0) >= int(required_count)
                 for group, required_count in configured_groups.items()
             )
-
-        if configured_groups and exam.total_marks is not None and pool_is_complete:
-            configured_maximum = sum(
-                marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
-                for group, count in configured_groups.items()
-                if count > 0
-            )
-            if not math.isclose(configured_maximum, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
-                db.rollback()
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Total Marks ({exam.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).",
-                )
 
         configured_group_marks = (exam.selection_rules or {}).get("marks_by_group", {})
         if pool_is_complete and (configured_groups or exam.total_marks is not None or configured_time_limits or configured_group_marks):
@@ -1429,10 +1383,15 @@ def reuse_questions_from_previous_banks(
                 getattr(source.question_type, "value", source.question_type),
                 source.difficulty,
             )
-            # Marks are configured by the creator of the destination exam.
-            # Preserve an existing exam-specific value for this group; otherwise
-            # use a temporary 1-mark default that the creator can change below.
-            exam_marks = marks_by_group.get(group_key, 1.0)
+            # These are independent snapshots. Preserve each source question's
+            # marks unless the creator selected explicit group-based marks.
+            configured_group_marks = rules.get("marks_by_group") or {}
+            group_mark_key = f"{(source.difficulty or 'unspecified').casefold()}|{getattr(source.question_type, 'value', source.question_type)}"
+            exam_marks = (
+                configured_group_marks.get(group_mark_key, float(source.marks or 1.0))
+                if isinstance(configured_group_marks, dict) and configured_group_marks
+                else float(source.marks or 1.0)
+            )
             marks_by_group[group_key] = exam_marks
 
             copied = QuestionBank(
@@ -1854,6 +1813,99 @@ def configure_question_timer(
     return {"exam_id": exam_id, "question_id": question_id, "question_time_limit_seconds": assignment.question_time_limit_seconds}
 
 
+@router.patch("/{exam_id}/questions/{question_id}/marks")
+def configure_question_maximum_marks(
+    exam_id: int,
+    question_id: int,
+    data: dict = Body(...),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner", "admin")),
+):
+    """Edit one exam-owned question snapshot's marks in Total Marks mode."""
+    exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
+    if exam is None:
+        raise HTTPException(status_code=404, detail="Exam not found.")
+    if exam.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the examination creator can change question marks.")
+    if exam.total_marks is None:
+        raise HTTPException(status_code=409, detail="Individual question marks can be edited only in Total Marks mode.")
+    _ensure_exam_bank_not_started(exam)
+    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+        raise HTTPException(status_code=409, detail="Question marks cannot change after a student session has been created.")
+
+    value = data.get("marks") if isinstance(data, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        raise HTTPException(status_code=400, detail="Maximum marks must be a positive number.")
+    cents = round(float(value) * 100)
+    if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001):
+        raise HTTPException(status_code=400, detail="Maximum marks must have at most two decimal places.")
+
+    question = db.query(QuestionBank).join(
+        ExamQuestion, ExamQuestion.question_id == QuestionBank.id
+    ).filter(
+        ExamQuestion.exam_id == exam_id,
+        QuestionBank.id == question_id,
+    ).first()
+    if question is None:
+        raise HTTPException(status_code=404, detail="Question is not in this examination bank.")
+    if math.isclose(float(question.marks or 0), float(value), rel_tol=0, abs_tol=0.0001):
+        return {"message": "This question already has the requested maximum marks.", "question_id": question_id, "marks": float(question.marks)}
+
+    revision_count = db.query(ExamQuestionMarksRevision).filter(
+        ExamQuestionMarksRevision.exam_id == exam_id
+    ).count()
+    if revision_count >= 3:
+        raise HTTPException(status_code=409, detail="The three allowed question paper marks revisions have been used.")
+
+    all_questions = db.query(QuestionBank).join(
+        ExamQuestion, ExamQuestion.question_id == QuestionBank.id
+    ).filter(ExamQuestion.exam_id == exam_id).all()
+    snapshot = {str(item.id): float(item.marks or 0) for item in all_questions}
+    snapshot[str(question_id)] = float(value)
+    question.marks = float(value)
+    db.add(ExamQuestionMarksRevision(
+        exam_id=exam_id,
+        revision_number=revision_count + 1,
+        marks_snapshot=snapshot,
+        changed_by=current_user.id,
+    ))
+    _audit_exam_action(db, current_user.id, "exam_individual_question_mark_updated", {
+        "exam_id": exam_id,
+        "question_id": question_id,
+        "maximum_marks": float(value),
+        "revision_number": revision_count + 1,
+    })
+    try:
+        rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+        group_counts = rules.get("group_counts") or {}
+        available_by_group = {}
+        for item in all_questions:
+            group_key = f"{item.difficulty}|{getattr(item.question_type, 'value', item.question_type)}"
+            available_by_group[group_key] = available_by_group.get(group_key, 0) + 1
+        pool_complete = len(all_questions) >= int(exam.total_questions or 0)
+        if group_counts:
+            pool_complete = pool_complete and all(
+                available_by_group.get(key, 0) >= int(required)
+                for key, required in group_counts.items()
+            )
+        if pool_complete:
+            generate_session_question_ids(exam=exam, student_id=current_user.id, db=db)
+        db.commit()
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=f"These marks cannot produce a valid paper: {error}")
+    except Exception:
+        db.rollback()
+        raise
+    return {
+        "message": "Individual question maximum marks updated.",
+        "question_id": question_id,
+        "marks": float(value),
+        "revisions_used": revision_count + 1,
+        "revisions_remaining": max(0, 2 - revision_count),
+    }
+
+
 # ==========================================
 # CONFIGURE PER-QUESTION NEGATIVE MARKS
 # ==========================================
@@ -1942,29 +1994,6 @@ def update_exam_configuration(
     # Allow the creator to save configuration while building a question pool
     # from multiple banks. Student paper generation checks the final pool size.
     configured_groups = (data.selection_rules or {}).get("group_counts") or {}
-    if configured_groups and data.total_marks is not None:
-        available_by_group = {}
-        marks_by_group = {}
-        for question in assigned_questions:
-            q_type = getattr(question.question_type, "value", question.question_type)
-            group_key = f"{question.difficulty}|{q_type}"
-            available_by_group[group_key] = available_by_group.get(group_key, 0) + 1
-            marks_by_group[(q_type, question.difficulty)] = float(question.marks or 0)
-        has_complete_group_pool = all(
-            available_by_group.get(group, 0) >= int(required_count)
-            for group, required_count in configured_groups.items()
-        )
-        # Defer total-mark validation until all configured groups have enough
-        # questions; a partial pool can be completed from other question banks.
-        if has_complete_group_pool:
-            configured_maximum = sum(
-                marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
-                for group, count in configured_groups.items()
-                if count > 0
-            )
-            if not math.isclose(configured_maximum, float(data.total_marks), rel_tol=0, abs_tol=0.0001):
-                raise HTTPException(status_code=400, detail=f"Total Marks ({data.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g}).")
-
     snapshot = {
         "title": data.title,
         "subject": data.subject,
@@ -2141,23 +2170,10 @@ def validate_exam_question_configuration(
         ExamQuestion, ExamQuestion.question_id == QuestionBank.id
     ).filter(ExamQuestion.exam_id == exam_id).all()
     counts = {}
-    marks_by_group = {}
-    mark_errors = []
     for question in rows:
         question_type = getattr(question.question_type, "value", question.question_type)
         key = f"{question.difficulty}|{question_type}"
         counts[key] = counts.get(key, 0) + 1
-        group = (question.difficulty, question_type)
-        marks = float(question.marks or 0)
-        if not (isinstance(exam.selection_rules, dict) and exam.selection_rules.get("marks_by_group") is not None) and group in marks_by_group and not math.isclose(marks_by_group[group], marks, rel_tol=0, abs_tol=0.0001):
-            mark_errors.append({
-                "group": key,
-                "expected_marks": marks_by_group[group],
-                "found_marks": marks,
-                "question_id": question.id,
-            })
-        else:
-            marks_by_group[group] = marks
 
     try:
         generate_session_question_ids(
@@ -2169,12 +2185,6 @@ def validate_exam_question_configuration(
         raise HTTPException(
             status_code=409,
             detail=str(error),
-        )
-
-    if mark_errors:
-        raise HTTPException(
-            status_code=409,
-            detail={"message": "Question marks are inconsistent within a type/difficulty group.", "errors": mark_errors},
         )
 
     return {

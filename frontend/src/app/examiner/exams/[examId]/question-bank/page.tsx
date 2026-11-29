@@ -67,7 +67,7 @@ interface QuestionMarksRevision {
   changed_by: number;
   created_at: string;
 }
-type QuestionSettingsDraft = { maximumMarks: string; negativeMarks: string; timerSeconds: string };
+type QuestionSettingsDraft = { maximumMarks: string; negativeMarks: string };
 
 const INDIA_TIME_ZONE = "Asia/Kolkata";
 
@@ -114,7 +114,6 @@ export default function ExamQuestionBankPage() {
   const [questionMarksByGroup, setQuestionMarksByGroup] = useState<Record<string, string>>({});
   const [questionMarksRevisions, setQuestionMarksRevisions] = useState<QuestionMarksRevision[]>([]);
   const [questionMarksRevisionsUsed, setQuestionMarksRevisionsUsed] = useState(0);
-  const [questionMarksCanEdit, setQuestionMarksCanEdit] = useState(false);
   const [questionMarksLocked, setQuestionMarksLocked] = useState(false);
   const [questionSettingsDrafts, setQuestionSettingsDrafts] = useState<Record<number, QuestionSettingsDraft>>({});
   const [useConfigGroupCounts, setUseConfigGroupCounts] = useState(false);
@@ -225,14 +224,12 @@ export default function ExamQuestionBankPage() {
       );
       setQuestionMarksRevisions(Array.isArray(marksSettings.revisions) ? marksSettings.revisions : []);
       setQuestionMarksRevisionsUsed(Number(marksSettings.revisions_used || 0));
-      setQuestionMarksCanEdit(Boolean(marksSettings.can_edit));
       setQuestionMarksLocked(Boolean(marksSettings.has_sessions));
       const loadedQuestions: BankQuestion[] = Array.isArray(bank.questions) ? bank.questions : [];
       setQuestions(loadedQuestions);
       setQuestionSettingsDrafts(Object.fromEntries(loadedQuestions.map((question) => [question.question_id, {
         maximumMarks: String(question.marks),
         negativeMarks: String(question.negative_marks ?? 0),
-        timerSeconds: question.question_time_limit_seconds == null ? "" : String(question.question_time_limit_seconds),
       }])));
 
       if (!config.can_edit) {
@@ -606,7 +603,7 @@ export default function ExamQuestionBankPage() {
     setQuestionSettingsDrafts((current) => ({
       ...current,
       [questionId]: {
-        ...(current[questionId] || { maximumMarks: "", negativeMarks: "0", timerSeconds: "" }),
+        ...(current[questionId] || { maximumMarks: "", negativeMarks: "0" }),
         [field]: value,
       },
     }));
@@ -618,22 +615,14 @@ export default function ExamQuestionBankPage() {
     const draft = questionSettingsDrafts[questionId] || {
       maximumMarks: String(question.marks),
       negativeMarks: String(question.negative_marks ?? 0),
-      timerSeconds: question.question_time_limit_seconds == null ? "" : String(question.question_time_limit_seconds),
     };
     const maximumMarks = Number(draft.maximumMarks);
     const negativeMarks = Number(draft.negativeMarks);
-    const timerSeconds = draft.timerSeconds.trim() ? Number(draft.timerSeconds) : null;
     if (!Number.isFinite(maximumMarks) || maximumMarks <= 0) { setError("Maximum marks must be a positive number."); return; }
     if (!Number.isFinite(negativeMarks) || negativeMarks < 0) { setError("Negative marks must be a non-negative number."); return; }
-    if (timerSeconds !== null && (!Number.isInteger(timerSeconds) || timerSeconds < 1 || timerSeconds > 7200)) {
-      setError("Question timer must be a whole number between 1 and 7200 seconds, or left blank.");
-      return;
-    }
-
     const marksChanged = Math.abs(Number(question.marks) - maximumMarks) >= 0.0001;
     const negativeChanged = Math.abs(Number(question.negative_marks ?? 0) - negativeMarks) >= 0.0001;
-    const timerChanged = (question.question_time_limit_seconds ?? null) !== timerSeconds;
-    if (!marksChanged && !negativeChanged && !timerChanged) {
+    if (!(marksChanged && configMarksMode === "total") && !negativeChanged) {
       setError("");
       setMessage("There are no unsaved changes for this question.");
       return;
@@ -641,17 +630,10 @@ export default function ExamQuestionBankPage() {
 
     setWorking(true); setError(""); setMessage("");
     try {
-      if (marksChanged) {
-        const targetGroup = `${question.difficulty}|${question.question_type}`;
-        const parsedMarks = Object.fromEntries(questionMarkGroups.map((group) => [
-          group.key,
-          group.key === targetGroup
-            ? maximumMarks
-            : Number(questions.find((item) => `${item.difficulty}|${item.question_type}` === group.key)?.marks ?? 1),
-        ]));
-        await request(`/exams/${examId}/question-marks`, {
-          method: "PUT",
-          body: JSON.stringify({ marks_by_group: parsedMarks }),
+      if (marksChanged && configMarksMode === "total") {
+        await request(`/exams/${examId}/questions/${questionId}/marks`, {
+          method: "PATCH",
+          body: JSON.stringify({ marks: maximumMarks }),
         });
       }
       if (negativeChanged) {
@@ -660,13 +642,7 @@ export default function ExamQuestionBankPage() {
           body: JSON.stringify({ negative_marks: negativeMarks }),
         });
       }
-      if (timerChanged) {
-        await request(`/exams/${examId}/questions/${questionId}/timer`, {
-          method: "PATCH",
-          body: JSON.stringify({ seconds: timerSeconds }),
-        });
-      }
-      setMessage("Question time and marks settings saved.");
+      setMessage("Question settings saved.");
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save question settings. Check the saved values before trying again.");
@@ -824,7 +800,7 @@ export default function ExamQuestionBankPage() {
                   <p className="mb-3 text-xs text-slate-400">Set examination-specific marks for each question type and difficulty group. These marks override the marks stored in the question bank for this examination only.</p>
                   <table className="w-full min-w-[720px] text-left text-xs"><thead><tr className="border-b border-white/10 text-slate-400"><th className="p-2">Difficulty</th>{configQuestionTypes.map((type) => <th key={type} className="p-2">{type}</th>)}</tr></thead><tbody>{configDifficulties.map((level) => <tr key={level} className="border-b border-white/5"><th className="p-2 capitalize">{level}</th>{configQuestionTypes.map((type) => { const key = level + "|" + type; return <td key={key} className="p-2"><input type="number" min="0.01" step="0.01" value={configGroupMarks[key] ?? ""} onChange={(e) => setConfigGroupMarks((current) => ({ ...current, [key]: e.target.value }))} placeholder="Marks" className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-white" aria-label={level + " " + type + " maximum marks"} /></td>; })}</tr>)}</tbody></table>
                 </div>}
-                {configMarksMode === "question_bank" && <p className="mt-3 text-xs text-slate-400">The marks already assigned to each question in the question bank will be used. You can adjust question marks after selecting questions in the Current Question Bank below.</p>}
+                {configMarksMode === "question_bank" && <p className="mt-3 text-xs text-slate-400">The original marks assigned to each selected question in its source question bank will be used. Individual question marks cannot be edited in this mode.</p>}
               </section>
               <section className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
                 <h3 className="mb-3 font-semibold text-white">Examination Settings</h3>
@@ -998,13 +974,10 @@ export default function ExamQuestionBankPage() {
                   </div>
                   <div className="mt-4 flex flex-wrap items-center gap-3">
                     <label className="text-xs text-slate-400">Maximum marks for this question
-                      <input type="number" min="0.01" step="0.01" value={questionSettingsDrafts[question.question_id]?.maximumMarks ?? String(question.marks)} onChange={(e) => updateQuestionSettingsDraft(question.question_id, "maximumMarks", e.target.value)} disabled={working || questionMarksLocked || !questionMarksCanEdit || questionMarksRevisionsUsed >= 3} className="ml-2 w-28 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-white disabled:opacity-50" />
+                      <input type="number" min="0.01" step="0.01" value={questionSettingsDrafts[question.question_id]?.maximumMarks ?? String(question.marks)} onChange={(e) => updateQuestionSettingsDraft(question.question_id, "maximumMarks", e.target.value)} disabled={working || configMarksMode !== "total" || questionMarksLocked || questionMarksRevisionsUsed >= 3} className="ml-2 w-28 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-white disabled:opacity-50" />
                     </label>
                     <label className="text-xs text-slate-400">Negative marks for a wrong answer
                       <input type="number" min="0" step="0.01" value={questionSettingsDrafts[question.question_id]?.negativeMarks ?? String(question.negative_marks ?? 0)} onChange={(e) => updateQuestionSettingsDraft(question.question_id, "negativeMarks", e.target.value)} className="ml-2 w-28 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-white" />
-                    </label>
-                    <label className="text-xs text-slate-400">Question timer (seconds; blank = no separate limit)
-                      <input type="number" min="1" max="7200" value={questionSettingsDrafts[question.question_id]?.timerSeconds ?? (question.question_time_limit_seconds == null ? "" : String(question.question_time_limit_seconds))} onChange={(e) => updateQuestionSettingsDraft(question.question_id, "timerSeconds", e.target.value)} className="ml-2 w-28 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-white" />
                     </label>
                     <button type="button" onClick={() => void saveQuestionSettings(question.question_id)} disabled={working} className="rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">Save Question Settings</button>
                   </div>

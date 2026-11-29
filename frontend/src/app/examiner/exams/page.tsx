@@ -533,7 +533,7 @@ export default function ExaminerExamsPage() {
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="marksMode" checked={marksMode === "total"} onChange={() => setMarksMode("total")} className="h-4 w-4" />Total marks for the complete examination</label>
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="marksMode" checked={marksMode === "question_groups"} onChange={() => setMarksMode("question_groups")} className="h-4 w-4" />Marks per question by type and difficulty</label>
                 <label className="flex items-center gap-3 text-sm sm:col-span-2"><input type="radio" name="marksMode" checked={marksMode === "question_bank"} onChange={() => setMarksMode("question_bank")} className="h-4 w-4" />Use marks assigned to individual questions in the question bank</label>
-                {marksMode === "question_bank" && <p className="text-xs text-slate-400 sm:col-span-2">The marks already assigned to each question in the question bank will be used. You can adjust question marks after selecting questions for this examination.</p>}
+                {marksMode === "question_bank" && <p className="text-xs text-slate-400 sm:col-span-2">The marks already assigned to each selected question in its source question bank will be used. Individual question marks cannot be edited in this mode.</p>}
                 {marksMode === "total" && <div>
                 <label htmlFor="totalMarks" className="mb-2 block text-sm font-medium">
                   Total Marks
@@ -545,9 +545,10 @@ export default function ExaminerExamsPage() {
                   step="0.01"
                   value={totalMarks}
                   onChange={(event) => setTotalMarks(event.target.value)}
-                  placeholder="Enter total marks for the examination"
+                  placeholder="Enter total marks for every student's paper"
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 outline-none focus:border-blue-500"
                 />
+                <p className="mt-2 text-xs text-slate-400">Every student's generated paper must add up to this exact total while satisfying the configured question count and type/difficulty distribution. After adding questions, you can edit each question's marks in the examination question list.</p>
                 </div>}
                 {marksMode === "question_groups" && <div className="sm:col-span-2">
                   <p className="mb-3 text-xs text-slate-400">Assign maximum marks here for each question type and difficulty. These examination-specific marks do not change the question bank.</p>

@@ -122,7 +122,6 @@ export default function AdminQuestionBankViewPage() {
                     {question.expected_answer && <p className="mt-3 text-sm text-slate-400">Expected answer: {question.expected_answer}</p>}
                     {question.model_answer_text && <p className="mt-2 text-sm text-slate-400">Model answer: {question.model_answer_text}</p>}
                     {question.question_image_available && <p className="mt-2 text-xs text-cyan-300">Question prompt image attached</p>}
-                    <p className="mt-2 text-xs text-slate-400">Question timer: {question.question_time_limit_seconds ? `${question.question_time_limit_seconds} seconds` : "Not configured"}</p>
                   </article>
                 ))}
               </div>

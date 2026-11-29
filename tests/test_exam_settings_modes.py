@@ -39,3 +39,53 @@ def test_exam_group_marks_do_not_depend_on_question_bank_mark_consistency():
     )
 
     assert sum(distribution.values()) == 2
+
+
+
+def test_total_marks_selects_different_marks_within_each_configured_group():
+    from app.services.session_service import _generate_exact_marks_selection
+
+    questions = [
+        SimpleNamespace(id=1, question_type="MCQ", difficulty="easy", marks=1),
+        SimpleNamespace(id=2, question_type="MCQ", difficulty="easy", marks=2),
+        SimpleNamespace(id=3, question_type="MCQ", difficulty="easy", marks=3),
+        SimpleNamespace(id=4, question_type="short_answer", difficulty="medium", marks=2),
+        SimpleNamespace(id=5, question_type="short_answer", difficulty="medium", marks=4),
+    ]
+
+    selected = _generate_exact_marks_selection(
+        questions=questions,
+        number_of_questions=2,
+        total_marks=5,
+        seed="student-paper",
+        group_counts={"easy|MCQ": 1, "medium|short_answer": 1},
+        randomize=False,
+    )
+
+    selected_questions = [question for question in questions if question.id in selected]
+    assert len(selected) == 2
+    assert sum(question.marks for question in selected_questions) == 5
+    assert sum(question.question_type == "MCQ" for question in selected_questions) == 1
+    assert sum(question.question_type == "short_answer" for question in selected_questions) == 1
+
+
+def test_total_marks_rejects_group_counts_without_an_exact_individual_question_combination():
+    import pytest
+    from app.services.session_service import _generate_exact_marks_selection
+
+    questions = [
+        SimpleNamespace(id=1, question_type="MCQ", difficulty="easy", marks=1),
+        SimpleNamespace(id=2, question_type="MCQ", difficulty="easy", marks=2),
+        SimpleNamespace(id=3, question_type="short_answer", difficulty="medium", marks=2),
+        SimpleNamespace(id=4, question_type="short_answer", difficulty="medium", marks=4),
+    ]
+
+    with pytest.raises(ValueError, match="cannot create a paper"):
+        _generate_exact_marks_selection(
+            questions=questions,
+            number_of_questions=2,
+            total_marks=99,
+            seed="student-paper",
+            group_counts={"easy|MCQ": 1, "medium|short_answer": 1},
+            randomize=False,
+        )

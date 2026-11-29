@@ -234,35 +234,63 @@ def _generate_exact_marks_selection(
         return cents
 
     if group_counts:
-        if sum(group_counts.values()) != number_of_questions:
+        if not isinstance(group_counts, dict) or sum(group_counts.values()) != number_of_questions:
             raise ValueError("Configured type/difficulty counts must equal the requested question count.")
         available_by_group = {}
         for question in questions:
             key = f"{_enum_value(question.difficulty)}|{_enum_value(question.question_type)}"
             available_by_group.setdefault(key, []).append(question)
 
-        selected = []
-        configured_total = 0
-        for group_key, required_count in group_counts.items():
-            if required_count <= 0:
+        # Find one exact-mark subset for every required group, then combine
+        # those subsets. Marks may differ between individual questions.
+        combined_states = {0: ()}
+        for group_key, required_count in sorted(group_counts.items()):
+            if isinstance(required_count, bool) or not isinstance(required_count, int) or required_count < 0:
+                raise ValueError("Configured type/difficulty counts must be non-negative whole numbers.")
+            if required_count == 0:
                 continue
             available = list(available_by_group.get(group_key, []))
             if required_count > len(available):
                 raise ValueError(f"Not enough questions in the configured group: {group_key}.")
-            group_marks = {effective_marks(question) for question in available}
-            if len(group_marks) != 1:
-                raise ValueError(f"Maximum marks must be equal within the {group_key} question group.")
-            configured_total += next(iter(group_marks)) * required_count
             if randomize:
                 rng.shuffle(available)
-            selected.extend(available[:required_count])
 
-        if configured_total != target_cents:
+            group_states = {(0, 0): ()}
+            for question in available:
+                marks_cents = effective_marks(question)
+                for (count, amount), ids in list(group_states.items()):
+                    if count >= required_count or amount + marks_cents > target_cents:
+                        continue
+                    state_key = (count + 1, amount + marks_cents)
+                    if state_key not in group_states:
+                        group_states[state_key] = ids + (question.id,)
+
+            group_options = {
+                amount: ids
+                for (count, amount), ids in group_states.items()
+                if count == required_count
+            }
+            if not group_options:
+                raise ValueError(
+                    f"The questions in {group_key} cannot supply the required {required_count} questions within the configured Total Marks."
+                )
+
+            next_combined = {}
+            for previous_amount, previous_ids in combined_states.items():
+                for group_amount, group_ids in group_options.items():
+                    total_amount = previous_amount + group_amount
+                    if total_amount <= target_cents and total_amount not in next_combined:
+                        next_combined[total_amount] = previous_ids + group_ids
+            combined_states = next_combined
+            if not combined_states:
+                break
+
+        selected_ids = combined_states.get(target_cents)
+        if selected_ids is None or len(selected_ids) != number_of_questions:
             raise ValueError(
-                f"The selected question groups total {configured_total / 100:g} marks, "
-                f"not the configured Total Marks of {target_cents / 100:g}."
+                f"The assigned question bank cannot create a paper with exactly {number_of_questions} questions, the configured type/difficulty counts, and {target_cents / 100:g} total marks. Adjust the question marks, question counts, or Total Marks."
             )
-        selected_ids = [question.id for question in selected]
+        selected_ids = list(selected_ids)
         if randomize:
             rng.shuffle(selected_ids)
         return selected_ids
@@ -324,56 +352,12 @@ def generate_session_question_ids(
         db,
     )
 
-    # Enforce one maximum-mark value for each type/difficulty group
-    # at paper-generation time, not only in the creator interface.
-    marks_by_group = {}
-    for question in questions:
-        group = (
-            _enum_value(question.question_type),
-            _enum_value(question.difficulty),
-        )
-        marks = float(question.marks or 0)
-        if not (isinstance(exam.selection_rules, dict) and exam.selection_rules.get("marks_by_group") is not None) and group in marks_by_group and not math.isclose(
-            marks_by_group[group], marks, rel_tol=0, abs_tol=0.0001
-        ):
-            raise ValueError(
-                "Maximum marks must be equal within each question type and difficulty group."
-            )
-        marks_by_group[group] = marks
-
     rules = exam.selection_rules or {}
 
     if not isinstance(rules, dict):
         raise ValueError(
             "Examination selection rules must be a dictionary."
         )
-
-    configured_groups = rules.get("group_counts")
-    if configured_groups and exam.total_marks is not None:
-        missing_groups = [
-            group for group, count in configured_groups.items()
-            if count > 0 and (
-                group.split("|", 1)[1],
-                group.split("|", 1)[0],
-            ) not in marks_by_group
-        ]
-        if missing_groups:
-            raise ValueError(
-                "The assigned question bank does not contain every configured question group."
-            )
-        configured_maximum = sum(
-            marks_by_group[(group.split("|", 1)[1], group.split("|", 1)[0])] * count
-            for group, count in configured_groups.items()
-        )
-        if not math.isclose(
-            configured_maximum,
-            float(exam.total_marks),
-            rel_tol=0,
-            abs_tol=0.0001,
-        ):
-            raise ValueError(
-                f"Total Marks ({exam.total_marks:g}) does not match the configured question-group marks ({configured_maximum:g})."
-            )
 
     questions = _get_selection_question_pool(
         exam,
