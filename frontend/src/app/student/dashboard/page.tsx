@@ -106,8 +106,6 @@ export default function StudentDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [startingExamId, setStartingExamId] = useState<number | null>(null);
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState("nearest");
   const getHeaders = useCallback(() => {
     const token = localStorage.getItem("examguard_access_token");
     if (!token) { router.replace("/login"); return null; }
@@ -143,12 +141,6 @@ export default function StudentDashboardPage() {
   const upcoming = useMemo(() => sortByDate(exams.filter(exam => exam.category === "upcoming"), "start_time", "asc"), [exams]);
   const completed = useMemo(() => sortByDate(exams.filter(exam => exam.category === "completed"), "submitted_at", "desc"), [exams]);
   const expired = useMemo(() => sortByDate(exams.filter(exam => exam.category === "expired"), "end_time", "desc"), [exams]);
-  const overview = useMemo(() => {
-    const filtered = exams.filter(exam => (exam.title + " " + (exam.subject || "") + " " + exam.creator_name + " " + (exam.assigned_by_name || "")).toLowerCase().includes(search.toLowerCase()));
-    if (sort === "latest") return sortByDate(filtered, "end_time", "desc");
-    if (sort === "completed") return sortByDate(filtered, "submitted_at", "desc");
-    return sortByDate(filtered, "start_time", "asc");
-  }, [exams, search, sort]);
   async function startExam(exam: Exam) {
     if (startingExamId !== null) return;
     setError("");
@@ -174,19 +166,25 @@ export default function StudentDashboardPage() {
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to start examination."); }
     finally { setStartingExamId(null); }
   }
-  const section = (title: string, count: number, description: string, items: Exam[], kind: Exam["category"]) => (
-    <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-6">
-      <div><h2 className="text-xl font-bold">{title} <span className="ml-2 text-blue-300">({count})</span></h2><p className="mt-1 text-sm text-slate-400">{description}</p></div>
-      {items.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">No examinations in this section.</p> :
-        <div className="mt-5 grid gap-5 xl:grid-cols-2">{items.map(exam => <ExamCard key={exam.id} exam={exam} action={
-          kind === "available" ? <button type="button" onClick={() => startExam(exam)} disabled={!exam.can_start || startingExamId !== null}
-            className="min-h-12 w-full rounded-lg bg-cyan-600 px-6 py-3 text-sm font-bold text-white transition hover:bg-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-300 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400">
-            {startingExamId === exam.id ? "Opening Examination..." : exam.is_pending || exam.is_in_progress ? "Resume Examination" : exam.can_start ? "Start Examination" : "Not Started Yet"}
-          </button> :
-          kind === "completed" ? <button type="button" disabled className="w-full cursor-not-allowed rounded-lg bg-emerald-900/50 px-5 py-3 font-semibold text-emerald-300">Completed</button> :
-          kind === "expired" ? <button type="button" disabled className="w-full cursor-not-allowed rounded-lg bg-red-900/50 px-5 py-3 font-semibold text-red-300">Expired</button> :
-          <p className="rounded-lg border border-white/10 px-4 py-3 text-center text-sm text-slate-400">Schedule not assigned yet · Start button unavailable</p>
-        } />)}</div>}
+  const section = (title: string, count: number, description: string, slug: string) => (
+    <section key={slug} className="rounded-2xl border border-white/10 bg-slate-900 p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-bold">{title}</h2>
+          <p className="mt-2 text-sm text-slate-400">{description}</p>
+          <p className="mt-4 text-3xl font-bold text-blue-300">{count}</p>
+          <p className="text-xs text-slate-500">Examinations</p>
+        </div>
+        <Link href={"/student/dashboard/examinations/" + slug} aria-label={"View " + title}
+          title={"View " + title}
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-cyan-400/40 bg-cyan-500/10 text-cyan-200 transition hover:bg-cyan-500/20 focus:outline-none focus:ring-2 focus:ring-cyan-300">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
+            <circle cx="12" cy="12" r="2.5" />
+          </svg>
+          <span className="sr-only">View section</span>
+        </Link>
+      </div>
     </section>
   );
   return (
@@ -204,28 +202,15 @@ export default function StudentDashboardPage() {
             {student && <div className="mt-5 rounded-xl border border-white/10 bg-slate-900 p-5"><p className="font-semibold">{student.full_name}</p><p className="mt-1 text-sm text-slate-400">{student.email}</p><p className="mt-1 text-xs capitalize text-blue-400">{student.role}</p></div>}
           </section>
           {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">{error}</div>}
-          <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">Examination Overview</h2><p className="mt-1 text-sm text-slate-400">All assigned examinations across the four sections.</p></div>
-              <button type="button" onClick={loadDashboard} disabled={loading} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10 disabled:opacity-50">Refresh</button></div>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by exam, subject, or creator" className="rounded-lg border border-white/15 bg-slate-800 px-4 py-3 text-sm text-white outline-none focus:border-blue-400" />
-              <select value={sort} onChange={event => setSort(event.target.value)} className="rounded-lg border border-white/15 bg-slate-800 px-4 py-3 text-sm text-white"><option value="nearest">Nearest schedule first</option><option value="latest">Latest schedule first</option><option value="completed">Latest completed first</option></select>
+          <section className="mt-8">
+            <h2 className="mb-4 text-xl font-bold">Examination Sections</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {section("Available Examinations", available.length, "Scheduled examinations you can start or resume.", "available")}
+              {section("Upcoming Examinations", upcoming.length, "Assigned examinations that are not yet scheduled to start.", "upcoming")}
+              {section("Completed Examinations", completed.length, "Examinations you have submitted.", "completed")}
+              {section("Unattempted / Expired Examinations", expired.length, "Examinations whose schedule ended without a completed submission.", "expired")}
             </div>
-            {overview.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">No matching examinations.</p> :
-              <div className="mt-5 grid gap-5 xl:grid-cols-2">{overview.map(exam => <ExamCard key={exam.id} exam={exam} action={
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="capitalize text-slate-300">{exam.category === "available" && expiringSoon(exam) ? "Expiring Soon" : exam.is_pending ? "Pending" : exam.is_in_progress ? "In Progress" : exam.category}</span>
-                  {exam.session_id ? <Link className="font-semibold text-blue-300 hover:text-blue-200" href={"/student/results/" + exam.session_id}>{exam.result_published ? "View published result →" : "View performance status →"}</Link> :
-                    <span className="text-slate-500">{exam.category === "completed" ? "Result Not Declared" : ""}</span>}</div>
-              } />)}</div>}
           </section>
-          <section className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {[["Available Examinations", available.length, "text-green-300"], ["Upcoming Examinations", upcoming.length, "text-blue-300"], ["Completed Examinations", completed.length, "text-emerald-300"], ["Unattempted / Expired", expired.length, "text-red-300"]].map(([label, count, color]) =>
-              <div key={String(label)} className="rounded-2xl border border-white/10 bg-slate-900 p-5"><p className="text-sm text-slate-400">{label}</p><p className={"mt-3 text-3xl font-bold " + color}>{count}</p></div>)}
-          </section>
-          {section("Available Examinations", available.length, "Scheduled examinations you can start or resume. Expiring Soon means the scheduled end time is within the next 12 hours.", available, "available")}
-          {section("Upcoming Examinations", upcoming.length, "Assigned examinations for which the creator has not assigned a complete schedule yet.", upcoming, "upcoming")}
-          {section("Completed Examinations", completed.length, "Submitted or automatically submitted examinations, newest submission first.", completed, "completed")}
-          {section("Unattempted / Expired Examinations", expired.length, "Examinations whose schedule ended without a completed submission.", expired, "expired")}
         </>}
       </div>
     </main>
