@@ -382,7 +382,7 @@ def test_admin_can_view_generated_paper_for_unattempted_expired_student(client, 
 
     assert response.status_code == 200
     report = response.json()
-    assert report["session_status"] == "not_started"
+    assert report["session_status"] == "expired"
     assert len(report["paper"]) == 1
     assert report["paper"][0]["question_id"] == questions[0].id
     assert report["paper"][0]["student_answer"] is None
