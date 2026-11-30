@@ -219,11 +219,22 @@ def validate_exam_config(
             "group_counts",
             "question_time_limits",
             "marks_by_group",
+            "marks_mode",
         }
 
         if not set(selection_rules).issubset(allowed_keys):
             raise ValueError(
                 "Unknown selection rule"
+            )
+
+        marks_mode = selection_rules.get("marks_mode")
+        if marks_mode is not None and marks_mode not in {
+            "total",
+            "question_groups",
+            "question_bank",
+        }:
+            raise ValueError(
+                "Invalid marks_mode. Use total, question_groups or question_bank."
             )
 
         has_difficulty_counts = (
