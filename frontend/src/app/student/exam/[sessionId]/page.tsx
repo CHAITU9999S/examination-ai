@@ -108,16 +108,17 @@ export default function StudentExamPage() {
   // credentials and return to login as soon as the server reports replacement.
   const setError = useCallback((message: string) => {
     const normalizedMessage = message.toLowerCase();
-    if (
-      normalizedMessage.includes(
-        "signed out because your account was used to sign in on another device"
-      ) ||
-      normalizedMessage.includes(
-        "exam refresh token is invalid or has already been rotated"
-      )
-    ) {
-      localStorage.removeItem("examguard_access_token");
-      localStorage.removeItem("examguard_user");
+    const examSessionWasReplaced = normalizedMessage.includes(
+      "exam refresh token is invalid or has already been rotated"
+    );
+    const accountWasSignedOutElsewhere = normalizedMessage.includes(
+      "signed out because your account was used to sign in on another device"
+    );
+    if (examSessionWasReplaced || accountWasSignedOutElsewhere) {
+      if (accountWasSignedOutElsewhere) {
+        localStorage.removeItem("examguard_access_token");
+        localStorage.removeItem("examguard_user");
+      }
       for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
         const key = sessionStorage.key(index);
         if (
@@ -131,7 +132,11 @@ export default function StudentExamPage() {
           sessionStorage.removeItem(key);
         }
       }
-      router.replace("/login?reason=session_replaced");
+      router.replace(
+        examSessionWasReplaced
+          ? "/student/exams?reason=exam_session_replaced"
+          : "/login?reason=session_replaced"
+      );
       return;
     }
     setErrorState(message);
@@ -197,6 +202,7 @@ export default function StudentExamPage() {
   const saveTimeoutsRef = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   const savePromisesRef = useRef<Record<number, Promise<boolean>>>({});
   const refreshInFlightRef = useRef(false);
+  const prestartCheckInFlightRef = useRef(false);
   const activePaperLoadedRef = useRef(false);
   const fullscreenExitLoggedRef = useRef(false);
   const flushCurrentQuestionRef = useRef<() => Promise<boolean>>(async () => true);
@@ -333,12 +339,48 @@ export default function StudentExamPage() {
     setFaceCaptureBusy(true);
     setError("");
     try {
-      const response = await fetch(API_URL + "/exam-sessions/face-capture/" + sessionId, {
-        method: "POST",
-        headers: { Authorization: "Bearer " + token, "Content-Type": "image/jpeg" },
-        body: photo,
-        cache: "no-store",
-      });
+      let response: Response | null = null;
+      let lastNetworkError: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          response = await fetch(API_URL + "/exam-sessions/face-capture/" + sessionId, {
+            method: "POST",
+            headers: { Authorization: "Bearer " + token, "Content-Type": "image/jpeg" },
+            body: photo,
+            cache: "no-store",
+          });
+          break;
+        } catch (networkError) {
+          lastNetworkError = networkError;
+          if (attempt < 2) {
+            await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+          }
+        }
+      }
+
+      if (!response) {
+        // The server may have saved the image even if its response was lost.
+        // Reconcile with the persisted session before asking the student to retry.
+        const statusResponse = await fetch(API_URL + "/exam-sessions/prestart/" + sessionId, {
+          headers: { Authorization: "Bearer " + token },
+          cache: "no-store",
+        });
+        const statusData = await statusResponse.json().catch(() => ({}));
+        if (!statusResponse.ok || !statusData.face_captured) {
+          throw lastNetworkError instanceof Error
+            ? lastNetworkError
+            : new Error("The server connection was interrupted. Your photo is still available; please try confirming again.");
+        }
+        setFaceCaptured(true);
+        setPendingFacePhoto(null);
+        setPendingFacePhotoUrl("");
+        setPrestartStage(statusData.stage || "summary");
+        setSummarySecondsUntilContinue(Math.max(0, Number(statusData.summary_seconds_until_continue ?? 0)));
+        setSummarySecondsUntilAutoContinue(Math.max(0, Number(statusData.summary_seconds_until_auto_continue ?? 0)));
+        setMessage("Your photo was saved. The examination summary is ready.");
+        return;
+      }
+
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to save the face capture.");
       setFaceCaptured(true);
@@ -590,8 +632,10 @@ export default function StudentExamPage() {
   }, [getHeaders, sessionId, prestartStage]);
 
   const loadPrestartStatus = useCallback(async () => {
+    if (prestartCheckInFlightRef.current) return null;
     const headers = getHeaders();
     if (!headers) return null;
+    prestartCheckInFlightRef.current = true;
     try {
       const response = await fetch(API_URL + "/exam-sessions/prestart/" + sessionId, { headers, cache: "no-store" });
       const data = await response.json().catch(() => ({}));
@@ -614,6 +658,8 @@ export default function StudentExamPage() {
     } catch (statusError) {
       setError(statusError instanceof Error ? statusError.message : "Unable to check examination entry status.");
       return null;
+    } finally {
+      prestartCheckInFlightRef.current = false;
     }
   }, [getHeaders, loadPaper, sessionId, setError]);
 
@@ -1125,7 +1171,7 @@ export default function StudentExamPage() {
     const timeInterval = setInterval(() => { loadRemainingTime(); }, 15000);
     const prestartInterval = setInterval(() => {
       if (!activePaperLoadedRef.current) void loadPrestartStatus();
-    }, 1000);
+    }, 3000);
     const tokenRefreshInterval = setInterval(() => {
       void refreshExamAccessToken();
     }, 4 * 60 * 1000);
