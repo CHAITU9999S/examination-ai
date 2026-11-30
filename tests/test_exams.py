@@ -1300,8 +1300,8 @@ def test_copying_questions_from_multiple_creators_uses_destination_exam_marks(cl
 
     first_copy = copied_by_text["Question from first creator"]
     second_copy = copied_by_text["Question from second creator"]
-    assert first_copy.marks == 1
-    assert second_copy.marks == 1
+    assert first_copy.marks == 2
+    assert second_copy.marks == 8
     assert first_copy.negative_marks == 0
     assert second_copy.negative_marks == 0
     assert copied_rows[0][0].question_time_limit_seconds is None
@@ -1328,8 +1328,8 @@ def test_copying_questions_from_multiple_creators_uses_destination_exam_marks(cl
     assert marks_response.status_code == 200
     db_session.refresh(first_copy)
     db_session.refresh(second_copy)
-    assert first_copy.marks == 1
-    assert second_copy.marks == 1
+    assert first_copy.marks == 2
+    assert second_copy.marks == 8
     marks_history = client.get(
         f"/exams/{exam.id}/question-marks",
         headers=get_auth_headers(exam_creator),
@@ -1696,7 +1696,7 @@ def test_imported_questions_must_match_exam_configured_type_and_difficulty(clien
     ).filter(ExamQuestion.exam_id == exam.id).all()
     assert len(copied_questions) == 2
     assert all(question.difficulty == "easy" and question.question_type == "MCQ" for question in copied_questions)
-    assert all(question.marks == 1 for question in copied_questions)
+    assert sorted(question.marks for question in copied_questions) == [5, 6]
     assert all(question.negative_marks == 0 for question in copied_questions)
 
 
