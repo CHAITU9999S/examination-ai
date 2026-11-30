@@ -408,6 +408,7 @@ export default function ExamQuestionBankPage() {
     let totalMarks: number | null = null;
     delete selectionRules.question_time_limits;
     delete selectionRules.marks_by_group;
+    if (configMarksMode !== "total") delete selectionRules.question_marks;
     if (!usesLegacyTypeDifficulty) {
       delete selectionRules.difficulty;
       delete selectionRules.difficulty_counts;
