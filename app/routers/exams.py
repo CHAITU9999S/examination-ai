@@ -1429,7 +1429,7 @@ def reuse_questions_from_previous_banks(
                 expected_answer_image_data=source.expected_answer_image_data,
                 expected_answer_image_mime_type=source.expected_answer_image_mime_type,
                 marks=exam_marks,
-                negative_marks=source.negative_marks,
+                negative_marks=float(source.negative_marks or 0) if exam.negative_marking else 0.0,
                 tags=list(source.tags or []),
                 created_by=current_user.id,
                 source_question_id=source.id,
