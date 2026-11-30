@@ -556,6 +556,7 @@ def get_student_examination_overview(
         question_rows = question_query.all()
 
         group_rows = {}
+        effective_negative_values = []
         configured_marks = selection_rules.get("marks_by_group") or {}
         negative_overrides = selection_rules.get("negative_marks_by_question", {})
         for question_id, question_type, difficulty, marks, negative_marks, time_limit in question_rows:
@@ -567,6 +568,7 @@ def get_student_examination_overview(
                 float(negative_overrides.get(str(question_id), negative_marks or 0))
                 if exam.negative_marking else 0.0
             )
+            effective_negative_values.append(abs(effective_negative_marks))
             group = group_rows.setdefault(key, {
                 "difficulty": key[0],
                 "question_type": key[1],
@@ -613,6 +615,7 @@ def get_student_examination_overview(
                     total_negative_marks += group["negative_marks_per_question"] * group["count"]
 
         breakdown.sort(key=lambda row: (row["difficulty"], row["question_type"]))
+        total_negative_marks = sum(effective_negative_values)
         question_count = sum(row["count"] for row in breakdown)
         if not uses_type_difficulty_configuration and exam.total_marks is not None:
             if selected_question_ids:
