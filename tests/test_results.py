@@ -289,17 +289,6 @@ def test_unattempted_student_cannot_view_generated_paper_after_exam_ends(client,
     student = create_user(db_session, "unattempted-paper@example.com")
     creator = create_user(db_session, "unattempted-paper-creator@example.com", role="examiner")
     exam, _ = _create_ended_assigned_paper(db_session, student, creator)
-    session = ExamSession(
-        exam_id=exam.id,
-        student_id=student.id,
-        started_at=None,
-        submitted_at=None,
-        status="not_started",
-        selected_question_ids=[],
-    )
-    db_session.add(session)
-    db_session.commit()
-
     response = client.get(
         f"/results/exams/{exam.id}/paper",
         headers=login_headers(client, student.email),
