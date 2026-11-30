@@ -327,7 +327,7 @@ export default function ExamQuestionBankPage() {
         subject: subject.trim(),
         difficulty,
         marks: Number(marks),
-        negative_marks: Number(negativeMarks),
+        negative_marks: examConfig?.negative_marking ? Number(negativeMarks) : 0,
         expected_answer: expectedAnswer.trim() || null,
         model_answer_text: modelAnswer.trim() || null,
         tags: tags.split(",").map((tag) => tag.trim()).filter(Boolean),
@@ -649,7 +649,12 @@ export default function ExamQuestionBankPage() {
     };
     const negativeMarks = Number(draft.negativeMarks);
     if (!Number.isFinite(negativeMarks) || negativeMarks < 0) { setError("Negative marks must be a non-negative number."); return; }
-    const negativeChanged = Math.abs(Number(question.negative_marks ?? 0) - negativeMarks) >= 0.0001;
+    const savedNegativeOverrides = examConfig?.selection_rules?.negative_marks_by_question as Record<string, number> | undefined;
+    const currentNegativeMarks = examConfig?.negative_marking
+      ? Number(savedNegativeOverrides?.[String(questionId)] ?? question.negative_marks ?? 0)
+      : 0;
+    const negativeChanged = Boolean(examConfig?.negative_marking) &&
+      Math.abs(currentNegativeMarks - negativeMarks) >= 0.0001;
     if (!negativeChanged) {
       setError("");
       setMessage(configMarksMode === "total"
