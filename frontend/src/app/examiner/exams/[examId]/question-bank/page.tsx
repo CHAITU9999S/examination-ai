@@ -319,6 +319,16 @@ export default function ExamQuestionBankPage() {
       setError("Select at least one correct option.");
       return;
     }
+    const groupKey = difficulty + "|" + questionType;
+    const questionMarksValue = configMarksMode === "question_groups"
+      ? Number(configGroupMarks[groupKey])
+      : Number(marks);
+    if (!Number.isFinite(questionMarksValue) || questionMarksValue <= 0) {
+      setError(configMarksMode === "question_groups"
+        ? "Set positive marks for this question's type/difficulty group in Examination Settings first."
+        : "Enter positive original question-bank marks.");
+      return;
+    }
     setWorking(true);
     try {
       const payload: Record<string, unknown> = {
@@ -326,7 +336,7 @@ export default function ExamQuestionBankPage() {
         question_type: questionType,
         subject: subject.trim(),
         difficulty,
-        marks: Number(marks),
+        marks: questionMarksValue,
         negative_marks: examConfig?.negative_marking ? Number(negativeMarks) : 0,
         expected_answer: expectedAnswer.trim() || null,
         model_answer_text: modelAnswer.trim() || null,
@@ -925,8 +935,12 @@ export default function ExamQuestionBankPage() {
               <label className="text-sm text-slate-300">Subject
                 <input required value={subject} onChange={(e) => setSubject(e.target.value)} className={fieldClass} />
               </label>
-              <label className="text-sm text-slate-300">Maximum marks
-                <input required type="number" min="0.01" step="0.01" value={marks} onChange={(e) => setMarks(e.target.value)} className={fieldClass} />
+              <label className="text-sm text-slate-300">{configMarksMode === "question_groups" ? "Maximum marks (from examination settings)" : "Original question-bank marks"}
+                <input required type="number" min="0.01" step="0.01"
+                  value={configMarksMode === "question_groups" ? String(configGroupMarks[difficulty + "|" + questionType] || "") : marks}
+                  onChange={(e) => setMarks(e.target.value)}
+                  disabled={configMarksMode === "question_groups"}
+                  className={fieldClass + " disabled:cursor-not-allowed disabled:opacity-50"} />
               </label>
               <label className="text-sm text-slate-300">Negative marks
                 <input type="number" min="0" step="0.01" value={examConfig?.negative_marking ? negativeMarks : "0"} onChange={(e) => setNegativeMarks(e.target.value)} disabled={!examConfig?.negative_marking} className={fieldClass + " disabled:cursor-not-allowed disabled:opacity-50"} />
