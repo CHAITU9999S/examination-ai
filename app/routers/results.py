@@ -83,6 +83,17 @@ def _require_published_result_for_submitted_report(session: ExamSession | None, 
         )
 
 
+def _require_completed_exam_attempt(session: ExamSession | None):
+    """Prevent exposing a generated paper when the student has not finished an attempt."""
+    if session is None or session.status not in {
+        "completed", "submitted", "auto_submitted", "expired"
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The generated question paper is unavailable because this student has no completed or expired examination attempt.",
+        )
+
+
 def _student_report_image_response(question, session, kind: str, db: Session):
     """Serve a student's own post-exam question, answer, or model-answer image."""
     if kind == "question":
@@ -347,6 +358,7 @@ def get_my_ended_exam_paper_image(
         ExamSession.exam_id == exam_id,
         ExamSession.student_id == current_user.id,
     ).order_by(ExamSession.id.desc()).first()
+    _require_completed_exam_attempt(session)
     _require_published_result_for_submitted_report(session, db)
     selected_ids = (
         list(session.selected_question_ids)
@@ -407,6 +419,7 @@ def get_my_ended_exam_paper(
         ExamSession.exam_id == exam_id,
         ExamSession.student_id == current_user.id,
     ).order_by(ExamSession.id.desc()).first()
+    _require_completed_exam_attempt(session)
     _require_published_result_for_submitted_report(session, db)
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -550,6 +563,7 @@ def get_admin_student_assigned_paper(
         ExamSession.exam_id == exam_id,
         ExamSession.student_id == student_id,
     ).order_by(ExamSession.id.desc()).first()
+    _require_completed_exam_attempt(session)
     try:
         selected_ids = (
             list(session.selected_question_ids)
@@ -685,6 +699,7 @@ def get_admin_student_paper_image(
         ExamSession.exam_id == exam_id,
         ExamSession.student_id == student_id,
     ).order_by(ExamSession.id.desc()).first()
+    _require_completed_exam_attempt(session)
     selected_ids = (
         list(session.selected_question_ids)
         if session is not None and isinstance(session.selected_question_ids, list) and session.selected_question_ids
