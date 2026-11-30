@@ -91,6 +91,27 @@ def test_total_marks_rejects_group_counts_without_an_exact_individual_question_c
         )
 
 
+def test_total_marks_mode_uses_exam_specific_question_mark_overrides():
+    from app.services.session_service import _generate_exact_marks_selection
+
+    questions = [
+        SimpleNamespace(id=1, question_type="MCQ", difficulty="easy", marks=2),
+        SimpleNamespace(id=2, question_type="MCQ", difficulty="easy", marks=3),
+        SimpleNamespace(id=3, question_type="short_answer", difficulty="medium", marks=4),
+    ]
+    selected = _generate_exact_marks_selection(
+        questions=questions,
+        number_of_questions=2,
+        total_marks=8,
+        seed="individual-question-marks",
+        question_marks={"1": 5, "2": 3},
+        randomize=False,
+    )
+
+    assert selected == [1, 3]
+    assert [question.marks for question in questions] == [2, 3, 4]
+
+
 def test_question_bank_marks_mode_uses_original_marks_to_satisfy_exact_total():
     from app.services.session_service import _generate_exact_marks_selection
 
