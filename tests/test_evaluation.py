@@ -252,6 +252,46 @@ def test_wrong_mcq_answer_receives_negative_marks(
     assert marks == pytest.approx(-0.5)
 
 
+def test_negative_marks_are_ignored_when_exam_negative_marking_is_disabled(
+    db_session,
+    evaluation_data,
+):
+    data = evaluation_data
+    data["exam"].negative_marking = False
+    answer = create_answer(
+        db_session,
+        data["session"],
+        data["mcq"],
+        option_ids=[data["mcq_wrong"].id],
+    )
+
+    marks = evaluate_objective_answer(db_session, data["mcq"], answer)
+
+    assert marks == pytest.approx(0.0)
+
+
+def test_exam_specific_negative_mark_override_is_used_without_changing_bank_value(
+    db_session,
+    evaluation_data,
+):
+    data = evaluation_data
+    data["exam"].selection_rules = {
+        "negative_marks_by_question": {str(data["mcq"].id): 0.25}
+    }
+    db_session.commit()
+    answer = create_answer(
+        db_session,
+        data["session"],
+        data["mcq"],
+        option_ids=[data["mcq_wrong"].id],
+    )
+
+    marks = evaluate_objective_answer(db_session, data["mcq"], answer)
+
+    assert marks == pytest.approx(-0.25)
+    assert data["mcq"].negative_marks == pytest.approx(0.5)
+
+
 def test_unanswered_mcq_receives_zero_marks(
     db_session,
     evaluation_data,
