@@ -789,15 +789,6 @@ export default function ExamQuestionBankPage() {
                 {useConfigOverallTimer && <label className="mb-4 block max-w-md text-sm text-slate-300">Overall examination time (minutes)
                   <input required type="number" min="1" step="1" value={examConfig.duration_minutes == null ? "" : examConfig.duration_minutes} placeholder="Enter total examination time" onChange={(e) => setExamConfig((v) => v ? { ...v, duration_minutes: e.target.value === "" ? null : Number(e.target.value) } : v)} className={fieldClass + " mt-2"} />
                 </label>}
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="text-sm text-slate-300">Examination start (IST, optional)
-                    <input type="datetime-local" value={examConfig.start_time || ""} onChange={(e) => setExamConfig((v) => v ? { ...v, start_time: e.target.value } : v)} className={fieldClass + " mt-2"} />
-                  </label>
-                  <label className="text-sm text-slate-300">Examination end (IST, optional)
-                    <input type="datetime-local" value={examConfig.end_time || ""} onChange={(e) => setExamConfig((v) => v ? { ...v, end_time: e.target.value } : v)} className={fieldClass + " mt-2"} />
-                  </label>
-                </div>
-                <p className="mt-2 text-xs text-slate-400">Enter both schedule times or leave both empty to schedule the examination later.</p>
                 {useConfigQuestionTimers && <div className="mt-5 overflow-x-auto rounded-lg border border-white/10 p-3">
                   <h4 className="mb-2 text-sm font-medium text-slate-200">Question Time Limits</h4>
                   <p className="mb-3 text-xs text-slate-400">Enter question-group time limits in seconds. Every group that can appear in a student paper must have a valid limit when individual timers are enabled.</p>
