@@ -122,7 +122,7 @@ export async function analyzeFaceCapture(photo: Blob): Promise<FaceAnalysisResul
     }
 
     const box = face.box;
-    if (!box || box.xMin < 0 || box.yMin < 0 || box.xMax > canvas.width || box.yMax > canvas.height) {
+    if (!box || box.xMin <= 1 || box.yMin <= 1 || box.xMax >= canvas.width - 1 || box.yMax >= canvas.height - 1) {
       return { ok: false, reason: "Keep your full face inside the camera frame and retake the photo." };
     }
 
