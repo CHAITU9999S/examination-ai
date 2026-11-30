@@ -1125,7 +1125,19 @@ def _build_student_performance(current_user: User, db: Session, include_all_assi
             key in selection_rules
             for key in ("group_counts", "difficulty", "difficulty_counts", "question_type_counts")
         )
-        if (
+        schedule_has_expired = bool(exam.end_time is not None and now >= exam.end_time)
+        needs_expired_report_paper = bool(
+            schedule_has_expired
+            and (
+                session is None
+                or (
+                    session.status == "not_started"
+                    and not session.selected_question_ids
+                    and session.prestart_stage is None
+                )
+            )
+        )
+        needs_legacy_marks_paper = bool(
             not uses_type_difficulty_configuration
             and exam.total_marks is not None
             and (
@@ -1136,7 +1148,8 @@ def _build_student_performance(current_user: User, db: Session, include_all_assi
                     and session.prestart_stage is None
                 )
             )
-        ):
+        )
+        if needs_expired_report_paper or needs_legacy_marks_paper:
             try:
                 selected_ids = generate_session_question_ids(
                     exam=exam,
