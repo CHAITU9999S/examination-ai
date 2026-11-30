@@ -1008,8 +1008,11 @@ export default function StudentExamPage() {
           result.status === "rejected" ||
           (result.status === "fulfilled" && result.value === false)
       );
+      // Exam submission is independent of individual answer saves.
+      // Best-effort saves above preserve pending work where possible, but a
+      // missing or locked answer must never prevent manual submission.
       if (saveFailed && !automatic) {
-        throw new Error("One or more answers could not be saved. Please retry before submitting.");
+        setMessage("Some answers could not be saved. The examination will still be submitted with the answers already stored.");
       }
 
       const response = await fetch(
