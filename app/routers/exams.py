@@ -540,6 +540,7 @@ def get_student_examination_overview(
             else None
         )
         question_query = db.query(
+            QuestionBank.id,
             QuestionBank.question_type,
             QuestionBank.difficulty,
             QuestionBank.marks,
@@ -556,17 +557,22 @@ def get_student_examination_overview(
 
         group_rows = {}
         configured_marks = selection_rules.get("marks_by_group") or {}
-        for question_type, difficulty, marks, negative_marks, time_limit in question_rows:
+        negative_overrides = selection_rules.get("negative_marks_by_question", {})
+        for question_id, question_type, difficulty, marks, negative_marks, time_limit in question_rows:
             q_type = getattr(question_type, "value", question_type)
             key = (str(difficulty or "unspecified").lower(), str(q_type))
             configured_mark = configured_marks.get(f"{key[0]}|{key[1]}")
             effective_marks = float(configured_mark if configured_mark is not None else marks or 0)
+            effective_negative_marks = (
+                float(negative_overrides.get(str(question_id), negative_marks or 0))
+                if exam.negative_marking else 0.0
+            )
             group = group_rows.setdefault(key, {
                 "difficulty": key[0],
                 "question_type": key[1],
                 "count": 0,
                 "marks_per_question": effective_marks,
-                "negative_marks_per_question": abs(float(negative_marks or 0)),
+                "negative_marks_per_question": abs(effective_negative_marks),
                 "question_time_limit_seconds": time_limit,
             })
             group["count"] += 1
