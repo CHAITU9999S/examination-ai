@@ -84,9 +84,11 @@ def _require_published_result_for_submitted_report(session: ExamSession | None, 
 
 def _require_completed_exam_attempt(session: ExamSession | None):
     """Prevent exposing a generated paper when the student has not finished an attempt."""
-    if session is None or session.status not in {
-        "completed", "submitted", "auto_submitted", "expired"
-    }:
+    if (
+        session is None
+        or session.started_at is None
+        or session.status not in {"completed", "submitted", "auto_submitted", "expired"}
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="The generated question paper is unavailable because this student has no completed or expired examination attempt.",
