@@ -812,6 +812,19 @@ def add_exam_question(
     if data.topic and data.topic not in tags:
         tags.append(data.topic)
 
+    exam_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+    marks_mode = exam_rules.get("marks_mode")
+    question_marks = data.marks
+    if marks_mode == "question_groups":
+        group_key = f"{data.difficulty.value}|{question_type}"
+        configured_group_marks = exam_rules.get("marks_by_group", {})
+        question_marks = configured_group_marks.get(group_key)
+        if question_marks is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Set examination marks for {group_key.replace('|', ' / ')} before adding this question.",
+            )
+
     question = QuestionBank(
         question_text=data.question_text,
         question_type=question_type,
@@ -819,8 +832,8 @@ def add_exam_question(
         difficulty=data.difficulty.value,
         expected_answer=data.expected_answer,
         model_answer_text=data.model_answer_text,
-        marks=data.marks,
-        negative_marks=data.negative_marks,
+        marks=question_marks,
+        negative_marks=data.negative_marks if exam.negative_marking else 0,
         tags=tags,
         created_by=current_user.id,
     )
