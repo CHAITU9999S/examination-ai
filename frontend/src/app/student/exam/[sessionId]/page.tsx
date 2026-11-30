@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import WebcamPreview from "@/components/WebcamPreview";
+import { analyzeFaceCapture } from "@/lib/analyzeFaceCapture";
 import FaceProctoring from "@/components/FaceProctoring";
 import ImageUpload from "@/components/ImageUpload";
 import { useProctoring } from "@/hooks/useProctoring";
@@ -142,6 +143,13 @@ export default function StudentExamPage() {
   const [prestartStage, setPrestartStage] = useState("face_capture");
   const [faceCaptured, setFaceCaptured] = useState(false);
   const [faceCaptureBusy, setFaceCaptureBusy] = useState(false);
+  const [facePhotoAnalysisStatus, setFacePhotoAnalysisStatus] = useState<"idle" | "analyzing" | "passed" | "failed">("idle");
+  const [showFinalPhotoCapture, setShowFinalPhotoCapture] = useState(false);
+  const [pendingFinalPhoto, setPendingFinalPhoto] = useState<Blob | null>(null);
+  const [pendingFinalPhotoUrl, setPendingFinalPhotoUrl] = useState("");
+  const [finalPhotoAnalysisStatus, setFinalPhotoAnalysisStatus] = useState<"idle" | "analyzing" | "passed" | "failed">("idle");
+  const [finalFaceCaptureBusy, setFinalFaceCaptureBusy] = useState(false);
+  const [finalFacePhotoSaved, setFinalFacePhotoSaved] = useState(false);
   const [pendingFacePhoto, setPendingFacePhoto] = useState<Blob | null>(null);
   const [pendingFacePhotoUrl, setPendingFacePhotoUrl] = useState("");
   const [summarySecondsUntilContinue, setSummarySecondsUntilContinue] = useState(60);
@@ -656,10 +664,6 @@ export default function StudentExamPage() {
   }, [getHeaders, loadPaper, loadRemainingTime, requestExamFullscreen, sessionId, setError]);
 
   const captureFacePhoto = useCallback(() => {
-    if (!faceVerified) {
-      setError("Keep one face clearly visible until face detection confirms your presence.");
-      return;
-    }
     const video = captureVideoRef.current;
     if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
       setError("The webcam frame is not ready. Keep the camera connected and try again.");
@@ -671,35 +675,54 @@ export default function StudentExamPage() {
     const context = canvas.getContext("2d");
     if (!context) { setError("Unable to capture a webcam photo on this device."); return; }
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    setError("");
+    setFacePhotoAnalysisStatus("analyzing");
     canvas.toBlob((photo) => {
       if (!photo) {
+        setFacePhotoAnalysisStatus("failed");
         setError("Unable to create the webcam photo. Please try again.");
         return;
       }
       setPendingFacePhoto(photo);
       setPendingFacePhotoUrl(URL.createObjectURL(photo));
-      setError("");
+      void analyzeFaceCapture(photo).then((result) => {
+        if (result.ok) {
+          setFacePhotoAnalysisStatus("passed");
+          setError("");
+        } else {
+          setFacePhotoAnalysisStatus("failed");
+          setError(result.reason);
+        }
+      });
     }, "image/jpeg", 0.82);
-  }, [faceVerified, setError]);
+  }, [setError]);
 
   const confirmFacePhoto = useCallback(() => {
-    if (!pendingFacePhoto) {
-      setError("Capture your photo before confirming.");
+    if (!pendingFacePhoto || facePhotoAnalysisStatus !== "passed") {
+      setError("Capture a suitable photo before confirming.");
       return;
     }
     void uploadFaceCapture(pendingFacePhoto);
-  }, [pendingFacePhoto, setError, uploadFaceCapture]);
+  }, [pendingFacePhoto, facePhotoAnalysisStatus, setError, uploadFaceCapture]);
 
   const retakeFacePhoto = useCallback(() => {
     setPendingFacePhoto(null);
     setPendingFacePhotoUrl("");
-  }, []);
+    setFacePhotoAnalysisStatus("idle");
+    setError("");
+  }, [setError]);
 
   useEffect(() => {
     return () => {
       if (pendingFacePhotoUrl) URL.revokeObjectURL(pendingFacePhotoUrl);
     };
   }, [pendingFacePhotoUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingFinalPhotoUrl) URL.revokeObjectURL(pendingFinalPhotoUrl);
+    };
+  }, [pendingFinalPhotoUrl]);
 
   const loadQuestionTimer = useCallback(async (questionId: number) => {
     const headers = getHeaders();
@@ -1496,11 +1519,11 @@ export default function StudentExamPage() {
             {prestartStage === "face_capture" && (
               <div className="mt-8 space-y-4">
                 <h2 className="text-xl font-semibold">Face capture</h2>
-                <p className="text-sm leading-6 text-slate-300">Keep only your face visible and look toward the camera. Once one face is detected, click Capture Photo. Review the photo before confirming it.</p>
-                <p className="text-sm text-amber-300">{faceCaptureBusy ? "Saving your confirmed photo..." : pendingFacePhoto ? "Photo captured. Review it before continuing." : faceVerified ? "One face detected. You can now capture your photo." : cameraStream ? "Waiting for one clear face..." : "Allow camera access to continue."}</p>
+                <p className="text-sm leading-6 text-slate-300">Allow camera access, then click Capture Photo. The captured image will be checked before you confirm it.</p>
+                <p className="text-sm text-amber-300">{faceCaptureBusy ? "Saving your confirmed photo..." : facePhotoAnalysisStatus === "analyzing" ? "Checking the captured photo..." : facePhotoAnalysisStatus === "passed" ? "Photo looks suitable. You can confirm and continue." : pendingFacePhoto ? "Photo needs attention. Retake it to continue." : cameraStream ? "Camera ready. Capture your photo when you are ready." : "Allow camera access to continue."}</p>
                 {pendingFacePhotoUrl && <img src={pendingFacePhotoUrl} alt="Captured student face for examination entry" className="max-h-72 w-full rounded-xl border border-white/10 object-contain" />}
-                {!pendingFacePhoto && <button type="button" onClick={captureFacePhoto} disabled={!faceVerified || !cameraStream || faceCaptureBusy} className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">Capture Photo</button>}
-                {pendingFacePhoto && <div className="flex flex-wrap gap-3"><button type="button" onClick={retakeFacePhoto} disabled={faceCaptureBusy} className="rounded-lg border border-white/20 px-5 py-3 text-sm font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-50">Retake Photo</button><button type="button" onClick={confirmFacePhoto} disabled={faceCaptureBusy} className="rounded-lg bg-green-600 px-5 py-3 text-sm font-semibold text-white hover:bg-green-500 disabled:cursor-not-allowed disabled:opacity-50">{faceCaptureBusy ? "Saving Photo..." : "Confirm and Continue"}</button></div>}
+                {!pendingFacePhoto && <button type="button" onClick={captureFacePhoto} disabled={!cameraStream || faceCaptureBusy || facePhotoAnalysisStatus === "analyzing"} className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">Capture Photo</button>}
+                {pendingFacePhoto && <div className="flex flex-wrap gap-3"><button type="button" onClick={retakeFacePhoto} disabled={faceCaptureBusy || facePhotoAnalysisStatus === "analyzing"} className="rounded-lg border border-white/20 px-5 py-3 text-sm font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-50">Retake Photo</button><button type="button" onClick={confirmFacePhoto} disabled={faceCaptureBusy || facePhotoAnalysisStatus !== "passed"} className="rounded-lg bg-green-600 px-5 py-3 text-sm font-semibold text-white hover:bg-green-500 disabled:cursor-not-allowed disabled:opacity-50">{faceCaptureBusy ? "Saving Photo..." : "Confirm and Continue"}</button></div>}
               </div>
             )}
             {prestartStage === "summary" && summary && (
@@ -1578,6 +1601,7 @@ export default function StudentExamPage() {
       onCut={(event) => event.preventDefault()}
       onPaste={(event) => event.preventDefault()}
     >
+      <video ref={captureVideoRef} muted autoPlay playsInline className="hidden" />
       <header className="sticky top-0 z-20 border-b border-white/10 bg-slate-900">
         <div className="mx-auto flex w-full max-w-none flex-wrap items-center justify-between gap-4 px-3 py-4 sm:px-5">
           <div>
@@ -1897,12 +1921,100 @@ export default function StudentExamPage() {
 
               <button
                 type="button"
-                onClick={() => submitExam(false)}
+                onClick={() => {
+                  setShowSubmitConfirmation(false);
+                  setPendingFinalPhoto(null);
+                  setPendingFinalPhotoUrl("");
+                  setFinalPhotoAnalysisStatus("idle");
+                  setFinalFacePhotoSaved(false);
+                  setShowFinalPhotoCapture(true);
+                }}
                 disabled={submitting}
                 className="rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold disabled:opacity-50"
               >
-                {submitting ? "Submitting..." : "Confirm Submit"}
+                Continue to Final Photo
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showFinalPhotoCapture && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-5">
+          <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-slate-900 p-6">
+            <h2 className="text-xl font-bold">Final Examination Photo</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-300">Capture a final photo before submitting your examination. The captured image will be analysed, and you can retake it if needed.</p>
+            {pendingFinalPhotoUrl && <img src={pendingFinalPhotoUrl} alt="Final examination photo preview" className="mt-4 max-h-72 w-full rounded-xl border border-white/10 object-contain" />}
+            <p className="mt-3 text-sm text-amber-300">
+              {finalFaceCaptureBusy ? "Saving your final photo..." : finalPhotoAnalysisStatus === "analyzing" ? "Checking the captured photo..." : finalPhotoAnalysisStatus === "passed" ? "Photo looks suitable. Confirm to submit your examination." : finalPhotoAnalysisStatus === "failed" ? "The photo needs attention. Please retake it." : finalFacePhotoSaved ? "Final photo saved. You can retry exam submission." : "Capture your final photo to continue."}
+            </p>
+            {error && <p role="alert" className="mt-3 rounded-lg bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
+            <div className="mt-5 flex flex-wrap justify-end gap-3">
+              {!pendingFinalPhoto && !finalFacePhotoSaved && <button type="button" onClick={() => {
+                const video = captureVideoRef.current;
+                if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+                  setError("The webcam frame is not ready. Keep the camera connected and try again.");
+                  return;
+                }
+                const canvas = document.createElement("canvas");
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                const context = canvas.getContext("2d");
+                if (!context) { setError("Unable to capture a webcam photo on this device."); return; }
+                context.drawImage(video, 0, 0, canvas.width, canvas.height);
+                setError("");
+                setFinalPhotoAnalysisStatus("analyzing");
+                canvas.toBlob((photo) => {
+                  if (!photo) {
+                    setFinalPhotoAnalysisStatus("failed");
+                    setError("Unable to create the final photo. Please try again.");
+                    return;
+                  }
+                  setPendingFinalPhoto(photo);
+                  setPendingFinalPhotoUrl(URL.createObjectURL(photo));
+                  void analyzeFaceCapture(photo).then((result) => {
+                    if (result.ok) {
+                      setFinalPhotoAnalysisStatus("passed");
+                      setError("");
+                    } else {
+                      setFinalPhotoAnalysisStatus("failed");
+                      setError(result.reason);
+                    }
+                  });
+                }, "image/jpeg", 0.82);
+              }} disabled={!cameraStream || finalFaceCaptureBusy || finalPhotoAnalysisStatus === "analyzing"} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold disabled:opacity-50">Capture Photo</button>}
+              {pendingFinalPhoto && !finalFacePhotoSaved && <button type="button" onClick={() => {
+                setPendingFinalPhoto(null);
+                setPendingFinalPhotoUrl("");
+                setFinalPhotoAnalysisStatus("idle");
+                setError("");
+              }} disabled={finalFaceCaptureBusy || finalPhotoAnalysisStatus === "analyzing"} className="rounded-lg border border-white/20 px-4 py-2 text-sm">Retake Photo</button>}
+              {finalFacePhotoSaved ? (
+                <button type="button" onClick={() => void submitExam(false)} disabled={submitting} className="rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold disabled:opacity-50">{submitting ? "Submitting..." : "Retry Submit"}</button>
+              ) : (
+                <button type="button" onClick={async () => {
+                  if (!pendingFinalPhoto || finalPhotoAnalysisStatus !== "passed") return;
+                  const token = getExamToken();
+                  if (!token) return;
+                  setFinalFaceCaptureBusy(true);
+                  setError("");
+                  try {
+                    const response = await fetch(API_URL + "/exam-sessions/final-face-capture/" + sessionId, {
+                      method: "POST",
+                      headers: { Authorization: "Bearer " + token, "Content-Type": "image/jpeg" },
+                      body: pendingFinalPhoto,
+                      cache: "no-store",
+                    });
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok) throw new Error(data.detail || "Unable to save the final photo.");
+                    setFinalFacePhotoSaved(true);
+                    await submitExam(false);
+                  } catch (captureError) {
+                    setError(captureError instanceof Error ? captureError.message : "Unable to save the final photo.");
+                  } finally {
+                    setFinalFaceCaptureBusy(false);
+                  }
+                }} disabled={!pendingFinalPhoto || finalPhotoAnalysisStatus !== "passed" || finalFaceCaptureBusy || submitting} className="rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold disabled:opacity-50">{finalFaceCaptureBusy ? "Saving..." : "Confirm and Submit"}</button>
+              )}
             </div>
           </div>
         </div>
