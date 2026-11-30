@@ -189,9 +189,18 @@ function StudentExaminationsPageContent() {
                   {attemptedExams.map((attempt) => {
                     const reportStatus = String(attempt.session_status || attempt.status_label || "").toLowerCase().replaceAll(" ", "_");
                     const reportAvailable = Boolean(
-                      attempt.is_taken &&
                       attempt.session_id &&
-                      (attempt.submitted_at || ["completed", "submitted", "auto_submitted", "expired"].includes(reportStatus))
+                      (
+                        (
+                          attempt.is_taken &&
+                          (attempt.submitted_at || ["completed", "submitted", "auto_submitted", "expired"].includes(reportStatus))
+                        ) ||
+                        (
+                          reportStatus === "expired" &&
+                          attempt.exam_end_time &&
+                          new Date(attempt.exam_end_time).getTime() <= Date.now()
+                        )
+                      )
                     );
 
                     if (scope === "global" && !reportAvailable) {
