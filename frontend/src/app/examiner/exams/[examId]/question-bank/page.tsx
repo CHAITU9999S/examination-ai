@@ -139,7 +139,7 @@ export default function ExamQuestionBankPage() {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[] } | null>(null);
+  const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[]; solutionIssueIndexes: number[] } | null>(null);
   const [configurationSolution, setConfigurationSolution] = useState<{ issueIndex: number; explanation: string; changes: string[]; totalQuestions: number; selectionRules: Record<string, unknown> } | null>(null);
 
   const getHeaders = useCallback(() => {
@@ -669,6 +669,7 @@ export default function ExamQuestionBankPage() {
         message: data.message || "Paper validation completed.",
         issues: Array.isArray(data.issues) ? data.issues : [],
         suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
+        solutionIssueIndexes: Array.isArray(data.solution_issue_indexes) ? data.solution_issue_indexes : [],
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to validate the question paper.");
@@ -1085,7 +1086,7 @@ export default function ExamQuestionBankPage() {
                 <ul className="mt-2 space-y-2">{validationResult.issues.map((issue, index) => (
                   <li key={index} className="rounded-lg border border-white/10 bg-slate-800/50 p-3">
                     <p>{issue}</p>
-                    <button type="button" onClick={() => void generateConfigurationSolution(index)} disabled={working} className="mt-2 rounded-lg border border-cyan-500/40 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50">Generate solution for this issue</button>
+                    {validationResult.solutionIssueIndexes.includes(index) && <button type="button" onClick={() => void generateConfigurationSolution(index)} disabled={working} className="mt-2 rounded-lg border border-cyan-500/40 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50">Generate solution for this issue</button>}
                   </li>
                 ))}</ul>
               </div>}
@@ -1103,7 +1104,7 @@ export default function ExamQuestionBankPage() {
               <ul className="mt-3 list-disc space-y-1 pl-5 text-slate-200">
                 {configurationSolution.changes.map((change, index) => <li key={index}>{change}</li>)}
               </ul>
-              <p className="mt-3 text-xs text-slate-400">No changes have been saved yet. Apply only if you approve these updates.</p>
+              <p className="mt-3 text-xs text-slate-400">No changes have been saved yet. Changing question counts can also change the paper maximum marks. Review the updated marks after applying, then validate again.</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" onClick={() => void applyConfigurationSolution()} disabled={working} className="rounded-lg bg-cyan-600 px-4 py-2 font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">{working ? "Applying..." : "Apply Solution"}</button>
                 <button type="button" onClick={() => setConfigurationSolution(null)} disabled={working} className="rounded-lg border border-white/20 px-4 py-2 text-slate-200 hover:bg-white/5 disabled:opacity-50">Cancel</button>
