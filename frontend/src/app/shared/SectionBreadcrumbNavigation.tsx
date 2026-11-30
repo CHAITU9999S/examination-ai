@@ -22,7 +22,7 @@ const adminSectionLabels: Record<string, string> = {
   examinations: "Examinations",
 };
 
-function adminBreadcrumbs(pathname: string): Breadcrumbs | null {
+function adminBreadcrumbs(pathname: string, routeQuery: { scope: string; returnTo: string }): Breadcrumbs | null {
   const sectionMatch = pathname.match(/^\/admin\/sections\/([^/]+)$/);
   if (sectionMatch) {
     const section = sectionMatch[1];
@@ -42,6 +42,40 @@ function adminBreadcrumbs(pathname: string): Breadcrumbs | null {
   if (pathname === "/admin/schedules") return { ancestors: [ADMIN_USERS, { href: "/admin/sections/students", label: "Students" }], current: "Student Schedule" };
   if (pathname === "/admin/performance") return { ancestors: [ADMIN_USERS, { href: "/admin/sections/students", label: "Students" }], current: "Student Tracking" };
   if (pathname === "/admin/student-performance") return { ancestors: [ADMIN_USERS, { href: "/admin/sections/students", label: "Students" }], current: "Student Performance" };
+  const studentExaminations = pathname.match(/^\\/admin\\/student-examinations\\/(\\d+)$/);
+  if (studentExaminations) {
+    const studentId = studentExaminations[1];
+    if (routeQuery.scope === "schedule") {
+      return { ancestors: [ADMIN_USERS, { href: "/admin/sections/students", label: "Students" }, { href: "/admin/schedules", label: "Student Schedule" }], current: "Student Examinations" };
+    }
+    if (routeQuery.scope === "global") {
+      return { ancestors: [ADMIN_USERS, { href: "/admin/sections/students", label: "Students" }, { href: "/admin/student-performance", label: "Student Performance" }], current: "Student Examinations" };
+    }
+    return { ancestors: [ADMIN_EXAMS, { href: "/admin/performance", label: "Student Tracking" }], current: "Student Examinations" };
+  }
+
+  const scheduleExamDetails = pathname.match(/^\\/admin\\/student-schedule\\/(\\d+)\\/(\\d+)$/);
+  if (scheduleExamDetails) {
+    const studentId = scheduleExamDetails[1];
+    return {
+      ancestors: [ADMIN_USERS, { href: "/admin/sections/students", label: "Students" }, { href: "/admin/schedules", label: "Student Schedule" }, { href: `/admin/student-examinations/${studentId}?scope=schedule`, label: "Student Examinations" }],
+      current: "Examination Details",
+    };
+  }
+
+  const studentReport = pathname.match(/^\\/admin\\/student-performance-report\\/(\\d+)\\/(\\d+)$/);
+  if (studentReport) {
+    const studentId = studentReport[2];
+    const returnTo = routeQuery.returnTo.startsWith("/admin/") && !routeQuery.returnTo.startsWith("//")
+      ? routeQuery.returnTo
+      : `/admin/student-examinations/${studentId}?scope=global`;
+    const fromSchedule = returnTo.includes("scope=schedule");
+    const ancestors: Crumb[] = fromSchedule
+      ? [ADMIN_USERS, { href: "/admin/sections/students", label: "Students" }, { href: "/admin/schedules", label: "Student Schedule" }, { href: returnTo, label: "Student Examinations" }]
+      : [ADMIN_USERS, { href: "/admin/sections/students", label: "Students" }, { href: "/admin/student-performance", label: "Student Performance" }, { href: returnTo, label: "Student Examinations" }];
+    return { ancestors, current: "Examination Report" };
+  }
+
   if (pathname === "/admin/questions") return { ancestors: [ADMIN_BANKS], current: "Questions" };
   if (pathname === "/admin/exams") return { ancestors: [ADMIN_EXAMS], current: "Examinations" };
 
@@ -151,6 +185,7 @@ function studentBreadcrumbs(pathname: string): Breadcrumbs | null {
 export default function SectionBreadcrumbNavigation() {
   const pathname = usePathname() || "";
   const [role, setRole] = useState("examiner");
+  const [routeQuery, setRouteQuery] = useState({ scope: "tracking", returnTo: "" });
 
   useEffect(() => {
     try {
@@ -160,6 +195,11 @@ export default function SectionBreadcrumbNavigation() {
     } catch {
       setRole("examiner");
     }
+    const params = new URLSearchParams(window.location.search);
+    setRouteQuery({
+      scope: params.get("scope") || "tracking",
+      returnTo: params.get("return_to") || "",
+    });
   }, [pathname]);
 
   if (
@@ -184,7 +224,7 @@ export default function SectionBreadcrumbNavigation() {
 
   const breadcrumbs =
     pathname.startsWith("/admin/")
-      ? adminBreadcrumbs(pathname)
+      ? adminBreadcrumbs(pathname, routeQuery)
       : pathname.startsWith("/student/")
         ? studentBreadcrumbs(pathname)
         : pathname.startsWith("/staff/")
