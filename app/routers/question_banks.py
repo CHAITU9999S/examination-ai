@@ -362,7 +362,7 @@ def copy_selected_bank_questions_to_exam(
             configured_group_marks = rules.get("marks_by_group") or {}
             effective_marks = (
                 configured_group_marks.get(group_key, float(source.marks or 1.0))
-                if rules.get("marks_mode") == "question_groups" and isinstance(configured_group_marks, dict)
+                if isinstance(configured_group_marks, dict) and group_key in configured_group_marks
                 else float(source.marks or 1.0)
             )
             copied = Question(
