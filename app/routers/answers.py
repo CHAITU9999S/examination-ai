@@ -238,8 +238,8 @@ def get_active_session_for_update(
     now = datetime.utcnow()
 
     if (
-        session.expires_at is None
-        or now >= session.expires_at
+        session.expires_at is not None
+        and now >= session.expires_at
     ):
         try:
             session.status = "submitted"
@@ -540,8 +540,8 @@ def get_saved_answers(
         )
 
     if (
-        session.expires_at is None
-        or datetime.utcnow() >= session.expires_at
+        session.expires_at is not None
+        and datetime.utcnow() >= session.expires_at
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -1226,8 +1226,10 @@ def get_exam_question_image(
 
     if (
         session.status != "in_progress"
-        or session.expires_at is None
-        or datetime.utcnow() >= session.expires_at
+        or (
+            session.expires_at is not None
+            and datetime.utcnow() >= session.expires_at
+        )
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
