@@ -2029,7 +2029,7 @@ def generate_exam_configuration_solution(
     db: Session = Depends(get_db),
     current_user=Depends(require_role("examiner", "admin")),
 ):
-    """Generate a safe, read-only proposal for one question-count validation issue."""
+    """Generate a read-only proposal that can make an exact paper possible."""
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
@@ -2040,7 +2040,9 @@ def generate_exam_configuration_solution(
 
     rows = db.query(QuestionBank).join(
         ExamQuestion, ExamQuestion.question_id == QuestionBank.id
-    ).filter(ExamQuestion.exam_id == exam_id).all()
+    ).filter(ExamQuestion.exam_id == exam_id).order_by(
+        ExamQuestion.question_order.asc(), ExamQuestion.id.asc()
+    ).all()
     rules = dict(exam.selection_rules) if isinstance(exam.selection_rules, dict) else {}
     group_counts = dict(rules.get("group_counts") or {})
     available_by_group = {}
@@ -2048,81 +2050,215 @@ def generate_exam_configuration_solution(
         question_type = getattr(question.question_type, "value", question.question_type)
         difficulty = getattr(question.difficulty, "value", question.difficulty)
         key = f"{str(difficulty).casefold()}|{question_type}"
-        available_by_group[key] = available_by_group.get(key, 0) + 1
+        available_by_group.setdefault(key, []).append(question)
 
     required_questions = int(exam.total_questions or sum(group_counts.values()) or len(rows))
-    issue_messages = []
+    count_issues = []
     if len(rows) < required_questions:
-        issue_messages.append("total")
+        count_issues.append("total")
     for key, required in group_counts.items():
-        if isinstance(required, int) and required > available_by_group.get(key, 0):
-            issue_messages.append(key)
+        if isinstance(required, int) and required > len(available_by_group.get(key, [])):
+            count_issues.append(key)
 
-    if data.issue_index >= len(issue_messages):
-        raise HTTPException(
-            status_code=409,
-            detail="This issue does not have a safe automatic solution. Review the validation guidance and adjust the settings manually.",
-        )
-    if exam.total_marks is not None:
-        raise HTTPException(
-            status_code=409,
-            detail="The system will not change question counts when a fixed Total Marks value is configured, because that could change the exact marks requirement. Add suitable questions or review the marks manually.",
-        )
-
-    selected_issue = issue_messages[data.issue_index]
-    if selected_issue == "total":
-        if group_counts:
+    # Keep the existing question-shortage solution behaviour.
+    if data.issue_index < len(count_issues):
+        if exam.total_marks is not None:
             raise HTTPException(
                 status_code=409,
-                detail="The total question shortage is controlled by the configured question groups. Generate a solution for the affected group instead.",
+                detail="The system will not reduce question counts while a fixed Total Marks value is configured. Add suitable questions or review Total Marks manually.",
             )
-        proposed_total = len(rows)
-        if proposed_total <= 0:
-            raise HTTPException(status_code=409, detail="Add at least one eligible question before generating a solution.")
-        explanation = f"Reduce Total Questions from {required_questions} to {proposed_total}, matching the {len(rows)} questions currently assigned."
-        changes = [f"Total Questions: {required_questions} → {proposed_total}"]
+        selected_issue = count_issues[data.issue_index]
+        proposed_rules = dict(rules)
+        proposed_groups = dict(group_counts)
+        if selected_issue == "total":
+            if group_counts:
+                raise HTTPException(status_code=409, detail="The total question shortage is controlled by configured question groups. Generate a solution for the affected group instead.")
+            proposed_total = len(rows)
+            if proposed_total <= 0:
+                raise HTTPException(status_code=409, detail="Add at least one eligible question before generating a solution.")
+            explanation = f"Reduce Total Questions from {required_questions} to {proposed_total}, matching the questions currently assigned."
+            changes = [f"Total Questions: {required_questions} → {proposed_total}"]
+        else:
+            available = len(available_by_group.get(selected_issue, []))
+            current_count = int(proposed_groups[selected_issue])
+            if available <= 0:
+                raise HTTPException(status_code=409, detail=f"No {selected_issue.replace('|', ' ').upper()} questions are available. Add suitable questions before changing this group.")
+            proposed_groups[selected_issue] = available
+            proposed_total = sum(int(value) for value in proposed_groups.values())
+            proposed_rules["group_counts"] = proposed_groups
+            explanation = f"Reduce the {selected_issue.replace('|', ' ').upper()} group from {current_count} to {available}, matching the available questions."
+            changes = [
+                f"{selected_issue.replace('|', ' ').upper()} questions: {current_count} → {available}",
+                f"Total Questions: {required_questions} → {proposed_total}",
+            ]
+        proposed_marks = None
     else:
-        available = available_by_group.get(selected_issue, 0)
-        current_count = int(group_counts[selected_issue])
-        if available <= 0:
-            raise HTTPException(status_code=409, detail=f"No {selected_issue.replace('|', ' ').upper()} questions are available. Add suitable questions before changing this group.")
-        group_counts[selected_issue] = available
-        proposed_total = sum(int(value) for value in group_counts.values())
-        if proposed_total <= 0:
-            raise HTTPException(status_code=409, detail="The proposed paper must contain at least one question.")
-        rules["group_counts"] = group_counts
-        explanation = f"Reduce the {selected_issue.replace('|', ' ').upper()} group from {current_count} to {available}, which matches the available questions. Total Questions will be updated to {proposed_total}."
-        changes = [
-            f"{selected_issue.replace('|', ' ').upper()} questions: {current_count} → {available}",
-            f"Total Questions: {required_questions} → {proposed_total}",
-        ]
+        # For an exact-marks validation issue, first try to keep the requested
+        # question count and total marks by finding another valid group mix.
+        try:
+            generate_session_question_ids(exam=exam, student_id=2147483647, db=db)
+        except ValueError as generation_error:
+            message = str(generation_error).casefold()
+            if "total marks" not in message and "exactly" not in message and "maximum marks" not in message:
+                raise HTTPException(status_code=409, detail=f"No safe automatic solution is available for this issue: {generation_error}")
+        else:
+            raise HTTPException(status_code=409, detail="The paper can already be generated. Validate the latest configuration again.")
 
-    if selected_issue == "total":
-        rules = dict(rules)
+        if exam.total_marks is None:
+            raise HTTPException(status_code=409, detail="This issue is not an exact Total Marks problem. Review the validation suggestions.")
+
+        target_cents = round(float(exam.total_marks) * 100)
+        if target_cents <= 0 or not math.isclose(target_cents / 100, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
+            raise HTTPException(status_code=409, detail="Total Marks must be positive and contain no more than two decimal places before a solution can be generated.")
+
+        def effective_mark_cents(question):
+            question_type = getattr(question.question_type, "value", question.question_type)
+            difficulty = getattr(question.difficulty, "value", question.difficulty)
+            group_key = f"{difficulty}|{question_type}"
+            individual = rules.get("question_marks")
+            group_marks = rules.get("marks_by_group")
+            if isinstance(individual, dict) and individual:
+                value = individual.get(str(question.id), question.marks or 0)
+            elif isinstance(group_marks, dict):
+                value = group_marks.get(group_key, question.marks or 0)
+            else:
+                value = question.marks or 0
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                raise HTTPException(status_code=409, detail=f"Question {question.id} has invalid or missing maximum marks. Correct its marks before generating a solution.")
+            cents = round(float(value) * 100)
+            if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001):
+                raise HTTPException(status_code=409, detail=f"Question {question.id} has marks with more than two decimal places. Correct its marks before generating a solution.")
+            return cents
+
+        eligible = list(rows)
+        if rules.get("difficulty") and not rules.get("difficulty_counts") and not rules.get("question_type_counts"):
+            eligible = [q for q in eligible if getattr(q.difficulty, "value", q.difficulty) == rules["difficulty"]]
+        if required_questions <= 0 or required_questions > len(eligible):
+            raise HTTPException(status_code=409, detail="There are not enough eligible questions to build a paper with the configured question count.")
+
+        # A bounded subset-sum search uses integer cents to avoid floating-point
+        # errors. It stores one deterministic question combination per state.
+        def find_exact_subset(target, count):
+            states = {(0, 0): ()}
+            for question in eligible:
+                cents = effective_mark_cents(question)
+                for (selected_count, amount), selected_ids in list(states.items()):
+                    if selected_count >= count or amount + cents > target:
+                        continue
+                    key = (selected_count + 1, amount + cents)
+                    if key not in states:
+                        states[key] = selected_ids + (question.id,)
+                if len(states) > 150000:
+                    return None
+            return states.get((count, target))
+
+        selected_ids = find_exact_subset(target_cents, required_questions)
+        proposed_rules = dict(rules)
+        proposed_total = required_questions
+        proposed_marks = float(exam.total_marks)
+        if selected_ids is not None and group_counts:
+            # Keep the exact total marks and number of questions, changing only
+            # the configured group mix to match a feasible eligible subset.
+            proposed_groups = {}
+            question_by_id = {q.id: q for q in eligible}
+            for question_id in selected_ids:
+                question = question_by_id[question_id]
+                question_type = getattr(question.question_type, "value", question.question_type)
+                difficulty = getattr(question.difficulty, "value", question.difficulty)
+                key = f"{str(difficulty).casefold()}|{question_type}"
+                proposed_groups[key] = proposed_groups.get(key, 0) + 1
+            proposed_rules["group_counts"] = proposed_groups
+            explanation = f"Keep {required_questions} questions and Total Marks at {proposed_marks:g}. The system found an eligible combination with a different question-type/difficulty distribution."
+            changes = [
+                "Total Questions: unchanged",
+                f"Total Marks: unchanged at {proposed_marks:g}",
+                "Question group counts: " + ", ".join(f"{key.replace('|', ' / ')} = {value}" for key, value in sorted(proposed_groups.items())),
+            ]
+        else:
+            # If the exact requested marks cannot be reached with any available
+            # group mix, preserve the creator's group counts and find the nearest
+            # attainable total for that exact count/distribution.
+            if group_counts:
+                grouped_options = []
+                for group_key, required in sorted(group_counts.items()):
+                    if not isinstance(required, int) or required < 0:
+                        raise HTTPException(status_code=409, detail="Configured question-group counts are invalid. Correct them manually.")
+                    pool = available_by_group.get(group_key, [])
+                    if required > len(pool):
+                        raise HTTPException(status_code=409, detail=f"Not enough questions are available in {group_key}. Add questions before changing Total Marks.")
+                    group_states = {(0, 0): ()}
+                    for question in pool:
+                        cents = effective_mark_cents(question)
+                        for (n, amount), ids in list(group_states.items()):
+                            if n < required:
+                                key = (n + 1, amount + cents)
+                                if key not in group_states:
+                                    group_states[key] = ids + (question.id,)
+                        if len(group_states) > 150000:
+                            raise HTTPException(status_code=409, detail="The question bank is too large for a safe automatic marks proposal. Review the marks manually.")
+                    options = {amount: ids for (n, amount), ids in group_states.items() if n == required}
+                    if not options:
+                        raise HTTPException(status_code=409, detail=f"The configured group {group_key} cannot supply its required question count.")
+                    grouped_options.append(options)
+                combined = {0: ()}
+                for options in grouped_options:
+                    next_combined = {}
+                    for old_amount, old_ids in combined.items():
+                        for amount, ids in options.items():
+                            total = old_amount + amount
+                            if total not in next_combined:
+                                next_combined[total] = old_ids + ids
+                    combined = next_combined
+                    if len(combined) > 150000:
+                        raise HTTPException(status_code=409, detail="The question bank has too many possible mark combinations for a safe automatic proposal. Review Total Marks manually.")
+                possible_totals = [amount for amount, ids in combined.items() if len(ids) == required_questions]
+            else:
+                # No group counts were requested: calculate attainable totals
+                # from any eligible combination of the configured size.
+                states = {(0, 0): ()}
+                for question in eligible:
+                    cents = effective_mark_cents(question)
+                    for (n, amount), ids in list(states.items()):
+                        if n < required_questions:
+                            key = (n + 1, amount + cents)
+                            if key not in states:
+                                states[key] = ids + (question.id,)
+                    if len(states) > 150000:
+                        raise HTTPException(status_code=409, detail="The question bank has too many possible mark combinations for a safe automatic proposal. Review Total Marks manually.")
+                possible_totals = [amount for (n, amount), ids in states.items() if n == required_questions]
+            if not possible_totals:
+                raise HTTPException(status_code=409, detail="No valid question combination can be generated from the currently assigned questions. Add or correct eligible questions first.")
+            nearest_cents = min(possible_totals, key=lambda amount: (abs(amount - target_cents), amount))
+            if nearest_cents <= 0:
+                raise HTTPException(status_code=409, detail="The available questions do not produce a positive paper maximum.")
+            proposed_marks = nearest_cents / 100
+            explanation = f"Keep the configured {required_questions} questions and current question-group counts. The nearest achievable paper maximum using the saved question marks is {proposed_marks:g}, rather than {float(exam.total_marks):g}."
+            changes = [
+                f"Total Questions: unchanged at {required_questions}",
+                "Question group counts: unchanged",
+                f"Total Marks: {float(exam.total_marks):g} → {proposed_marks:g}",
+            ]
+
     try:
         validate_exam_config(
-            exam.duration_minutes,
-            exam.start_time,
-            exam.end_time,
-            rules,
-            proposed_total,
-            exam.gaze_tracking_sensitivity,
-            exam.max_tab_switch_warnings,
+            exam.duration_minutes, exam.start_time, exam.end_time,
+            proposed_rules, proposed_total,
+            exam.gaze_tracking_sensitivity, exam.max_tab_switch_warnings,
         )
         original_total = exam.total_questions
+        original_marks = exam.total_marks
         original_rules = exam.selection_rules
         try:
             exam.total_questions = proposed_total
-            exam.selection_rules = rules
+            exam.total_marks = proposed_marks
+            exam.selection_rules = proposed_rules
             generate_session_question_ids(exam=exam, student_id=2147483647, db=db)
         finally:
             exam.total_questions = original_total
+            exam.total_marks = original_marks
             exam.selection_rules = original_rules
     except ValueError as error:
-        raise HTTPException(
-            status_code=409,
-            detail=f"The proposed change does not produce a valid paper: {error}. Please review the settings manually.",
-        )
+        raise HTTPException(status_code=409, detail=f"The proposed change does not produce a valid paper: {error}. Please review the settings manually.")
 
     return {
         "exam_id": exam_id,
@@ -2131,7 +2267,8 @@ def generate_exam_configuration_solution(
         "changes": changes,
         "proposed_configuration": {
             "total_questions": proposed_total,
-            "selection_rules": rules,
+            "total_marks": proposed_marks,
+            "selection_rules": proposed_rules,
         },
         "message": "Solution generated. Nothing has been changed yet. Review the proposed changes and apply them only if you approve.",
     }
@@ -2191,6 +2328,8 @@ def validate_exam_question_configuration(
         except ValueError as error:
             generation_error = str(error)
             issues.append(generation_error)
+            if ("total marks" in generation_error.casefold() or "exactly" in generation_error.casefold() or "maximum marks" in generation_error.casefold()) and exam.total_marks is not None:
+                solution_issue_indexes.append(len(issues) - 1)
             message = generation_error.casefold()
             if "total marks" in message or "exactly" in message or "maximum marks" in message:
                 suggestions.extend([
