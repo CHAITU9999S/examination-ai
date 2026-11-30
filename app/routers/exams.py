@@ -1854,7 +1854,16 @@ def configure_question_negative_marks(
     ).first()
     if question is None:
         raise HTTPException(status_code=404, detail="Question is not in this examination bank.")
-    question.negative_marks = data.negative_marks
+    if not exam.negative_marking and data.negative_marks != 0:
+        raise HTTPException(
+            status_code=409,
+            detail="Enable negative marking in Examination Settings before configuring question penalties.",
+        )
+    rules = dict(exam.selection_rules or {}) if isinstance(exam.selection_rules, dict) else {}
+    negative_overrides = dict(rules.get("negative_marks_by_question") or {})
+    negative_overrides[str(question_id)] = data.negative_marks
+    rules["negative_marks_by_question"] = negative_overrides
+    exam.selection_rules = rules
     _audit_exam_action(db, current_user.id, "exam_question_negative_marks_configured", {
         "exam_id": exam_id,
         "question_id": question_id,
@@ -1865,7 +1874,7 @@ def configure_question_negative_marks(
     return {
         "exam_id": exam_id,
         "question_id": question_id,
-        "negative_marks": question.negative_marks,
+        "negative_marks": data.negative_marks,
         "negative_marking_enabled": bool(exam.negative_marking),
     }
 
