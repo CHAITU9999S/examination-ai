@@ -16,7 +16,7 @@ from app.models import (
     Result,
 )
 from app.services.subjective_grading import auto_generate_ai_suggestions
-from app.services.exam_marks import get_question_maximum_marks
+from app.services.exam_marks import get_question_maximum_marks, get_question_negative_marks
 
 
 # ==========================================
@@ -180,11 +180,7 @@ def evaluate_objective_answer(
         else None
     )
 
-    negative_marks = (
-        float(question.negative_marks or 0)
-        if exam is not None and exam.negative_marking
-        else 0.0
-    )
+    negative_marks = get_question_negative_marks(exam, question)
 
     selected_ids = _parse_selected_option_ids(
         answer.answer_text,
