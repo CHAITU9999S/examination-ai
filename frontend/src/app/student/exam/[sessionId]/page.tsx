@@ -19,6 +19,13 @@ import { useParams, useRouter } from "next/navigation";
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+function getRequestErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof TypeError && /fetch/i.test(error.message)) {
+    return "Could not connect to the ExamGuard AI server. Check your internet connection and try again.";
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
 interface ExamOption {
   id: number;
   option_text: string;
@@ -343,7 +350,7 @@ export default function StudentExamPage() {
       setPaper((current) => current ? { ...current, status: "not_started", prestart_stage: "summary", face_captured: true } : current);
       setMessage("Face capture saved. Your examination summary has started.");
     } catch (captureError) {
-      setError(captureError instanceof Error ? captureError.message : "Unable to save the face capture. Please retry.");
+      setError(getRequestErrorMessage(captureError, "Unable to save the face capture. Please retry."));
     } finally {
       setFaceCaptureBusy(false);
     }
@@ -991,11 +998,7 @@ export default function StudentExamPage() {
     } catch (err) {
       submittedRef.current = false;
 
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to submit examination."
-      );
+      setError(getRequestErrorMessage(err, "Unable to submit examination."));
     } finally {
       setSubmitting(false);
     }
@@ -2009,7 +2012,7 @@ export default function StudentExamPage() {
                     setFinalFacePhotoSaved(true);
                     await submitExam(false);
                   } catch (captureError) {
-                    setError(captureError instanceof Error ? captureError.message : "Unable to save the final photo.");
+                    setError(getRequestErrorMessage(captureError, "Unable to save the final photo."));
                   } finally {
                     setFinalFaceCaptureBusy(false);
                   }
