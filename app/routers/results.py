@@ -11,7 +11,6 @@ from app.services.exam_marks import get_question_maximum_marks
 from app.dependencies import get_current_user
 from app.models import Answer, Exam, ExamAssignment, ExamSession, Option, QuestionBank, Result, User
 from app.services.exam_config import normalize_to_naive_utc
-from app.services.session_service import generate_session_question_ids
 
 
 router = APIRouter(
