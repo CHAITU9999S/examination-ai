@@ -230,6 +230,30 @@ def test_correct_mcq_answer_receives_full_marks(
     assert marks == pytest.approx(2.0)
 
 
+def test_total_marks_question_override_is_used_without_changing_question_bank_marks(
+    db_session,
+    evaluation_data,
+):
+    data = evaluation_data
+    data["exam"].total_marks = 4
+    data["exam"].selection_rules = {
+        "marks_mode": "total",
+        "question_marks": {str(data["mcq"].id): 4},
+    }
+    db_session.commit()
+    answer = create_answer(
+        db_session,
+        data["session"],
+        data["mcq"],
+        option_ids=[data["mcq_correct"].id],
+    )
+
+    marks = evaluate_objective_answer(db_session, data["mcq"], answer)
+
+    assert marks == pytest.approx(4.0)
+    assert data["mcq"].marks == pytest.approx(2.0)
+
+
 def test_wrong_mcq_answer_receives_negative_marks(
     db_session,
     evaluation_data,
