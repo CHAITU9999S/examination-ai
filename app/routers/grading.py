@@ -891,6 +891,8 @@ def get_session_answer_review(
             "answer_image_url": f"/grading/answers/{answer.id}/image" if answer is not None and (answer.image_data or answer.image_path) else None,
             "ai_suggested_marks": answer.ai_suggested_marks if answer is not None else None,
             "ai_justification": answer.ai_justification if answer is not None else None,
+            "ai_matched_points": (answer.ai_matched_points or []) if answer is not None else [],
+            "ai_missed_points": (answer.ai_missed_points or []) if answer is not None else [],
             "awarded_marks": current_marks,
             "evaluation_count": min(evaluation_count, 3),
             "evaluation_history": [
