@@ -1514,6 +1514,41 @@ def test_exam_creator_can_set_negative_marks_for_each_exam_question(client, db_s
 
 
 
+def test_question_negative_marks_cannot_be_configured_when_exam_negative_marking_is_disabled(client, db_session):
+    creator = create_user(db_session, "examiner", "negative_marking_disabled@test.com")
+    exam = Exam(
+        title="No Negative Marking",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        negative_marking=False,
+        created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="No penalty question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=2,
+        negative_marks=0,
+        created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1))
+    db_session.commit()
+
+    response = client.patch(
+        f"/exams/{exam.id}/questions/{question.id}/negative-marks",
+        json={"negative_marks": 0.5},
+        headers=get_auth_headers(creator),
+    )
+
+    assert response.status_code == 409
+    assert "Enable negative marking" in response.json()["detail"]
+    assert question.negative_marks == 0
+
+
 def test_adding_questions_from_another_bank_preserves_existing_exam_pool(client, db_session):
     creator = create_user(db_session, "examiner", "append_bank_creator@test.com")
     bank_owner = create_user(db_session, "examiner", "append_bank_owner@test.com")
