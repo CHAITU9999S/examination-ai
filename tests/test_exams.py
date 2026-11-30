@@ -1509,7 +1509,8 @@ def test_exam_creator_can_set_negative_marks_for_each_exam_question(client, db_s
     assert response.status_code == 200
     assert response.json()["negative_marks"] == 0.75
     db_session.refresh(question)
-    assert question.negative_marks == 0.75
+    assert question.negative_marks == 0
+    assert exam.selection_rules["negative_marks_by_question"][str(question.id)] == 0.75
 
 
 
@@ -2499,7 +2500,8 @@ def test_total_marks_mode_saves_individual_question_marks_and_blocks_invalid_pap
     )
     assert response.status_code == 200
     db_session.refresh(question)
-    assert question.marks == 5
+    assert question.marks == 2
+    assert exam.selection_rules["question_marks"][str(question.id)] == 5
 
     validation = client.get(
         f"/exams/{exam.id}/validate-configuration",
