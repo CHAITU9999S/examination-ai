@@ -161,14 +161,14 @@ export default function ExaminerDashboardPage() {
           <h2 className="mb-5 text-xl font-bold">Examination Overview</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
-              { label: "All Question Banks", value: overview.allQuestionBanks },
-              { label: "My Question Banks", value: overview.myQuestionBanks },
-              { label: "Examinations Created", value: overview.myExaminations },
-              { label: "Evaluations Completed", value: overview.evaluationCompleted },
+              { label: "All Question Banks", value: overview.allQuestionBanks, countColor: "text-cyan-300" },
+              { label: "My Question Banks", value: overview.myQuestionBanks, countColor: "text-emerald-300" },
+              { label: "Examinations Created", value: overview.myExaminations, countColor: "text-violet-300" },
+              { label: "Evaluations Completed", value: overview.evaluationCompleted, countColor: "text-amber-300" },
             ].map((item) => (
               <article key={item.label} className="rounded-xl border border-white/10 bg-slate-900 p-6">
                 <p className="text-sm text-slate-400">{item.label}</p>
-                <p className="mt-3 text-3xl font-bold tabular-nums">{item.value.toLocaleString()}</p>
+                <p className={`mt-3 text-3xl font-bold tabular-nums ${item.countColor}`}>{item.value.toLocaleString()}</p>
               </article>
             ))}
           </div>
