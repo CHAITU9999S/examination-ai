@@ -189,7 +189,7 @@ function StudentExaminationsPageContent() {
                     <Link
                       key={attempt.assignment_id}
                       href={scope === "schedule"
-                        ? attempt.is_taken && attempt.session_id
+                        ? attempt.submitted_at && attempt.session_id
                           ? `/admin/student-performance-report/${attempt.exam_id}/${studentId}?return_to=${encodeURIComponent(`/admin/student-examinations/${studentId}?scope=schedule`)}`
                           : `/admin/student-schedule/${studentId}/${attempt.exam_id}`
                         : attempt.is_taken && attempt.session_id
@@ -208,7 +208,7 @@ function StudentExaminationsPageContent() {
                         <span className="text-sm font-semibold text-cyan-300">{attempt.result_published && attempt.obtained_marks !== null && attempt.obtained_marks !== undefined
                           ? `${attempt.obtained_marks} / ${attempt.total_marks} marks`
                           : scope === "schedule"
-                            ? attempt.is_taken && attempt.session_id ? "View examination report" : "View examination details"
+                            ? attempt.submitted_at && attempt.session_id ? "View examination report" : "View examination details"
                             : "View performance report"} →</span>
                       </span>
                     </Link>
