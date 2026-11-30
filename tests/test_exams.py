@@ -2771,6 +2771,7 @@ def test_configuration_solution_is_preview_only_and_reduces_only_selected_group(
     )
     assert validation.status_code == 200
     assert len(validation.json()["issues"]) == 2
+    assert validation.json()["solution_issue_indexes"] == [1]
 
     solution = client.post(
         f"/exams/{exam.id}/configuration-solution",
