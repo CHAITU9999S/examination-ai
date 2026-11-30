@@ -35,6 +35,7 @@ async function getFaceDetector() {
       throw error;
     });
   }
+  if (!detectorPromise) throw new Error("The photo analyser could not start on this device.");
   return detectorPromise;
 }
 
