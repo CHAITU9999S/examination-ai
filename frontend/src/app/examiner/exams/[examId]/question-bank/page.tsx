@@ -140,6 +140,7 @@ export default function ExamQuestionBankPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[] } | null>(null);
+  const [configurationSolution, setConfigurationSolution] = useState<{ issueIndex: number; explanation: string; changes: string[]; totalQuestions: number; selectionRules: Record<string, unknown> } | null>(null);
 
   const getHeaders = useCallback(() => {
     const token = localStorage.getItem("examguard_access_token");
@@ -606,6 +607,59 @@ export default function ExamQuestionBankPage() {
     } finally { setWorking(false); }
   }
 
+  async function generateConfigurationSolution(issueIndex: number) {
+    setWorking(true);
+    setError("");
+    setMessage("");
+    setConfigurationSolution(null);
+    try {
+      const data = await request(`/exams/${examId}/configuration-solution`, {
+        method: "POST",
+        body: JSON.stringify({ issue_index: issueIndex }),
+      });
+      setConfigurationSolution({
+        issueIndex,
+        explanation: data.explanation,
+        changes: Array.isArray(data.changes) ? data.changes : [],
+        totalQuestions: Number(data.proposed_configuration?.total_questions),
+        selectionRules: data.proposed_configuration?.selection_rules || {},
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to generate a configuration solution.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function applyConfigurationSolution() {
+    if (!examConfig || !configurationSolution) return;
+    setWorking(true);
+    setError("");
+    setMessage("");
+    try {
+      await request(`/exams/${examId}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          ...examConfig,
+          total_questions: configurationSolution.totalQuestions,
+          selection_rules: configurationSolution.selectionRules,
+          total_marks: examConfig.total_marks ?? null,
+          duration_minutes: examConfig.duration_minutes == null ? null : Number(examConfig.duration_minutes),
+          start_time: examConfig.start_time ? istDateTimeToIso(examConfig.start_time) : null,
+          end_time: examConfig.end_time ? istDateTimeToIso(examConfig.end_time) : null,
+        }),
+      });
+      setConfigurationSolution(null);
+      setValidationResult(null);
+      setMessage("The approved solution was applied. Validate the paper again to confirm the updated configuration.");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to apply the configuration solution.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
   async function validatePaperConfiguration() {
     setWorking(true); setError(""); setValidationResult(null);
     try {
@@ -1028,13 +1082,32 @@ export default function ExamQuestionBankPage() {
               <p className="font-semibold">{validationResult.message}</p>
               {validationResult.issues.length > 0 && <div className="mt-3">
                 <h3 className="font-semibold">What needs attention</h3>
-                <ul className="mt-2 list-disc space-y-1 pl-5">{validationResult.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
+                <ul className="mt-2 space-y-2">{validationResult.issues.map((issue, index) => (
+                  <li key={index} className="rounded-lg border border-white/10 bg-slate-800/50 p-3">
+                    <p>{issue}</p>
+                    <button type="button" onClick={() => void generateConfigurationSolution(index)} disabled={working} className="mt-2 rounded-lg border border-cyan-500/40 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50">Generate solution for this issue</button>
+                  </li>
+                ))}</ul>
               </div>}
               {validationResult.suggestions.length > 0 && <div className="mt-3">
                 <h3 className="font-semibold">Suggested improvements</h3>
                 <ul className="mt-2 list-disc space-y-1 pl-5">{validationResult.suggestions.map((suggestion, index) => <li key={index}>{suggestion}</li>)}</ul>
               </div>}
-              {!validationResult.valid && <p className="mt-3 text-xs text-amber-200/80">Suggestions do not change your configuration. Review and save any changes yourself, then validate again.</p>}
+              {!validationResult.valid && <p className="mt-3 text-xs text-amber-200/80">Generating a solution does not change your examination. Review the proposed changes and choose Apply Solution to save them.</p>}
+            </div>
+          )}
+          {configurationSolution && (
+            <div className="mt-4 rounded-lg border border-cyan-500/30 bg-cyan-500/5 p-4 text-sm">
+              <h3 className="font-semibold text-cyan-200">System-generated solution preview</h3>
+              <p className="mt-2 text-slate-300">{configurationSolution.explanation}</p>
+              <ul className="mt-3 list-disc space-y-1 pl-5 text-slate-200">
+                {configurationSolution.changes.map((change, index) => <li key={index}>{change}</li>)}
+              </ul>
+              <p className="mt-3 text-xs text-slate-400">No changes have been saved yet. Apply only if you approve these updates.</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" onClick={() => void applyConfigurationSolution()} disabled={working} className="rounded-lg bg-cyan-600 px-4 py-2 font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">{working ? "Applying..." : "Apply Solution"}</button>
+                <button type="button" onClick={() => setConfigurationSolution(null)} disabled={working} className="rounded-lg border border-white/20 px-4 py-2 text-slate-200 hover:bg-white/5 disabled:opacity-50">Cancel</button>
+              </div>
             </div>
           )}
         </section>
