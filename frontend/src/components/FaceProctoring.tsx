@@ -146,6 +146,12 @@ export default function FaceProctoring({
   const lastReportedRef = useRef<Record<string, number>>({});
   const [status, setStatus] = useState<DetectorStatus>("idle");
   const [alertMessage, setAlertMessage] = useState("");
+  const [liveSample, setLiveSample] = useState<{
+    face_present: boolean;
+    multiple_faces: boolean;
+    gaze_measured: boolean;
+    gaze_on_screen: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (!enabled || !stream) {
@@ -177,6 +183,7 @@ export default function FaceProctoring({
     const emitMonitoringSample = (now: number, sample: { face_present: boolean; multiple_faces: boolean; gaze_measured: boolean; gaze_on_screen: boolean }) => {
       if (now - lastMonitoringSampleRef.current < 1000) return;
       lastMonitoringSampleRef.current = now;
+      setLiveSample(sample);
       onMonitoringSample?.(sample);
     };
 
@@ -352,6 +359,7 @@ export default function FaceProctoring({
     async function start() {
       setStatus("loading");
       setAlertMessage("");
+      setLiveSample(null);
       gazeSamplesRef.current = [];
       gazeAwaySinceRef.current = null;
       missingSinceRef.current = null;
@@ -469,6 +477,32 @@ export default function FaceProctoring({
                 : "Waiting for camera"}
         </span>
       </p>
+      <div className="mt-3 grid grid-cols-2 gap-2" aria-live="polite" aria-label="Live proctoring analysis">
+        <div className="rounded-md bg-slate-900/80 p-2">
+          <p className="text-[10px] uppercase tracking-wide text-slate-400">Face presence</p>
+          <p className={`mt-1 text-xs font-semibold ${liveSample?.face_present ? "text-green-400" : "text-amber-300"}`}>
+            {liveSample ? (liveSample.face_present ? "Detected" : liveSample.multiple_faces ? "Multiple faces" : "Not detected") : "Waiting for sample"}
+          </p>
+        </div>
+        <div className="rounded-md bg-slate-900/80 p-2">
+          <p className="text-[10px] uppercase tracking-wide text-slate-400">Face count</p>
+          <p className={`mt-1 text-xs font-semibold ${liveSample?.multiple_faces ? "text-red-300" : liveSample ? "text-green-400" : "text-slate-300"}`}>
+            {liveSample ? (liveSample.multiple_faces ? "More than one" : liveSample.face_present ? "Single face" : "Unavailable") : "Waiting for sample"}
+          </p>
+        </div>
+        <div className="rounded-md bg-slate-900/80 p-2">
+          <p className="text-[10px] uppercase tracking-wide text-slate-400">Gaze measurement</p>
+          <p className={`mt-1 text-xs font-semibold ${liveSample?.gaze_measured ? "text-green-400" : "text-amber-300"}`}>
+            {liveSample ? (liveSample.gaze_measured ? "Measured" : "Not available") : "Waiting for sample"}
+          </p>
+        </div>
+        <div className="rounded-md bg-slate-900/80 p-2">
+          <p className="text-[10px] uppercase tracking-wide text-slate-400">Gaze direction</p>
+          <p className={`mt-1 text-xs font-semibold ${liveSample?.gaze_measured && liveSample.gaze_on_screen ? "text-green-400" : "text-amber-300"}`}>
+            {liveSample ? (!liveSample.gaze_measured ? "Not measured" : liveSample.gaze_on_screen ? "Toward screen" : "Away from screen") : "Waiting for sample"}
+          </p>
+        </div>
+      </div>
       {alertMessage && (
         <p role="alert" aria-live="assertive" className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
           {alertMessage}
