@@ -232,9 +232,15 @@ export default function ExamQuestionBankPage() {
       setQuestionMarksLocked(Boolean(marksSettings.has_sessions));
       const loadedQuestions: BankQuestion[] = Array.isArray(bank.questions) ? bank.questions : [];
       setQuestions(loadedQuestions);
+      const savedIndividualMarks = marksSettings.question_marks && typeof marksSettings.question_marks === "object"
+        ? marksSettings.question_marks as Record<string, number>
+        : {};
+      const savedNegativeMarks = marksSettings.negative_marks_by_question && typeof marksSettings.negative_marks_by_question === "object"
+        ? marksSettings.negative_marks_by_question as Record<string, number>
+        : {};
       setQuestionSettingsDrafts(Object.fromEntries(loadedQuestions.map((question) => [question.question_id, {
-        maximumMarks: String(question.marks),
-        negativeMarks: String(question.negative_marks ?? 0),
+        maximumMarks: String(savedIndividualMarks[String(question.question_id)] ?? question.marks),
+        negativeMarks: String(savedNegativeMarks[String(question.question_id)] ?? question.negative_marks ?? 0),
       }])));
 
       if (!config.can_edit) {
