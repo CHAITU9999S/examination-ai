@@ -166,13 +166,13 @@ export default function StudentDashboardPage() {
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to start examination."); }
     finally { setStartingExamId(null); }
   }
-  const section = (title: string, count: number, description: string, slug: string) => (
+  const section = (title: string, count: number, description: string, slug: string, countColor: string) => (
     <section key={slug} className="rounded-2xl border border-white/10 bg-slate-900 p-6">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold">{title}</h2>
           <p className="mt-2 text-sm text-slate-400">{description}</p>
-          <p className="mt-4 text-3xl font-bold text-blue-300">{count}</p>
+          <p className={`mt-4 text-3xl font-bold tabular-nums ${countColor}`}>{count}</p>
           <p className="text-xs text-slate-500">Examinations</p>
         </div>
         <Link href={"/student/dashboard/examinations/" + slug} aria-label={"View " + title}
@@ -205,10 +205,10 @@ export default function StudentDashboardPage() {
           <section className="mt-8">
             <h2 className="mb-4 text-xl font-bold">Examination Sections</h2>
             <div className="grid gap-4 sm:grid-cols-2">
-              {section("Available Examinations", available.length, "Scheduled examinations you can start or resume.", "available")}
-              {section("Upcoming Examinations", upcoming.length, "Assigned examinations that are not yet scheduled to start.", "upcoming")}
-              {section("Completed Examinations", completed.length, "Examinations you have submitted.", "completed")}
-              {section("Unattempted / Expired Examinations", expired.length, "Examinations whose schedule ended without a completed submission.", "expired")}
+              {section("Available Examinations", available.length, "Scheduled examinations you can start or resume.", "available", "text-emerald-300")}
+              {section("Upcoming Examinations", upcoming.length, "Assigned examinations that are not yet scheduled to start.", "upcoming", "text-sky-300")}
+              {section("Completed Examinations", completed.length, "Examinations you have submitted.", "completed", "text-violet-300")}
+              {section("Unattempted / Expired Examinations", expired.length, "Examinations whose schedule ended without a completed submission.", "expired", "text-amber-300")}
             </div>
           </section>
         </>}
