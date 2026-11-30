@@ -220,6 +220,8 @@ def validate_exam_config(
             "question_time_limits",
             "marks_by_group",
             "marks_mode",
+            "question_marks",
+            "negative_marks_by_question",
         }
 
         if not set(selection_rules).issubset(allowed_keys):
@@ -270,6 +272,24 @@ def validate_exam_config(
             if total_questions is not None and configured_total != total_questions:
                 raise ValueError("group_counts must add up to total_questions.")
             total_questions = configured_total
+
+        for map_name, minimum in (
+            ("question_marks", 0.01),
+            ("negative_marks_by_question", 0),
+        ):
+            configured_values = selection_rules.get(map_name)
+            if configured_values is not None:
+                if not isinstance(configured_values, dict):
+                    raise ValueError(f"{map_name} must be a dictionary.")
+                for question_id, value in configured_values.items():
+                    if (
+                        not str(question_id).isdigit()
+                        or isinstance(value, bool)
+                        or not isinstance(value, (int, float))
+                        or not math.isfinite(value)
+                        or value < minimum
+                    ):
+                        raise ValueError(f"{map_name} contains an invalid value.")
 
         marks_by_group = selection_rules.get("marks_by_group")
         if marks_by_group is not None:
