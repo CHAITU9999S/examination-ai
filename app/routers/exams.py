@@ -18,7 +18,7 @@ from app.schemas import ExamCreate, ExamScheduleUpdate, QuestionCreate, UserRole
 from app.services.question_validation import validate_question
 from app.dependencies import require_role
 from app.services.session_service import generate_session_question_ids
-from app.services.exam_marks import get_question_maximum_marks
+from app.services.exam_marks import get_question_maximum_marks, get_question_negative_marks
 from app.services.evaluation_service import evaluate_exam_session
 from app.services.exam_config import (
     validate_exam_config,
@@ -1177,7 +1177,7 @@ def list_exam_questions(
                 "subject": question.subject,
                 "difficulty": question.difficulty,
                 "marks": get_question_maximum_marks(exam, question),
-                "negative_marks": question.negative_marks,
+                "negative_marks": get_question_negative_marks(exam, question),
                 "tags": question.tags or [],
                 "question_time_limit_seconds": assignment.question_time_limit_seconds,
                 "source_question_id": question.source_question_id,
