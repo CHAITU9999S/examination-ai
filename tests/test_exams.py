@@ -2538,6 +2538,19 @@ def test_total_marks_mode_saves_individual_question_marks_and_blocks_invalid_pap
     assert question.marks == 2
     assert exam.selection_rules["question_marks"][str(question.id)] == 5
 
+    question_list = client.get(
+        f"/exams/{exam.id}/questions",
+        headers=get_auth_headers(creator),
+    )
+    assert question_list.status_code == 200
+    assert question_list.json()["questions"][0]["marks"] == 5
+    marks_settings = client.get(
+        f"/exams/{exam.id}/question-marks",
+        headers=get_auth_headers(creator),
+    )
+    assert marks_settings.status_code == 200
+    assert marks_settings.json()["question_marks"][str(question.id)] == 5
+
     validation = client.get(
         f"/exams/{exam.id}/validate-configuration",
         headers=get_auth_headers(creator),
