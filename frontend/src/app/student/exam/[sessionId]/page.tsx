@@ -316,7 +316,7 @@ export default function StudentExamPage() {
     } else if (captureVideoRef.current) {
       captureVideoRef.current.srcObject = null;
     }
-  }, [cameraStream]);
+  }, [cameraStream, prestartStage, paper?.status]);
 
 
   const uploadFaceCapture = useCallback(async (photo: Blob) => {
