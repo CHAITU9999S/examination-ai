@@ -1029,7 +1029,7 @@ export default function ExamQuestionBankPage() {
                         disabled={working || !examConfig?.negative_marking}
                         className="ml-2 w-28 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-white disabled:cursor-not-allowed disabled:opacity-50" />
                     </label>
-                    <button type="button" onClick={() => void saveQuestionSettings(question.question_id)} disabled={working || (!examConfig?.negative_marking && configMarksMode !== "total")} className="rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">Save Question Settings</button>
+                    <button type="button" onClick={() => void saveQuestionSettings(question.question_id)} disabled={working || !examConfig?.negative_marking} className="rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">Save Question Settings</button>
                   </div>
                 </article>
               ))}
