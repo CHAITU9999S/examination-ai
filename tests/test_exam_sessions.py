@@ -526,6 +526,16 @@ def test_face_capture_requires_summary_minute_and_starts_timer_only_on_start(
     assert capture.status_code == 200
     assert capture.json()["stage"] == "summary"
 
+    # A retry after a lost browser response must not reject an already-saved photo.
+    repeated_capture = client.post(
+        f"/exam-sessions/face-capture/{started['session_id']}",
+        headers={**exam_headers, "Content-Type": "image/jpeg"},
+        content=image_buffer.getvalue(),
+    )
+    assert repeated_capture.status_code == 200
+    assert repeated_capture.json()["face_captured"] is True
+    assert repeated_capture.json()["stage"] == "summary"
+
     session = db_session.query(ExamSession).filter_by(id=started["session_id"]).one()
     assert session.face_capture_data
     assert session.started_at is None
