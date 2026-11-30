@@ -857,6 +857,57 @@ def resume_exam_session(
 # SUBMIT EXAM
 # ==========================================
 
+@router.post("/final-face-capture/{session_id}")
+async def save_final_face_capture(
+    session_id: int,
+    request: Request,
+    credentials: HTTPAuthorizationCredentials = Depends(exam_token_scheme),
+    db: Session = Depends(get_db),
+):
+    _, token_session = validate_exam_token(credentials, db)
+    if token_session.id != session_id:
+        raise HTTPException(status_code=403, detail="Token does not belong to this examination session.")
+    session = db.query(ExamSession).filter(
+        ExamSession.id == session_id,
+    ).with_for_update().populate_existing().first()
+    if session is None:
+        raise HTTPException(status_code=404, detail="Exam session not found.")
+    if session.status != "in_progress":
+        raise HTTPException(status_code=409, detail="The final photo can only be saved during an active examination.")
+    if expire_session_if_needed(session, db, get_current_utc_time()):
+        raise HTTPException(status_code=409, detail="The examination has already ended.")
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise HTTPException(status_code=415, detail="Upload the final photo as a JPEG, PNG, or WebP image.")
+    declared_length = request.headers.get("content-length")
+    if declared_length and declared_length.isdigit() and int(declared_length) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="The final photo must be smaller than 2 MB.")
+    image_bytes = await request.body()
+    if not image_bytes or len(image_bytes) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="The final photo must be smaller than 2 MB.")
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as source:
+            if source.width <= 0 or source.height <= 0 or source.width * source.height > 8_000_000:
+                raise ValueError("Image dimensions are too large.")
+            source = ImageOps.exif_transpose(source).convert("RGB")
+            source.thumbnail((640, 480))
+            output = io.BytesIO()
+            source.save(output, format="JPEG", quality=82, optimize=True)
+            stored_image = output.getvalue()
+    except Exception:
+        raise HTTPException(status_code=400, detail="The uploaded final photo is not a valid image.")
+    session.final_face_capture_data = stored_image
+    session.final_face_capture_mime_type = "image/jpeg"
+    session.final_face_captured_at = get_current_utc_time()
+    db.commit()
+    return {
+        "session_id": session.id,
+        "final_face_captured": True,
+        "final_face_captured_at": session.final_face_captured_at,
+        "message": "Final examination photo saved.",
+    }
+
+
 @router.post("/submit/{session_id}")
 def submit_exam(
     session_id: int,
