@@ -142,6 +142,8 @@ export default function StudentExamPage() {
   const [prestartStage, setPrestartStage] = useState("face_capture");
   const [faceCaptured, setFaceCaptured] = useState(false);
   const [faceCaptureBusy, setFaceCaptureBusy] = useState(false);
+  const [pendingFacePhoto, setPendingFacePhoto] = useState<Blob | null>(null);
+  const [pendingFacePhotoUrl, setPendingFacePhotoUrl] = useState("");
   const [summarySecondsUntilContinue, setSummarySecondsUntilContinue] = useState(60);
   const [summarySecondsUntilAutoContinue, setSummarySecondsUntilAutoContinue] = useState(120);
   const [startWindowSecondsRemaining, setStartWindowSecondsRemaining] = useState<number | null>(null);
@@ -325,6 +327,8 @@ export default function StudentExamPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to save the face capture.");
       setFaceCaptured(true);
+      setPendingFacePhoto(null);
+      setPendingFacePhotoUrl("");
       setPrestartStage("summary");
       setSummarySecondsUntilContinue(60);
       setSummarySecondsUntilAutoContinue(120);
@@ -337,10 +341,9 @@ export default function StudentExamPage() {
     }
   }, [faceCaptured, getExamToken, sessionId, setError]);
 
-  const handleFaceVerified = useCallback((photo: Blob) => {
+  const handleFaceVerified = useCallback(() => {
     setFaceVerified(true);
-    void uploadFaceCapture(photo);
-  }, [uploadFaceCapture]);
+  }, []);
 
   const handleCameraStatus = useCallback((status: "active" | "denied" | "unavailable" | "error") => {
     if (status !== "active") {
@@ -652,7 +655,11 @@ export default function StudentExamPage() {
     }
   }, [getHeaders, loadPaper, loadRemainingTime, requestExamFullscreen, sessionId, setError]);
 
-  const retryFaceCapture = useCallback(async () => {
+  const captureFacePhoto = useCallback(() => {
+    if (!faceVerified) {
+      setError("Keep one face clearly visible until face detection confirms your presence.");
+      return;
+    }
     const video = captureVideoRef.current;
     if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
       setError("The webcam frame is not ready. Keep the camera connected and try again.");
@@ -665,10 +672,34 @@ export default function StudentExamPage() {
     if (!context) { setError("Unable to capture a webcam photo on this device."); return; }
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     canvas.toBlob((photo) => {
-      if (photo) void uploadFaceCapture(photo);
-      else setError("Unable to create the webcam photo. Please retry.");
+      if (!photo) {
+        setError("Unable to create the webcam photo. Please try again.");
+        return;
+      }
+      setPendingFacePhoto(photo);
+      setPendingFacePhotoUrl(URL.createObjectURL(photo));
+      setError("");
     }, "image/jpeg", 0.82);
-  }, [setError, uploadFaceCapture]);
+  }, [faceVerified, setError]);
+
+  const confirmFacePhoto = useCallback(() => {
+    if (!pendingFacePhoto) {
+      setError("Capture your photo before confirming.");
+      return;
+    }
+    void uploadFaceCapture(pendingFacePhoto);
+  }, [pendingFacePhoto, setError, uploadFaceCapture]);
+
+  const retakeFacePhoto = useCallback(() => {
+    setPendingFacePhoto(null);
+    setPendingFacePhotoUrl("");
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pendingFacePhotoUrl) URL.revokeObjectURL(pendingFacePhotoUrl);
+    };
+  }, [pendingFacePhotoUrl]);
 
   const loadQuestionTimer = useCallback(async (questionId: number) => {
     const headers = getHeaders();
@@ -1465,9 +1496,11 @@ export default function StudentExamPage() {
             {prestartStage === "face_capture" && (
               <div className="mt-8 space-y-4">
                 <h2 className="text-xl font-semibold">Face capture</h2>
-                <p className="text-sm leading-6 text-slate-300">Keep only your face visible and look toward the camera. When one face is continuously detected, the system automatically captures a still photo for this examination session.</p>
-                <p className="text-sm text-amber-300">{faceCaptureBusy ? "Saving your face photo..." : faceVerified ? "One face detected. Saving your photo..." : cameraStream ? "Waiting for one clear face..." : "Allow camera access to continue."}</p>
-                {faceVerified && !faceCaptured && !faceCaptureBusy && <button type="button" onClick={retryFaceCapture} className="rounded-lg border border-blue-400 px-4 py-2 text-sm font-semibold text-blue-200">Retry photo capture</button>}
+                <p className="text-sm leading-6 text-slate-300">Keep only your face visible and look toward the camera. Once one face is detected, click Capture Photo. Review the photo before confirming it.</p>
+                <p className="text-sm text-amber-300">{faceCaptureBusy ? "Saving your confirmed photo..." : pendingFacePhoto ? "Photo captured. Review it before continuing." : faceVerified ? "One face detected. You can now capture your photo." : cameraStream ? "Waiting for one clear face..." : "Allow camera access to continue."}</p>
+                {pendingFacePhotoUrl && <img src={pendingFacePhotoUrl} alt="Captured student face for examination entry" className="max-h-72 w-full rounded-xl border border-white/10 object-contain" />}
+                {!pendingFacePhoto && <button type="button" onClick={captureFacePhoto} disabled={!faceVerified || !cameraStream || faceCaptureBusy} className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">Capture Photo</button>}
+                {pendingFacePhoto && <div className="flex flex-wrap gap-3"><button type="button" onClick={retakeFacePhoto} disabled={faceCaptureBusy} className="rounded-lg border border-white/20 px-5 py-3 text-sm font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-50">Retake Photo</button><button type="button" onClick={confirmFacePhoto} disabled={faceCaptureBusy} className="rounded-lg bg-green-600 px-5 py-3 text-sm font-semibold text-white hover:bg-green-500 disabled:cursor-not-allowed disabled:opacity-50">{faceCaptureBusy ? "Saving Photo..." : "Confirm and Continue"}</button></div>}
               </div>
             )}
             {prestartStage === "summary" && summary && (
