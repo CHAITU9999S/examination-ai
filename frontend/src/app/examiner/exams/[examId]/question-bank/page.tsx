@@ -928,7 +928,8 @@ export default function ExamQuestionBankPage() {
                 <input required type="number" min="0.01" step="0.01" value={marks} onChange={(e) => setMarks(e.target.value)} className={fieldClass} />
               </label>
               <label className="text-sm text-slate-300">Negative marks
-                <input type="number" min="0" step="0.01" value={negativeMarks} onChange={(e) => setNegativeMarks(e.target.value)} className={fieldClass} />
+                <input type="number" min="0" step="0.01" value={examConfig?.negative_marking ? negativeMarks : "0"} onChange={(e) => setNegativeMarks(e.target.value)} disabled={!examConfig?.negative_marking} className={fieldClass + " disabled:cursor-not-allowed disabled:opacity-50"} />
+                {!examConfig?.negative_marking && <span className="mt-1 block text-xs text-slate-500">Enable negative marking in Examination Settings to use this field.</span>}
               </label>
             </div>
             {(questionType === "MCQ" || questionType === "multi_select") && (
