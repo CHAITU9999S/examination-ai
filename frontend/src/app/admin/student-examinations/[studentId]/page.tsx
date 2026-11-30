@@ -185,34 +185,50 @@ function StudentExaminationsPageContent() {
                 <p className="py-10 text-center text-slate-400">{scope === "schedule" ? "No future examinations are assigned to this student." : scope === "global" ? "No past assigned examinations are available for this student." : "No attempted examinations are available for this student in your permitted records."}</p>
               ) : (
                 <div className="space-y-3">
-                  {attemptedExams.map((attempt) => (
-                    <Link
-                      key={attempt.assignment_id}
-                      href={scope === "schedule"
-                        ? attempt.submitted_at && attempt.session_id
-                          ? `/admin/student-performance-report/${attempt.exam_id}/${studentId}?return_to=${encodeURIComponent(`/admin/student-examinations/${studentId}?scope=schedule`)}`
-                          : `/admin/student-schedule/${studentId}/${attempt.exam_id}`
-                        : attempt.is_taken && attempt.session_id
-                          ? `/staff/manage-exams/${attempt.exam_id}/evaluation/${attempt.session_id}?view=1&return_to=${encodeURIComponent(returnTo)}`
-                          : `/admin/student-performance-report/${attempt.exam_id}/${studentId}`}
-                      className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-slate-800/60 p-4 hover:bg-white/5"
-                    >
-                      <span>
-                        <span className="block font-semibold">{attempt.exam_title}</span>
-                        <span className="mt-1 block text-xs text-slate-400">{attempt.exam_subject || "Subject not specified"} · Created by {attempt.creator_name || "Unknown"} · Assigned by {attempt.assigned_by_name || "Unknown"}</span>
-                        <span className="mt-1 block text-xs text-slate-500">Assigned {dateText(attempt.assigned_at)} · Starts {dateText(attempt.exam_start_time)} · Ends {dateText(attempt.exam_end_time)} · Started {dateText(attempt.started_at)} · Submitted {dateText(attempt.submitted_at)}</span>
-                        <span className="mt-1 block text-xs text-slate-400">{attempt.marks_status}</span>
-                      </span>
-                      <span className="flex flex-wrap items-center gap-3">
-                        <span className="rounded-lg bg-green-500/10 px-3 py-2 text-xs text-green-300">{attempt.status_label}</span>
-                        <span className="text-sm font-semibold text-cyan-300">{attempt.result_published && attempt.obtained_marks !== null && attempt.obtained_marks !== undefined
-                          ? `${attempt.obtained_marks} / ${attempt.total_marks} marks`
-                          : scope === "schedule"
-                            ? attempt.submitted_at && attempt.session_id ? "View examination report" : "View examination details"
-                            : "View performance report"} →</span>
-                      </span>
-                    </Link>
-                  ))}
+                  {attemptedExams.map((attempt) => {
+                    if (scope === "schedule" && attempt.submitted_at) {
+                      return (
+                        <div
+                          key={attempt.assignment_id}
+                          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-slate-800/60 p-4"
+                        >
+                          <span className="font-semibold">{attempt.exam_title}</span>
+                          <span className="text-xs text-slate-400">
+                            {dateText(attempt.exam_start_time)} – {dateText(attempt.exam_end_time)}
+                          </span>
+                          <span className="text-sm font-semibold text-cyan-300">
+                            {attempt.result_published && attempt.obtained_marks !== null && attempt.obtained_marks !== undefined
+                              ? attempt.obtained_marks
+                              : "—"} / {attempt.total_marks ?? "—"} marks
+                          </span>
+                        </div>
+                      );
+                    }
+
+                    const href = scope === "schedule"
+                      ? `/admin/student-schedule/${studentId}/${attempt.exam_id}`
+                      : attempt.is_taken && attempt.session_id
+                        ? `/staff/manage-exams/${attempt.exam_id}/evaluation/${attempt.session_id}?view=1&return_to=${encodeURIComponent(returnTo)}`
+                        : `/admin/student-performance-report/${attempt.exam_id}/${studentId}`;
+
+                    return (
+                      <Link
+                        key={attempt.assignment_id}
+                        href={href}
+                        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-slate-800/60 p-4 hover:bg-white/5"
+                      >
+                        <span>
+                          <span className="block font-semibold">{attempt.exam_title}</span>
+                          <span className="mt-1 block text-xs text-slate-400">
+                            {dateText(attempt.exam_start_time)} – {dateText(attempt.exam_end_time)}
+                          </span>
+                        </span>
+                        <span className="text-sm font-semibold text-cyan-300">
+                          {scope === "schedule" ? "View examination details →" : "View performance report →"}
+                        </span>
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
             </section>
