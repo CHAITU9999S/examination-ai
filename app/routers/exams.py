@@ -1209,6 +1209,10 @@ class QuestionNegativeMarksRequest(BaseModel):
     negative_marks: float = Field(default=0.0, ge=0, allow_inf_nan=False)
 
 
+class ConfigurationSolutionRequest(BaseModel):
+    issue_index: int = Field(ge=0, le=100)
+
+
 # ==========================================
 # LIST PREVIOUS QUESTION BANKS AVAILABLE FOR REUSE
 # ==========================================
@@ -2016,6 +2020,121 @@ def remove_exam_assignment(
     })
     db.commit()
     return {"message": "Student access to this examination has been revoked.", "exam_id": exam_id, "student_id": student_id}
+
+
+@router.post("/{exam_id}/configuration-solution")
+def generate_exam_configuration_solution(
+    exam_id: int,
+    data: ConfigurationSolutionRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner", "admin")),
+):
+    """Generate a safe, read-only proposal for one question-count validation issue."""
+    exam = db.query(Exam).filter(Exam.id == exam_id).first()
+    if exam is None:
+        raise HTTPException(status_code=404, detail="Exam not found.")
+    if exam.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the examination creator can generate a solution.")
+    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+        raise HTTPException(status_code=409, detail="Exam configuration is locked after a student session is created.")
+
+    rows = db.query(QuestionBank).join(
+        ExamQuestion, ExamQuestion.question_id == QuestionBank.id
+    ).filter(ExamQuestion.exam_id == exam_id).all()
+    rules = dict(exam.selection_rules) if isinstance(exam.selection_rules, dict) else {}
+    group_counts = dict(rules.get("group_counts") or {})
+    available_by_group = {}
+    for question in rows:
+        question_type = getattr(question.question_type, "value", question.question_type)
+        difficulty = getattr(question.difficulty, "value", question.difficulty)
+        key = f"{str(difficulty).casefold()}|{question_type}"
+        available_by_group[key] = available_by_group.get(key, 0) + 1
+
+    required_questions = int(exam.total_questions or sum(group_counts.values()) or len(rows))
+    issue_messages = []
+    if len(rows) < required_questions:
+        issue_messages.append("total")
+    for key, required in group_counts.items():
+        if isinstance(required, int) and required > available_by_group.get(key, 0):
+            issue_messages.append(key)
+
+    if data.issue_index >= len(issue_messages):
+        raise HTTPException(
+            status_code=409,
+            detail="This issue does not have a safe automatic solution. Review the validation guidance and adjust the settings manually.",
+        )
+    if exam.total_marks is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="The system will not change question counts when a fixed Total Marks value is configured, because that could change the exact marks requirement. Add suitable questions or review the marks manually.",
+        )
+
+    selected_issue = issue_messages[data.issue_index]
+    if selected_issue == "total":
+        if group_counts:
+            raise HTTPException(
+                status_code=409,
+                detail="The total question shortage is controlled by the configured question groups. Generate a solution for the affected group instead.",
+            )
+        proposed_total = len(rows)
+        if proposed_total <= 0:
+            raise HTTPException(status_code=409, detail="Add at least one eligible question before generating a solution.")
+        explanation = f"Reduce Total Questions from {required_questions} to {proposed_total}, matching the {len(rows)} questions currently assigned."
+        changes = [f"Total Questions: {required_questions} → {proposed_total}"]
+    else:
+        available = available_by_group.get(selected_issue, 0)
+        current_count = int(group_counts[selected_issue])
+        if available <= 0:
+            raise HTTPException(status_code=409, detail=f"No {selected_issue.replace('|', ' ').upper()} questions are available. Add suitable questions before changing this group.")
+        group_counts[selected_issue] = available
+        proposed_total = sum(int(value) for value in group_counts.values())
+        if proposed_total <= 0:
+            raise HTTPException(status_code=409, detail="The proposed paper must contain at least one question.")
+        rules["group_counts"] = group_counts
+        explanation = f"Reduce the {selected_issue.replace('|', ' ').upper()} group from {current_count} to {available}, which matches the available questions. Total Questions will be updated to {proposed_total}."
+        changes = [
+            f"{selected_issue.replace('|', ' ').upper()} questions: {current_count} → {available}",
+            f"Total Questions: {required_questions} → {proposed_total}",
+        ]
+
+    if selected_issue == "total":
+        rules = dict(rules)
+    try:
+        validate_exam_config(
+            exam.duration_minutes,
+            exam.start_time,
+            exam.end_time,
+            rules,
+            proposed_total,
+            exam.gaze_tracking_sensitivity,
+            exam.max_tab_switch_warnings,
+        )
+        original_total = exam.total_questions
+        original_rules = exam.selection_rules
+        try:
+            exam.total_questions = proposed_total
+            exam.selection_rules = rules
+            generate_session_question_ids(exam=exam, student_id=2147483647, db=db)
+        finally:
+            exam.total_questions = original_total
+            exam.selection_rules = original_rules
+    except ValueError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=f"The proposed change does not produce a valid paper: {error}. Please review the settings manually.",
+        )
+
+    return {
+        "exam_id": exam_id,
+        "issue_index": data.issue_index,
+        "explanation": explanation,
+        "changes": changes,
+        "proposed_configuration": {
+            "total_questions": proposed_total,
+            "selection_rules": rules,
+        },
+        "message": "Solution generated. Nothing has been changed yet. Review the proposed changes and apply them only if you approve.",
+    }
 
 
 @router.get("/{exam_id}/validate-configuration")
