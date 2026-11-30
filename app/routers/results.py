@@ -82,21 +82,31 @@ def _require_published_result_for_submitted_report(session: ExamSession | None, 
         )
 
 
-def _require_completed_exam_attempt(session: ExamSession | None):
-    """Prevent exposing a generated paper when the student has not finished an attempt."""
-    if (
-        session is None
-        or session.started_at is None
-        or session.status not in {"completed", "submitted", "auto_submitted", "expired"}
-    ):
+def _require_completed_exam_attempt(
+    session: ExamSession | None,
+    allow_unattempted_expired: bool = False,
+):
+    """Allow a paper only for completed attempts or an unattempted, expired schedule report."""
+    completed_attempt = bool(
+        session is not None
+        and session.started_at is not None
+        and session.status in {"completed", "submitted", "auto_submitted", "expired"}
+    )
+    expired_without_attempt = bool(
+        allow_unattempted_expired
+        and session is not None
+        and session.started_at is None
+        and session.status == "not_started"
+    )
+    if not (completed_attempt or expired_without_attempt):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="The generated question paper is unavailable because this student has no completed or expired examination attempt.",
+            detail="The generated question paper is unavailable until the examination is completed or its schedule has expired.",
         )
     if not isinstance(session.selected_question_ids, list) or not session.selected_question_ids:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="No fixed question paper was generated for this examination attempt.",
+            detail="No fixed question paper was generated for this examination report.",
         )
 
 
@@ -561,7 +571,7 @@ def get_admin_student_assigned_paper(
         ExamSession.exam_id == exam_id,
         ExamSession.student_id == student_id,
     ).order_by(ExamSession.id.desc()).first()
-    _require_completed_exam_attempt(session)
+    _require_completed_exam_attempt(session, allow_unattempted_expired=True)
     try:
         selected_ids = list(session.selected_question_ids)
     except ValueError as error:
@@ -693,7 +703,7 @@ def get_admin_student_paper_image(
         ExamSession.exam_id == exam_id,
         ExamSession.student_id == student_id,
     ).order_by(ExamSession.id.desc()).first()
-    _require_completed_exam_attempt(session)
+    _require_completed_exam_attempt(session, allow_unattempted_expired=True)
     selected_ids = list(session.selected_question_ids)
     if question_id not in selected_ids:
         raise HTTPException(status_code=404, detail="Question not found in this student's assigned paper.")
