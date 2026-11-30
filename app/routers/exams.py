@@ -2147,11 +2147,23 @@ def get_exam_question_marks(
     return {
         "exam_id": exam_id,
         "marks_by_group": marks_by_group,
+        "question_marks": (
+            (exam.selection_rules or {}).get("question_marks", {})
+            if isinstance(exam.selection_rules, dict) else {}
+        ),
+        "negative_marks_by_question": (
+            (exam.selection_rules or {}).get("negative_marks_by_question", {})
+            if isinstance(exam.selection_rules, dict) else {}
+        ),
         "group_counts": group_counts,
         "revisions_used": len(revisions),
         "revisions_remaining": max(0, 3 - len(revisions)),
         "can_edit": is_owner and not has_sessions and exam.total_marks is None,
-        "marks_mode": "total" if exam.total_marks is not None else "question_groups",
+        "marks_mode": (
+            (exam.selection_rules or {}).get("marks_mode")
+            if isinstance(exam.selection_rules, dict) and (exam.selection_rules or {}).get("marks_mode")
+            else "total" if exam.total_marks is not None else "question_groups"
+        ),
         "has_sessions": has_sessions,
         "revisions": [
             {
@@ -2210,8 +2222,14 @@ def update_exam_question_marks(
             if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001):
                 raise HTTPException(status_code=400, detail=f"Maximum marks for question {question_id} must have at most two decimal places.")
             cleaned_marks[question_id] = float(value)
+        existing_question_marks = saved_rules.get("question_marks", {})
         changed = any(
-            not math.isclose(float(question_by_id[question_id].marks or 0), value, rel_tol=0, abs_tol=0.0001)
+            not math.isclose(
+                float(existing_question_marks.get(question_id, question_by_id[question_id].marks or 0)),
+                value,
+                rel_tol=0,
+                abs_tol=0.0001,
+            )
             for question_id, value in cleaned_marks.items()
         )
         if not changed:
@@ -2221,8 +2239,12 @@ def update_exam_question_marks(
         ).count()
         if revision_count >= 3:
             raise HTTPException(status_code=409, detail="The three allowed question paper marks revisions have been used.")
-        for question_id, value in cleaned_marks.items():
-            question_by_id[question_id].marks = value
+        # Store overrides on this examination only. Never modify the shared
+        # question-bank source marks when a creator customizes an exam paper.
+        saved_rules = dict(saved_rules)
+        saved_rules["marks_mode"] = "total"
+        saved_rules["question_marks"] = cleaned_marks
+        exam.selection_rules = saved_rules
         db.add(ExamQuestionMarksRevision(
             exam_id=exam_id,
             revision_number=revision_count + 1,
