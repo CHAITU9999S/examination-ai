@@ -122,7 +122,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     # Vercel assigns a unique deployment hostname before the stable aliases
     # are attached. Allow only this project's generated deployment hostname.
-    allow_origin_regex=r"^https://examination-[a-z0-9]+-ai-exam-platform2\\.vercel\\.app$",
+    allow_origin_regex=r"^https://examination-[a-z0-9]+-ai-exam-platform2\.vercel\.app$",
     allow_credentials=True,
     allow_methods=[
         "GET",
