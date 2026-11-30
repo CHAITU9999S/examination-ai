@@ -108,26 +108,6 @@ def create_exam(
     try:
         db.add(exam)
         db.flush()
-        db.add(ExamConfigurationRevision(
-            exam_id=exam.id,
-            revision_number=0,
-            configuration_snapshot={
-                "title": exam.title,
-                "subject": exam.subject,
-                "duration_minutes": exam.duration_minutes,
-                "total_questions": exam.total_questions,
-                "total_marks": exam.total_marks,
-                "randomize_questions": exam.randomize_questions,
-                "selection_rules": exam.selection_rules,
-                "start_time": normalize_schedule_input_to_naive_utc(data.start_time).replace(tzinfo=timezone.utc).isoformat() if exam.start_time else None,
-                "end_time": normalize_schedule_input_to_naive_utc(data.end_time).replace(tzinfo=timezone.utc).isoformat() if exam.end_time else None,
-                "negative_marking": exam.negative_marking,
-                "proctoring_enabled": exam.proctoring_enabled,
-                "gaze_tracking_sensitivity": exam.gaze_tracking_sensitivity,
-                "max_tab_switch_warnings": exam.max_tab_switch_warnings,
-            },
-            changed_by=current_user.id,
-        ))
         _audit_exam_action(db, current_user.id, "examination_created", {
             "exam_id": exam.id,
             "title": exam.title,
@@ -1889,7 +1869,7 @@ def configure_question_negative_marks(
 
 
 # ==========================================
-# UPDATE EXAM CONFIGURATION WITH THREE-REVISION HISTORY
+# UPDATE EXAM CONFIGURATION
 # ==========================================
 
 @router.put("/{exam_id}")
@@ -1906,13 +1886,6 @@ def update_exam_configuration(
         raise HTTPException(status_code=403, detail="Only the examination creator can edit this exam.")
     if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
         raise HTTPException(status_code=409, detail="Exam configuration is locked after a student session is created.")
-
-    revision_count = db.query(ExamConfigurationRevision).filter(
-        ExamConfigurationRevision.exam_id == exam_id,
-        ExamConfigurationRevision.revision_number > 0,
-    ).count()
-    if revision_count >= 3:
-        raise HTTPException(status_code=409, detail="The three allowed examination configuration revisions have been used.")
 
     try:
         validate_exam_config(
@@ -1932,32 +1905,7 @@ def update_exam_configuration(
     # Allow the creator to save configuration while building a question pool
     # from multiple banks. Student paper generation checks the final pool size.
     configured_groups = (data.selection_rules or {}).get("group_counts") or {}
-    snapshot = {
-        "title": data.title,
-        "subject": data.subject,
-        "duration_minutes": data.duration_minutes,
-        "total_questions": configured_question_count,
-        "total_marks": data.total_marks,
-        "randomize_questions": data.randomize_questions,
-        "selection_rules": data.selection_rules,
-        "start_time": normalize_schedule_input_to_naive_utc(data.start_time).replace(tzinfo=timezone.utc).isoformat() if data.start_time else None,
-        "end_time": normalize_schedule_input_to_naive_utc(data.end_time).replace(tzinfo=timezone.utc).isoformat() if data.end_time else None,
-        "negative_marking": data.negative_marking,
-        "proctoring_enabled": data.proctoring_enabled,
-        "gaze_tracking_sensitivity": data.gaze_tracking_sensitivity,
-        "max_tab_switch_warnings": data.max_tab_switch_warnings,
-    }
     try:
-        db.add(ExamConfigurationRevision(
-            exam_id=exam_id,
-            revision_number=revision_count + 1,
-            configuration_snapshot=snapshot,
-            changed_by=current_user.id,
-        ))
-        _audit_exam_action(db, current_user.id, "exam_configuration_updated", {
-            "exam_id": exam_id,
-            "revision_number": revision_count + 1,
-        })
         exam.title = data.title
         exam.subject = data.subject
         exam.duration_minutes = data.duration_minutes
@@ -2002,33 +1950,7 @@ def update_exam_configuration(
         db.rollback()
         raise
 
-    return {"message": "Exam configuration updated.", "exam_id": exam_id, "revision_number": revision_count + 1, "revisions_remaining": 2 - revision_count}
-
-
-@router.get("/{exam_id}/configuration-revisions")
-def list_exam_configuration_revisions(
-    exam_id: int,
-    db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
-):
-    exam = db.query(Exam).filter(Exam.id == exam_id).first()
-    if exam is None:
-        raise HTTPException(status_code=404, detail="Exam not found.")
-    if exam.created_by != current_user.id:
-        raise HTTPException(status_code=403, detail="Only the exam creator can view configuration history.")
-    rows = db.query(ExamConfigurationRevision).filter(
-        ExamConfigurationRevision.exam_id == exam_id
-    ).order_by(ExamConfigurationRevision.revision_number.asc()).all()
-    revisions_used = sum(1 for row in rows if row.revision_number > 0)
-    return {
-        "exam_id": exam_id,
-        "revision_limit": 3,
-        "revisions_used": revisions_used,
-        "revisions": [
-            {"revision_number": row.revision_number, "configuration": row.configuration_snapshot, "changed_by": row.changed_by, "created_at": row.created_at.replace(tzinfo=timezone.utc) if row.created_at and row.created_at.tzinfo is None else row.created_at}
-            for row in rows
-        ],
-    }
+    return {"message": "Examination configuration updated successfully.", "exam_id": exam_id}
 
 
 @router.get("/{exam_id}/eligible-students")
@@ -2102,7 +2024,7 @@ def validate_exam_question_configuration(
     db: Session = Depends(get_db),
     current_user=Depends(require_role("examiner", "admin")),
 ):
-    """Check question availability, exact group counts and mark consistency before launch."""
+    """Validate a paper and return practical, configuration-specific suggestions."""
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
@@ -2112,34 +2034,71 @@ def validate_exam_question_configuration(
     rows = db.query(QuestionBank).join(
         ExamQuestion, ExamQuestion.question_id == QuestionBank.id
     ).filter(ExamQuestion.exam_id == exam_id).all()
-    counts = {}
+    available_by_group = {}
     for question in rows:
         question_type = getattr(question.question_type, "value", question.question_type)
-        key = f"{question.difficulty}|{question_type}"
-        counts[key] = counts.get(key, 0) + 1
+        difficulty = getattr(question.difficulty, "value", question.difficulty)
+        group_key = f"{str(difficulty).casefold()}|{question_type}"
+        available_by_group[group_key] = available_by_group.get(group_key, 0) + 1
 
-    try:
-        generate_session_question_ids(
-            exam=exam,
-            student_id=2147483647,
-            db=db,
-        )
-    except ValueError as error:
-        raise HTTPException(
-            status_code=409,
-            detail=str(error),
-        )
+    rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+    group_counts = rules.get("group_counts") if isinstance(rules.get("group_counts"), dict) else {}
+    required_questions = int(exam.total_questions or sum(group_counts.values()) or len(rows))
+    issues = []
+    suggestions = []
+
+    if len(rows) < required_questions:
+        missing = required_questions - len(rows)
+        issues.append(f"The paper requires {required_questions} questions, but only {len(rows)} eligible questions are assigned ({missing} missing).")
+        suggestions.append(f"Add at least {missing} eligible question(s) to this examination question bank, or reduce the total question count to no more than {len(rows)}.")
+
+    for group_key, required in group_counts.items():
+        available = available_by_group.get(group_key, 0)
+        if isinstance(required, int) and required > available:
+            missing = required - available
+            readable_group = group_key.replace("|", " ").upper()
+            issues.append(f"{readable_group}: {required} questions are required, but only {available} are available ({missing} missing).")
+            suggestions.append(f"Add at least {missing} {readable_group} question(s), or reduce this group count to no more than {available} and review the total question count and marks.")
+
+    generation_error = None
+    if not issues:
+        try:
+            generate_session_question_ids(exam=exam, student_id=2147483647, db=db)
+        except ValueError as error:
+            generation_error = str(error)
+            issues.append(generation_error)
+            message = generation_error.casefold()
+            if "total marks" in message or "exactly" in message or "maximum marks" in message:
+                suggestions.extend([
+                    "Review the Total Marks value and the maximum marks assigned to eligible questions.",
+                    "If using question-group marks, ensure every selected group has a positive maximum mark and that the configured group counts add up to the requested question count.",
+                    "Add more eligible questions with suitable marks so the system can form a paper with the exact required total; do not rely on automatic question-count reduction.",
+                ])
+            if "time limit" in message or "duration" in message or "timer" in message:
+                suggestions.extend([
+                    "Add a valid time limit for every question group that may appear in the paper.",
+                    "Increase the overall examination duration or reduce individual question time limits so their combined time fits.",
+                ])
+            if "not enough" in message or "configured group" in message or "distribution" in message:
+                suggestions.extend([
+                    "Compare each configured question-type/difficulty count with the available counts shown below.",
+                    "Add questions to the short groups, or lower only the affected group counts and then review total questions and marks.",
+                ])
+            if not suggestions:
+                suggestions.append("Review the question counts, difficulty/type distribution, marks, and timing settings against the available question bank, then validate again.")
 
     return {
-        "valid": True,
+        "valid": not issues,
         "exam_id": exam_id,
-        "required_questions": exam.total_questions,
+        "required_questions": required_questions,
         "available_questions": len(rows),
-        "available_by_group": counts,
-        "selection_rules": exam.selection_rules or {},
-        "message": "The configured paper can be generated without reducing any question counts.",
+        "available_by_group": available_by_group,
+        "selection_rules": rules,
+        "message": "The configured paper can be generated without reducing any question counts." if not issues else "The paper configuration needs changes before a student paper can be generated.",
+        "issues": issues,
+        "suggestions": list(dict.fromkeys(suggestions)),
+        "generation_error": generation_error,
     }
-
 
 @router.get("/{exam_id}/question-marks")
 def get_exam_question_marks(

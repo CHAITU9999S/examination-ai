@@ -55,12 +55,6 @@ interface ExamConfiguration {
   created_by_name?: string;
   created_by_role?: string;
 }
-interface ConfigRevision {
-  revision_number: number;
-  configuration: Record<string, unknown>;
-  changed_by: number;
-  created_at: string;
-}
 interface QuestionMarksRevision {
   revision_number: number;
   marks_snapshot: Record<string, number>;
@@ -109,8 +103,6 @@ export default function ExamQuestionBankPage() {
 
   const [questions, setQuestions] = useState<BankQuestion[]>([]);
   const [examConfig, setExamConfig] = useState<ExamConfiguration | null>(null);
-  const [configRevisions, setConfigRevisions] = useState<ConfigRevision[]>([]);
-  const [revisionsUsed, setRevisionsUsed] = useState(0);
   const [questionMarksByGroup, setQuestionMarksByGroup] = useState<Record<string, string>>({});
   const [questionMarksRevisions, setQuestionMarksRevisions] = useState<QuestionMarksRevision[]>([]);
   const [questionMarksRevisionsUsed, setQuestionMarksRevisionsUsed] = useState(0);
@@ -147,7 +139,7 @@ export default function ExamQuestionBankPage() {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [validationMessage, setValidationMessage] = useState("");
+  const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[] } | null>(null);
 
   const getHeaders = useCallback(() => {
     const token = localStorage.getItem("examguard_access_token");
@@ -244,20 +236,15 @@ export default function ExamQuestionBankPage() {
       }])));
 
       if (!config.can_edit) {
-        setConfigRevisions([]);
-        setRevisionsUsed(0);
         setStudents([]);
         setAssignedStudents([]);
         return;
       }
 
-      const [eligible, assigned, revisions] = await Promise.all([
+      const [eligible, assigned] = await Promise.all([
         request(`/exams/${examId}/eligible-students`),
         request(`/exams/${examId}/assignments`),
-        request(`/exams/${examId}/configuration-revisions`),
       ]);
-      setConfigRevisions(Array.isArray(revisions.revisions) ? revisions.revisions : []);
-      setRevisionsUsed(Number(revisions.revisions_used || 0));
       setStudents(Array.isArray(eligible.students) ? eligible.students : []);
       setAssignedStudents(Array.isArray(assigned.students) ? assigned.students : []);
     } catch (err) {
@@ -527,7 +514,7 @@ export default function ExamQuestionBankPage() {
           end_time: examConfig.end_time ? istDateTimeToIso(examConfig.end_time) : null,
         }),
       });
-      setMessage("Examination configuration updated and revision history saved.");
+      setMessage("Examination configuration updated successfully.");
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update examination configuration.");
@@ -620,12 +607,17 @@ export default function ExamQuestionBankPage() {
   }
 
   async function validatePaperConfiguration() {
-    setWorking(true); setError(""); setValidationMessage("");
+    setWorking(true); setError(""); setValidationResult(null);
     try {
       const data = await request(`/exams/${examId}/validate-configuration`);
-      setValidationMessage(data.message || "Question paper configuration is valid.");
+      setValidationResult({
+        valid: Boolean(data.valid),
+        message: data.message || "Paper validation completed.",
+        issues: Array.isArray(data.issues) ? data.issues : [],
+        suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Question paper configuration is invalid.");
+      setError(err instanceof Error ? err.message : "Unable to validate the question paper.");
     } finally { setWorking(false); }
   }
 
@@ -789,9 +781,7 @@ export default function ExamQuestionBankPage() {
               <div>
                 <h2 className="text-xl font-semibold">Examination Configuration</h2>
                 <p className="mt-1 text-sm text-slate-400">Created by: <span className="font-medium text-slate-200">{examConfig.created_by_name || "Unknown"}</span> {examConfig.created_by_role ? <span className="capitalize">({examConfig.created_by_role})</span> : null}</p>
-                <p className="mt-1 text-sm text-slate-400">Configuration changes are limited to three revisions before the first student session.</p>
               </div>
-              <span className="text-xs text-cyan-300">{revisionsUsed}/3 revisions used</span>
             </div>
             <form onSubmit={updateExamConfiguration} className="mt-5 space-y-5">
               <div className="grid gap-4 sm:grid-cols-2">
@@ -861,22 +851,10 @@ export default function ExamQuestionBankPage() {
                   </>}
                 </div>
               </section>
-              <button type="submit" disabled={working || !examConfig.can_edit || revisionsUsed >= 3} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:opacity-40">
-                {revisionsUsed >= 3 ? "Revision Limit Reached" : "Save Configuration Revision"}
+              <button type="submit" disabled={working || !examConfig.can_edit} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:opacity-40">
+                Save Examination Configuration
               </button>
             </form>
-            <div className="mt-6 border-t border-white/10 pt-5">
-              <h3 className="font-semibold">Configuration History</h3>
-              <div className="mt-3 space-y-2">
-                {configRevisions.map((revision) => (
-                  <div key={revision.revision_number} className="rounded-lg bg-slate-800/60 p-3 text-xs text-slate-300">
-                    <span className="font-semibold">{revision.revision_number === 0 ? "Initial configuration" : `Revision ${revision.revision_number}`}</span>
-                    <span className="ml-3 text-slate-500">{formatISTDateTime(revision.created_at)} · Staff account #{revision.changed_by}</span>
-                    <p className="mt-2 text-slate-400">{String(revision.configuration.title || "Untitled")} · {String(revision.configuration.duration_minutes || "—")} minutes · {String(revision.configuration.total_questions || "—")} questions · Subject: {String(revision.configuration.subject || "—")}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
           </section>
         )}
 
@@ -1045,7 +1023,20 @@ export default function ExamQuestionBankPage() {
             </div>
             <button onClick={validatePaperConfiguration} disabled={working} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50">Validate Paper Configuration</button>
           </div>
-          {validationMessage && <p role="status" className="mt-3 text-sm text-emerald-300">{validationMessage}</p>}
+          {validationResult && (
+            <div role={validationResult.valid ? "status" : "alert"} className={`mt-4 rounded-lg border p-4 text-sm ${validationResult.valid ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : "border-amber-500/30 bg-amber-500/10 text-amber-100"}`}>
+              <p className="font-semibold">{validationResult.message}</p>
+              {validationResult.issues.length > 0 && <div className="mt-3">
+                <h3 className="font-semibold">What needs attention</h3>
+                <ul className="mt-2 list-disc space-y-1 pl-5">{validationResult.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
+              </div>}
+              {validationResult.suggestions.length > 0 && <div className="mt-3">
+                <h3 className="font-semibold">Suggested improvements</h3>
+                <ul className="mt-2 list-disc space-y-1 pl-5">{validationResult.suggestions.map((suggestion, index) => <li key={index}>{suggestion}</li>)}</ul>
+              </div>}
+              {!validationResult.valid && <p className="mt-3 text-xs text-amber-200/80">Suggestions do not change your configuration. Review and save any changes yourself, then validate again.</p>}
+            </div>
+          )}
         </section>
 
         <section className={cardClass}>

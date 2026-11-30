@@ -1123,56 +1123,36 @@ def test_exam_question_bank_cannot_be_deleted_after_session(client, db_session):
     assert db_session.get(QuestionBank, question.id) is not None
 
 
-def test_exam_configuration_has_three_revisions(client, db_session):
+def test_exam_configuration_can_be_updated_without_revision_history(client, db_session):
     creator = create_user(db_session, "examiner", "config_revision_limit@test.com")
     exam_data = valid_exam_data()
     exam_data["total_questions"] = 1
     exam_data["selection_rules"] = {}
     exam_data["total_marks"] = 1
-    create_response = client.post(
-        "/exams/",
-        json=exam_data,
-        headers=get_auth_headers(creator),
-    )
+    create_response = client.post("/exams/", json=exam_data, headers=get_auth_headers(creator))
     assert create_response.status_code == 201
     exam_id = create_response.json()["exam_id"]
 
     question = QuestionBank(
-        question_text="One question",
-        question_type="MCQ",
-        subject="General Knowledge",
-        difficulty="easy",
-        marks=1,
-        created_by=creator.id,
+        question_text="One question", question_type="MCQ", subject="General Knowledge",
+        difficulty="easy", marks=1, created_by=creator.id,
     )
     db_session.add(question)
     db_session.flush()
     db_session.add(ExamQuestion(exam_id=exam_id, question_id=question.id, question_order=1))
     db_session.commit()
 
-    for revision in range(1, 4):
+    for revision in range(1, 6):
         update_data = valid_exam_data()
         update_data["total_questions"] = 1
         update_data["selection_rules"] = {}
         update_data["total_marks"] = 1
-        update_data["title"] = f"Configuration revision {revision}"
-        response = client.put(
-            f"/exams/{exam_id}",
-            json=update_data,
-            headers=get_auth_headers(creator),
-        )
+        update_data["title"] = f"Configuration update {revision}"
+        response = client.put(f"/exams/{exam_id}", json=update_data, headers=get_auth_headers(creator))
         assert response.status_code == 200
 
-    fourth_update = valid_exam_data()
-    fourth_update["total_questions"] = 1
-    fourth_update["selection_rules"] = {}
-    fourth_update["total_marks"] = 1
-    response = client.put(
-        f"/exams/{exam_id}",
-        json=fourth_update,
-        headers=get_auth_headers(creator),
-    )
-    assert response.status_code == 409
+    history_response = client.get(f"/exams/{exam_id}/configuration-revisions", headers=get_auth_headers(creator))
+    assert history_response.status_code == 404
 
 
 def test_question_marks_revisions_do_not_use_exam_configuration_limit(client, db_session):
@@ -1229,7 +1209,7 @@ def test_question_marks_revisions_do_not_use_exam_configuration_limit(client, db
         headers=get_auth_headers(creator),
     )
     assert marks_history.json()["revisions_used"] == 3
-    assert config_history.json()["revisions_used"] == 1
+    assert config_history.status_code == 404
 
 
 def test_copying_questions_from_multiple_creators_uses_destination_exam_marks(client, db_session):
@@ -2555,8 +2535,10 @@ def test_total_marks_mode_saves_individual_question_marks_and_blocks_invalid_pap
         f"/exams/{exam.id}/validate-configuration",
         headers=get_auth_headers(creator),
     )
-    assert validation.status_code == 409
-    assert "cannot create a paper" in validation.json()["detail"]
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is False
+    assert validation.json()["issues"]
+    assert validation.json()["suggestions"]
 
 
 def test_exam_can_accept_partial_questions_from_a_configured_group_until_pool_is_complete(
@@ -2605,7 +2587,10 @@ def test_exam_can_accept_partial_questions_from_a_configured_group_until_pool_is
         f"/exams/{exam.id}/validate-configuration",
         headers=get_auth_headers(creator),
     )
-    assert incomplete_validation.status_code == 409
+    assert incomplete_validation.status_code == 200
+    assert incomplete_validation.json()["valid"] is False
+    assert incomplete_validation.json()["issues"]
+    assert incomplete_validation.json()["suggestions"]
 
     second_question = QuestionBank(
         question_text="Second easy MCQ",
