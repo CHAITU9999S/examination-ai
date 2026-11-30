@@ -119,7 +119,7 @@ function StudentExaminationsPageContent() {
     .filter((attempt) => {
       if (scope === "tracking") return attempt.is_taken;
       const endTime = attempt.exam_end_time ? new Date(attempt.exam_end_time).getTime() : Number.NaN;
-      if (scope === "schedule") return !Number.isFinite(endTime) || endTime > Date.now();
+      if (scope === "schedule") return true;
       return Number.isFinite(endTime) && endTime <= Date.now();
     })
     .filter((attempt) => !searchTerm.trim() || [
@@ -188,7 +188,13 @@ function StudentExaminationsPageContent() {
                   {attemptedExams.map((attempt) => (
                     <Link
                       key={attempt.assignment_id}
-                      href={scope === "schedule" ? `/admin/student-schedule/${studentId}/${attempt.exam_id}` : attempt.is_taken && attempt.session_id ? `/staff/manage-exams/${attempt.exam_id}/evaluation/${attempt.session_id}?view=1&return_to=${encodeURIComponent(returnTo)}` : `/admin/student-performance-report/${attempt.exam_id}/${studentId}`}
+                      href={scope === "schedule"
+                        ? attempt.is_taken && attempt.session_id
+                          ? `/admin/student-performance-report/${attempt.exam_id}/${studentId}?return_to=${encodeURIComponent(`/admin/student-examinations/${studentId}?scope=schedule`)}`
+                          : `/admin/student-schedule/${studentId}/${attempt.exam_id}`
+                        : attempt.is_taken && attempt.session_id
+                          ? `/staff/manage-exams/${attempt.exam_id}/evaluation/${attempt.session_id}?view=1&return_to=${encodeURIComponent(returnTo)}`
+                          : `/admin/student-performance-report/${attempt.exam_id}/${studentId}`}
                       className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-slate-800/60 p-4 hover:bg-white/5"
                     >
                       <span>
@@ -199,7 +205,11 @@ function StudentExaminationsPageContent() {
                       </span>
                       <span className="flex flex-wrap items-center gap-3">
                         <span className="rounded-lg bg-green-500/10 px-3 py-2 text-xs text-green-300">{attempt.status_label}</span>
-                        <span className="text-sm font-semibold text-cyan-300">{attempt.result_published && attempt.obtained_marks !== null && attempt.obtained_marks !== undefined ? `${attempt.obtained_marks} / ${attempt.total_marks} marks` : scope === "schedule" ? "View examination details" : "View performance report"} →</span>
+                        <span className="text-sm font-semibold text-cyan-300">{attempt.result_published && attempt.obtained_marks !== null && attempt.obtained_marks !== undefined
+                          ? `${attempt.obtained_marks} / ${attempt.total_marks} marks`
+                          : scope === "schedule"
+                            ? attempt.is_taken && attempt.session_id ? "View examination report" : "View examination details"
+                            : "View performance report"} →</span>
                       </span>
                     </Link>
                   ))}
