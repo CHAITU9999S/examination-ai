@@ -22,6 +22,7 @@ interface Attempt {
   started_at?: string | null;
   submitted_at?: string | null;
   status_label: string;
+  session_status?: string | null;
   is_taken: boolean;
   total_questions: number;
   obtained_marks?: number | null;
@@ -186,6 +187,30 @@ function StudentExaminationsPageContent() {
               ) : (
                 <div className="space-y-3">
                   {attemptedExams.map((attempt) => {
+                    const reportStatus = String(attempt.session_status || attempt.status_label || "").toLowerCase().replaceAll(" ", "_");
+                    const reportAvailable = Boolean(
+                      attempt.is_taken &&
+                      attempt.session_id &&
+                      (attempt.submitted_at || ["completed", "submitted", "auto_submitted", "expired"].includes(reportStatus))
+                    );
+
+                    if (scope === "global" && !reportAvailable) {
+                      return (
+                        <div
+                          key={attempt.assignment_id}
+                          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-slate-800/60 p-4"
+                        >
+                          <span>
+                            <span className="block font-semibold">{attempt.exam_title}</span>
+                            <span className="mt-1 block text-xs text-slate-400">
+                              {dateText(attempt.exam_start_time)} – {dateText(attempt.exam_end_time)}
+                            </span>
+                          </span>
+                          <span className="text-sm font-medium text-slate-500">Paper unavailable — no completed attempt</span>
+                        </div>
+                      );
+                    }
+
                     if (scope === "schedule" && attempt.submitted_at) {
                       return (
                         <div
