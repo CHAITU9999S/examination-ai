@@ -1258,6 +1258,15 @@ async def save_face_capture(
         raise HTTPException(status_code=409, detail="The examination entry session has expired.")
     if session.id != session_id:
         raise HTTPException(status_code=403, detail="Token does not belong to this examination session.")
+    # A previous upload may have committed even if the browser lost its response.
+    # Treat a repeat confirmation as success instead of rejecting the student.
+    if session.face_capture_data and session.prestart_stage in {"summary", "start_window", "in_progress"}:
+        return {
+            "session_id": session.id,
+            "stage": session.prestart_stage,
+            "face_captured": True,
+            "message": "The face capture was already saved.",
+        }
     if session.status != "not_started" or session.prestart_stage != "face_capture":
         raise HTTPException(status_code=409, detail="Face capture is not available at this stage.")
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
