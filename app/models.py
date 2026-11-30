@@ -450,6 +450,9 @@ class ExamSession(Base):
     face_capture_data = Column(LargeBinary, nullable=True)
     face_capture_mime_type = Column(String(50), nullable=True)
     face_captured_at = Column(DateTime(), nullable=True)
+    final_face_capture_data = Column(LargeBinary, nullable=True)
+    final_face_capture_mime_type = Column(String(50), nullable=True)
+    final_face_captured_at = Column(DateTime(), nullable=True)
 
     last_heartbeat_at = Column(DateTime(), nullable=True)
     last_heartbeat_signals = Column(JSON, nullable=True)
