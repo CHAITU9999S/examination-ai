@@ -2165,9 +2165,12 @@ def validate_exam_question_configuration(
     required_questions = int(exam.total_questions or sum(group_counts.values()) or len(rows))
     issues = []
     suggestions = []
+    solution_issue_indexes = []
 
     if len(rows) < required_questions:
         missing = required_questions - len(rows)
+        if not group_counts and exam.total_marks is None:
+            solution_issue_indexes.append(len(issues))
         issues.append(f"The paper requires {required_questions} questions, but only {len(rows)} eligible questions are assigned ({missing} missing).")
         suggestions.append(f"Add at least {missing} eligible question(s) to this examination question bank, or reduce the total question count to no more than {len(rows)}.")
 
@@ -2176,6 +2179,8 @@ def validate_exam_question_configuration(
         if isinstance(required, int) and required > available:
             missing = required - available
             readable_group = group_key.replace("|", " ").upper()
+            if exam.total_marks is None:
+                solution_issue_indexes.append(len(issues))
             issues.append(f"{readable_group}: {required} questions are required, but only {available} are available ({missing} missing).")
             suggestions.append(f"Add at least {missing} {readable_group} question(s), or reduce this group count to no more than {available} and review the total question count and marks.")
 
@@ -2215,6 +2220,7 @@ def validate_exam_question_configuration(
         "selection_rules": rules,
         "message": "The configured paper can be generated without reducing any question counts." if not issues else "The paper configuration needs changes before a student paper can be generated.",
         "issues": issues,
+        "solution_issue_indexes": solution_issue_indexes,
         "suggestions": list(dict.fromkeys(suggestions)),
         "generation_error": generation_error,
     }
