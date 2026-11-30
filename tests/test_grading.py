@@ -850,3 +850,29 @@ def test_disqualified_session_cannot_publish_result(
     )
     assert response.status_code == 409
     assert "disqualified" in response.json()["detail"].lower()
+
+
+def test_staff_review_includes_ai_matched_and_missed_points(
+    client,
+    db_session,
+    grading_data,
+):
+    data = grading_data
+    data["answer"].ai_suggested_marks = 4.5
+    data["answer"].ai_justification = "The core concept is correct."
+    data["answer"].ai_matched_points = ["Explains organized information."]
+    data["answer"].ai_missed_points = ["Does not mention relationships."]
+    db_session.commit()
+
+    response = client.get(
+        f"/grading/sessions/{data['session'].id}/review",
+        headers=auth_headers(data["examiner"]),
+    )
+
+    assert response.status_code == 200
+    question = response.json()["questions"][0]
+    assert question["ai_suggested_marks"] == pytest.approx(4.5)
+    assert question["ai_justification"] == "The core concept is correct."
+    assert question["ai_matched_points"] == ["Explains organized information."]
+    assert question["ai_missed_points"] == ["Does not mention relationships."]
+    assert question["awarded_marks"] is None
