@@ -894,3 +894,39 @@ def test_student_can_submit_exam_before_time_runs_out(client, db_session, answer
     db_session.refresh(data["session"])
     assert data["session"].status == "submitted"
     assert data["session"].submitted_at is not None
+
+
+def test_question_timer_only_exam_accepts_answers_without_overall_expiry(
+    client,
+    db_session,
+    answer_test_data,
+):
+    """A question-timer-only exam stays active when expires_at is intentionally null."""
+    data = answer_test_data
+    data["session"].expires_at = None
+    data["exam"].duration_minutes = None
+    data["exam"].end_time = None
+    db_session.commit()
+
+    option = db_session.query(Option).filter(
+        Option.question_id == data["mcq"].id,
+        Option.is_correct.is_(True),
+    ).first()
+
+    response = client.post(
+        f"/answers/{data['session'].id}",
+        headers=exam_headers(data["token"]),
+        json={
+            "question_id": data["mcq"].id,
+            "answer_text": str(option.id),
+        },
+    )
+
+    assert response.status_code in (200, 201)
+    db_session.refresh(data["session"])
+    assert data["session"].status == "in_progress"
+    saved = db_session.query(Answer).filter(
+        Answer.session_id == data["session"].id,
+        Answer.question_id == data["mcq"].id,
+    ).one()
+    assert saved.answer_text == json.dumps([option.id])
