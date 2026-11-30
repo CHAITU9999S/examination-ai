@@ -42,9 +42,8 @@ function adminBreadcrumbs(pathname: string, routeQuery: { scope: string; returnT
   if (pathname === "/admin/schedules") return { ancestors: [ADMIN_USERS, { href: "/admin/sections/students", label: "Students" }], current: "Student Schedule" };
   if (pathname === "/admin/performance") return { ancestors: [ADMIN_USERS, { href: "/admin/sections/students", label: "Students" }], current: "Student Tracking" };
   if (pathname === "/admin/student-performance") return { ancestors: [ADMIN_USERS, { href: "/admin/sections/students", label: "Students" }], current: "Student Performance" };
-  const studentExaminations = pathname.match(/^\\/admin\\/student-examinations\\/(\\d+)$/);
+  const studentExaminations = pathname.match(/^\/admin\/student-examinations\/(\\d+)$/);
   if (studentExaminations) {
-    const studentId = studentExaminations[1];
     if (routeQuery.scope === "schedule") {
       return { ancestors: [ADMIN_USERS, { href: "/admin/sections/students", label: "Students" }, { href: "/admin/schedules", label: "Student Schedule" }], current: "Student Examinations" };
     }
@@ -54,7 +53,7 @@ function adminBreadcrumbs(pathname: string, routeQuery: { scope: string; returnT
     return { ancestors: [ADMIN_EXAMS, { href: "/admin/performance", label: "Student Tracking" }], current: "Student Examinations" };
   }
 
-  const scheduleExamDetails = pathname.match(/^\\/admin\\/student-schedule\\/(\\d+)\\/(\\d+)$/);
+  const scheduleExamDetails = pathname.match(/^\/admin\/student-schedule\/(\\d+)\/(\\d+)$/);
   if (scheduleExamDetails) {
     const studentId = scheduleExamDetails[1];
     return {
@@ -63,7 +62,7 @@ function adminBreadcrumbs(pathname: string, routeQuery: { scope: string; returnT
     };
   }
 
-  const studentReport = pathname.match(/^\\/admin\\/student-performance-report\\/(\\d+)\\/(\\d+)$/);
+  const studentReport = pathname.match(/^\/admin\/student-performance-report\/(\\d+)\/(\\d+)$/);
   if (studentReport) {
     const studentId = studentReport[2];
     const returnTo = routeQuery.returnTo.startsWith("/admin/") && !routeQuery.returnTo.startsWith("//")
