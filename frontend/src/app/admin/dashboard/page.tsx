@@ -172,14 +172,14 @@ export default function AdminDashboardPage() {
   }
 
   const statisticCards = [
-    { label: "Total Users", value: statistics?.total_users },
-    { label: "Students", value: statistics?.total_students },
-    { label: "Examiners", value: statistics?.total_examiners },
-    { label: "Administrators", value: statistics?.total_admins },
-    { label: "Active Users", value: statistics?.active_users },
-    { label: "Inactive Users", value: statistics?.inactive_users },
-    { label: "Examinations", value: statistics?.total_exams },
-    { label: "Question Banks", value: questionBankCount ?? undefined },
+    { label: "Total Users", value: statistics?.total_users, countColor: "text-blue-300" },
+    { label: "Students", value: statistics?.total_students, countColor: "text-emerald-300" },
+    { label: "Examiners", value: statistics?.total_examiners, countColor: "text-violet-300" },
+    { label: "Administrators", value: statistics?.total_admins, countColor: "text-amber-300" },
+    { label: "Active Users", value: statistics?.active_users, countColor: "text-green-300" },
+    { label: "Inactive Users", value: statistics?.inactive_users, countColor: "text-rose-300" },
+    { label: "Examinations", value: statistics?.total_exams, countColor: "text-cyan-300" },
+    { label: "Question Banks", value: questionBankCount ?? undefined, countColor: "text-fuchsia-300" },
   ];
 
   if (loading) {
@@ -240,7 +240,7 @@ export default function AdminDashboardPage() {
                 className="rounded-xl border border-white/10 bg-slate-900 p-6"
               >
                 <p className="text-sm text-slate-400">{card.label}</p>
-                <p className="mt-3 text-3xl font-bold">
+                <p className={`mt-3 text-3xl font-bold tabular-nums ${card.countColor}`}>
                   {card.value === undefined ? "—" : card.value.toLocaleString()}
                 </p>
               </article>
