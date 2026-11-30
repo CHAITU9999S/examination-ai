@@ -109,15 +109,15 @@ export default function StudentAssignedPaperReportPage() {
             <section className="mt-6 rounded-2xl border border-white/10 bg-slate-900 p-5">
               <h2 className="text-lg font-bold">Examination Performance Summary</h2>
               <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Positive marks earned</p><p className="mt-1 text-xl font-bold">{report.positive_marks_earned ?? "Not evaluated"}</p></div>
-                <div className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Negative marks deducted</p><p className="mt-1 text-xl font-bold">{report.negative_marks_deducted ?? "Not evaluated"}</p></div>
-                <div className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Total marks obtained</p><p className="mt-1 text-xl font-bold">{report.total_marks_obtained ?? "Not published"}</p></div>
-                <div className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Maximum total marks</p><p className="mt-1 text-xl font-bold">{report.total_marks ?? report.exam_details?.total_marks ?? "Not available"}</p></div>
-                <div className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Correct questions</p><p className="mt-1 text-xl font-bold">{report.correct_questions ?? "Not evaluated"}</p></div>
-                <div className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Wrong questions</p><p className="mt-1 text-xl font-bold">{report.wrong_questions ?? "Not evaluated"}</p></div>
-                <div className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Partially correct</p><p className="mt-1 text-xl font-bold">{report.partially_correct_questions ?? "Not evaluated"}</p></div>
-                <div className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Evaluated questions</p><p className="mt-1 text-xl font-bold">{report.evaluated_questions ?? "Not evaluated"}</p></div>
-                <div className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Percentage / Grade</p><p className="mt-1 text-xl font-bold">{report.result_published ? `${report.percentage ?? "—"}% / ${report.grade || "—"}` : "Not published"}</p></div>
+                <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-4"><p className="text-xs text-emerald-200">Positive marks earned</p><p className="mt-1 text-xl font-bold text-emerald-300 tabular-nums">{report.positive_marks_earned ?? "Not evaluated"}</p></div>
+                <div className="rounded-xl border border-rose-400/20 bg-rose-500/5 p-4"><p className="text-xs text-rose-200">Negative marks deducted</p><p className="mt-1 text-xl font-bold text-rose-300 tabular-nums">{report.negative_marks_deducted ?? "Not evaluated"}</p></div>
+                <div className="rounded-xl border border-green-400/20 bg-green-500/5 p-4"><p className="text-xs text-green-200">Total marks obtained</p><p className="mt-1 text-xl font-bold text-green-300 tabular-nums">{report.total_marks_obtained ?? "Not published"}</p></div>
+                <div className="rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-4"><p className="text-xs text-cyan-200">Maximum total marks</p><p className="mt-1 text-xl font-bold text-cyan-300 tabular-nums">{report.total_marks ?? report.exam_details?.total_marks ?? "Not available"}</p></div>
+                <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-4"><p className="text-xs text-emerald-200">Correct questions</p><p className="mt-1 text-xl font-bold text-emerald-300 tabular-nums">{report.correct_questions ?? "Not evaluated"}</p></div>
+                <div className="rounded-xl border border-rose-400/20 bg-rose-500/5 p-4"><p className="text-xs text-rose-200">Wrong questions</p><p className="mt-1 text-xl font-bold text-rose-300 tabular-nums">{report.wrong_questions ?? "Not evaluated"}</p></div>
+                <div className="rounded-xl border border-amber-400/20 bg-amber-500/5 p-4"><p className="text-xs text-amber-200">Partially correct</p><p className="mt-1 text-xl font-bold text-amber-300 tabular-nums">{report.partially_correct_questions ?? "Not evaluated"}</p></div>
+                <div className="rounded-xl border border-sky-400/20 bg-sky-500/5 p-4"><p className="text-xs text-sky-200">Evaluated questions</p><p className="mt-1 text-xl font-bold text-sky-300 tabular-nums">{report.evaluated_questions ?? "Not evaluated"}</p></div>
+                <div className="rounded-xl border border-violet-400/20 bg-violet-500/5 p-4"><p className="text-xs text-violet-200">Percentage / Grade</p><p className="mt-1 text-xl font-bold text-violet-300 tabular-nums">{report.result_published ? `${report.percentage ?? "—"}% / ${report.grade || "—"}` : "Not published"}</p></div>
               </div>
               <div className="mt-4 grid gap-2 rounded-xl bg-slate-800/70 p-4 text-sm text-slate-300 sm:grid-cols-2">
                 <p>Duration: {report.exam_details?.duration_minutes != null ? `${report.exam_details.duration_minutes} minutes` : "Not available"}</p>
@@ -142,7 +142,7 @@ export default function StudentAssignedPaperReportPage() {
                       <h2 className="mt-2 whitespace-pre-wrap font-semibold">{question.question_text}</h2>
                       {question.question_image_url && <StudentReportImage url={question.question_image_url} alt="Question image" />}
                     </div>
-                    <p className="text-sm font-semibold text-slate-300">Marks: {question.awarded_marks ?? "—"} / {question.maximum_marks} · Negative: {question.negative_marks ?? "Not available"}</p>
+                    <p className="rounded-lg border border-emerald-400/20 bg-emerald-500/5 px-3 py-2 text-sm font-semibold text-emerald-300 tabular-nums">Marks: {question.awarded_marks ?? "—"} / {question.maximum_marks} · Negative: {question.negative_marks ?? "Not available"}</p>
                   </div>
                   {question.options.length > 0 && <div className="mt-4 space-y-2">
                     {question.options.map((option, optionIndex) => <p key={optionIndex} className="rounded-lg bg-slate-800 px-3 py-2 text-sm text-slate-300">{option}</p>)}

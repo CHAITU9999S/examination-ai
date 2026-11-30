@@ -265,7 +265,7 @@ export default function ExaminerResultsPage() {
             const evaluated = ownedExams.filter(isEvaluated);
             const pending = ownedExams.filter((exam) => !isEvaluated(exam) && (exam.exam_status === "completed_not_evaluated" || (examSessions.get(exam.id) || []).some(isSubmitted)));
             const renderExam = (exam: OwnedExam, evaluatedState: boolean) => (
-              <article key={exam.id} className="flex flex-col rounded-xl border border-white/10 bg-slate-800/60 p-5">
+              <article key={exam.id} className={`flex flex-col rounded-xl border p-5 ${evaluatedState ? "border-emerald-400/20 bg-emerald-500/[0.04]" : "border-amber-400/20 bg-amber-500/[0.04]"}`}>
                 <div className="flex-1">
                   <h3 className="text-lg font-bold">{exam.title}</h3>
                   <p className="mt-1 text-sm text-slate-400">{exam.subject || "No subject"}</p>
@@ -328,15 +328,15 @@ export default function ExaminerResultsPage() {
                       <td className="px-4 py-4 font-semibold">{session.exam_title}<span className="mt-1 block text-xs font-normal text-slate-400">Created by: {session.creator_name || "Unknown"} · Assigned by: {session.assigned_by_name || "Unknown"}</span></td>
                       <td className="px-4 py-4">{session.student_name}</td>
                       <td className="px-4 py-4">{facePhotoUrls[session.session_id] ? <img src={facePhotoUrls[session.session_id]} alt="Candidate face captured before the examination" className="h-14 w-14 rounded-lg object-cover" /> : "—"}</td>
-                      <td className="px-4 py-4">{session.session_status === "in_progress" ? "In progress" : session.session_status === "not_started" ? "Pre-start" : session.session_status === "auto_submitted" ? "Auto-submitted" : "Submitted"}</td>
+                      <td className="px-4 py-4"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${session.session_status === "in_progress" ? "bg-sky-500/10 text-sky-300" : session.session_status === "not_started" ? "bg-slate-500/15 text-slate-300" : session.session_status === "auto_submitted" ? "bg-amber-500/10 text-amber-300" : "bg-emerald-500/10 text-emerald-300"}`}>{session.session_status === "in_progress" ? "In progress" : session.session_status === "not_started" ? "Pre-start" : session.session_status === "auto_submitted" ? "Auto-submitted" : "Submitted"}</span></td>
                       <td className="px-4 py-4 text-slate-400">{formatDate(session.submitted_at)}</td>
-                      <td className="px-4 py-4 tabular-nums">
+                      <td className="px-4 py-4 tabular-nums font-semibold text-cyan-300">
                         {session.result_ready
                           ? `${session.obtained_marks} / ${session.total_marks}`
                           : "Awaiting grading"}
                       </td>
                       <td className="px-4 py-4">
-                        {session.is_published ? "Published" : "Not published"}
+                        <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${session.is_published ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300"}`}>{session.is_published ? "Published" : "Not published"}</span>
                       </td>
                       <td className="px-4 py-4">
                         {session.is_published ? (
@@ -378,7 +378,7 @@ export default function ExaminerResultsPage() {
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[760px] text-left text-sm">
                 <thead><tr className="border-b border-white/10 text-slate-400"><th className="p-3">Examination</th><th className="p-3">Student</th><th className="p-3">Score</th><th className="p-3">Percentage</th><th className="p-3">Grade</th><th className="p-3">Status</th></tr></thead>
-                <tbody>{visibleHistory.map((item) => <tr key={item.result_id} className="border-b border-white/5"><td className="p-3">{item.exam_title}<span className="mt-1 block text-xs text-slate-400">Created by: {item.creator_name || "Unknown"} · Assigned by: {item.assigned_by_name || "Unknown"}</span></td><td className="p-3">{item.student_name}</td><td className="p-3 tabular-nums">{item.obtained_marks} / {item.total_marks}</td><td className="p-3 tabular-nums">{Number(item.percentage).toFixed(2)}%</td><td className="p-3 font-semibold text-cyan-300">{item.grade || "—"}</td><td className="p-3">{item.published ? "Published" : "Awaiting publication"}</td></tr>)}</tbody>
+                <tbody>{visibleHistory.map((item) => <tr key={item.result_id} className="border-b border-white/5"><td className="p-3">{item.exam_title}<span className="mt-1 block text-xs text-slate-400">Created by: {item.creator_name || "Unknown"} · Assigned by: {item.assigned_by_name || "Unknown"}</span></td><td className="p-3">{item.student_name}</td><td className="p-3 tabular-nums font-semibold text-emerald-300">{item.obtained_marks} / {item.total_marks}</td><td className="p-3 tabular-nums font-semibold text-sky-300">{Number(item.percentage).toFixed(2)}%</td><td className="p-3"><span className="inline-flex rounded-full bg-violet-500/10 px-2.5 py-1 text-xs font-semibold text-violet-300">{item.grade || "—"}</span></td><td className="p-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${item.published ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300"}`}>{item.published ? "Published" : "Awaiting publication"}</span></td></tr>)}</tbody>
               </table>
             </div>
           )}

@@ -82,9 +82,9 @@ export default function StudentResultsPage() {
           <button type="button" onClick={loadResults} disabled={loading} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50">{loading ? "Refreshing..." : "Refresh"}</button>
         </div>
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          <div className="rounded-xl border border-white/10 bg-slate-900 p-5"><p className="text-sm text-slate-400">Examinations with ended schedules</p><p className="mt-2 text-3xl font-bold">{items.length}</p></div>
-          <div className="rounded-xl border border-white/10 bg-slate-900 p-5"><p className="text-sm text-slate-400">Completed</p><p className="mt-2 text-3xl font-bold text-emerald-300">{completedCount}</p></div>
-          <div className="rounded-xl border border-white/10 bg-slate-900 p-5"><p className="text-sm text-slate-400">Results published</p><p className="mt-2 text-3xl font-bold text-blue-300">{items.filter(item => item.result_published).length}</p></div>
+          <div className="rounded-xl border border-sky-400/20 bg-sky-500/5 p-5"><p className="text-sm text-sky-200">Examinations with ended schedules</p><p className="mt-2 text-3xl font-bold tabular-nums text-sky-300">{items.length}</p></div>
+          <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-5"><p className="text-sm text-emerald-200">Completed</p><p className="mt-2 text-3xl font-bold tabular-nums text-emerald-300">{completedCount}</p></div>
+          <div className="rounded-xl border border-violet-400/20 bg-violet-500/5 p-5"><p className="text-sm text-violet-200">Results published</p><p className="mt-2 text-3xl font-bold tabular-nums text-violet-300">{items.filter(item => item.result_published).length}</p></div>
         </div>
         {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">{error}</div>}
         <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-6">
@@ -120,14 +120,14 @@ export default function StudentResultsPage() {
                 <p className="text-sm font-semibold text-blue-200">Creator instructions</p>
                 <ul className="mt-2 list-inside list-disc space-y-1 text-sm text-slate-300">{exam.instructions.map((instruction, index) => <li key={index}>{instruction}</li>)}</ul>
               </div>}
-              <div className="mt-5 rounded-lg border border-white/10 bg-slate-900 p-4">
+              <div className={`mt-5 rounded-lg border p-4 ${exam.result_published ? "border-emerald-400/20 bg-emerald-500/[0.04]" : "border-amber-400/20 bg-amber-500/[0.04]"}`}>
                 {exam.result_published ? <>
                   <p className="text-sm font-semibold text-emerald-300">Result Published</p>
                   <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-                    <p>Obtained marks: <strong>{exam.obtained_marks ?? "—"}</strong></p>
-                    <p>Negative marks: <strong>{exam.negative_marks ?? "0"}</strong></p>
-                    <p>Total marks: <strong>{exam.result_total_marks ?? exam.maximum_marks}</strong></p>
-                    <p>Grade: <strong>{exam.grade || "—"}</strong></p>
+                    <p>Obtained marks: <strong className="text-emerald-300 tabular-nums">{exam.obtained_marks ?? "—"}</strong></p>
+                    <p>Negative marks: <strong className="text-rose-300 tabular-nums">{exam.negative_marks ?? "0"}</strong></p>
+                    <p>Total marks: <strong className="text-cyan-300 tabular-nums">{exam.result_total_marks ?? exam.maximum_marks}</strong></p>
+                    <p>Grade: <strong className="text-violet-300">{exam.grade || "—"}</strong></p>
                   </div>
 
                 </> : <p className="font-semibold text-amber-300">Result Not Declared</p>}

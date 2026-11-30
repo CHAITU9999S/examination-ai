@@ -227,14 +227,14 @@ export default function StudentResultDetailPage() {
             <section className="mt-6 rounded-2xl border border-white/10 bg-slate-900 p-5">
               <h2 className="text-lg font-bold">Examination Performance Summary</h2>
               <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <article className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Positive marks earned</p><p className="mt-1 text-xl font-bold">{result.positive_marks_earned ?? "Not available"}</p></article>
-                <article className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Negative marks deducted</p><p className="mt-1 text-xl font-bold">{result.negative_marks_deducted ?? "Not available"}</p></article>
-                <article className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Total marks obtained</p><p className="mt-1 text-xl font-bold">{result.obtained_marks}</p></article>
-                <article className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Maximum total marks</p><p className="mt-1 text-xl font-bold">{result.total_marks}</p></article>
-                <article className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Correct questions</p><p className="mt-1 text-xl font-bold">{result.correct_questions ?? "Not available"}</p></article>
-                <article className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Wrong questions</p><p className="mt-1 text-xl font-bold">{result.wrong_questions ?? "Not available"}</p></article>
-                <article className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Partially correct</p><p className="mt-1 text-xl font-bold">{result.partially_correct_questions ?? "Not available"}</p></article>
-                <article className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Unanswered / evaluated</p><p className="mt-1 text-xl font-bold">{result.unanswered_questions ?? "—"} / {result.evaluated_questions ?? "—"}</p></article>
+                <article className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-4"><p className="text-xs text-emerald-200">Positive marks earned</p><p className="mt-1 text-xl font-bold text-emerald-300 tabular-nums">{result.positive_marks_earned ?? "Not available"}</p></article>
+                <article className="rounded-xl border border-rose-400/20 bg-rose-500/5 p-4"><p className="text-xs text-rose-200">Negative marks deducted</p><p className="mt-1 text-xl font-bold text-rose-300 tabular-nums">{result.negative_marks_deducted ?? "Not available"}</p></article>
+                <article className="rounded-xl border border-green-400/20 bg-green-500/5 p-4"><p className="text-xs text-green-200">Total marks obtained</p><p className="mt-1 text-xl font-bold text-green-300 tabular-nums">{result.obtained_marks}</p></article>
+                <article className="rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-4"><p className="text-xs text-cyan-200">Maximum total marks</p><p className="mt-1 text-xl font-bold text-cyan-300 tabular-nums">{result.total_marks}</p></article>
+                <article className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-4"><p className="text-xs text-emerald-200">Correct questions</p><p className="mt-1 text-xl font-bold text-emerald-300 tabular-nums">{result.correct_questions ?? "Not available"}</p></article>
+                <article className="rounded-xl border border-rose-400/20 bg-rose-500/5 p-4"><p className="text-xs text-rose-200">Wrong questions</p><p className="mt-1 text-xl font-bold text-rose-300 tabular-nums">{result.wrong_questions ?? "Not available"}</p></article>
+                <article className="rounded-xl border border-amber-400/20 bg-amber-500/5 p-4"><p className="text-xs text-amber-200">Partially correct</p><p className="mt-1 text-xl font-bold text-amber-300 tabular-nums">{result.partially_correct_questions ?? "Not available"}</p></article>
+                <article className="rounded-xl border border-sky-400/20 bg-sky-500/5 p-4"><p className="text-xs text-sky-200">Unanswered / evaluated</p><p className="mt-1 text-xl font-bold text-sky-300 tabular-nums">{result.unanswered_questions ?? "—"} / {result.evaluated_questions ?? "—"}</p></article>
               </div>
               <div className="mt-4 grid gap-2 rounded-xl bg-slate-800/70 p-4 text-sm text-slate-300 sm:grid-cols-2">
                 <p>Subject: {result.subject || "Not available"}</p>
@@ -258,26 +258,26 @@ export default function StudentResultDetailPage() {
               </section>
             )}
             <section className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              <article className="rounded-2xl border border-white/10 bg-slate-900 p-6">
-                <p className="text-sm text-slate-400">Overall score</p>
-                <p className="mt-3 text-3xl font-bold tabular-nums">
+              <article className="rounded-2xl border border-emerald-400/20 bg-emerald-500/[0.05] p-6">
+                <p className="text-sm text-emerald-200">Overall score</p>
+                <p className="mt-3 text-3xl font-bold tabular-nums text-emerald-300">
                   {result.obtained_marks} / {result.total_marks}
                 </p>
               </article>
-              <article className="rounded-2xl border border-white/10 bg-slate-900 p-6">
-                <p className="text-sm text-slate-400">Percentage</p>
-                <p className="mt-3 text-3xl font-bold tabular-nums">{percentage.toFixed(2)}%</p>
+              <article className="rounded-2xl border border-sky-400/20 bg-sky-500/[0.05] p-6">
+                <p className="text-sm text-sky-200">Percentage</p>
+                <p className="mt-3 text-3xl font-bold tabular-nums text-sky-300">{percentage.toFixed(2)}%</p>
                 <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-700">
-                  <div className="h-full rounded-full bg-blue-500" style={{ width: `${percentage}%` }} />
+                  <div className="h-full rounded-full bg-sky-400" style={{ width: `${percentage}%` }} />
                 </div>
               </article>
-              <article className="rounded-2xl border border-white/10 bg-slate-900 p-6">
-                <p className="text-sm text-slate-400">Grade</p>
+              <article className="rounded-2xl border border-violet-400/20 bg-violet-500/[0.05] p-6">
+                <p className="text-sm text-violet-200">Grade</p>
                 <p className="mt-3 text-3xl font-bold text-cyan-300">{result.grade || "—"}</p>
               </article>
-              <article className="rounded-2xl border border-white/10 bg-slate-900 p-6">
-                <p className="text-sm text-slate-400">Cohort percentile</p>
-                <p className="mt-3 text-3xl font-bold tabular-nums">{Number(result.percentile).toFixed(1)}</p>
+              <article className="rounded-2xl border border-purple-400/20 bg-purple-500/[0.05] p-6">
+                <p className="text-sm text-purple-200">Cohort percentile</p>
+                <p className="mt-3 text-3xl font-bold tabular-nums text-purple-300">{Number(result.percentile).toFixed(1)}</p>
                 <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-700" aria-label="Cohort percentile">
                   <div
                     className="h-full rounded-full bg-purple-500"
@@ -345,7 +345,7 @@ export default function StudentResultDetailPage() {
                   <h2 className="text-xl font-bold">Question-wise evaluation</h2>
                   <p className="mt-1 text-sm text-slate-400">Question {questionCount ? questionIndex + 1 : 0} of {questionCount}</p>
                 </div>
-                {currentQuestion && <span className="rounded-full bg-slate-800 px-3 py-1 text-xs capitalize text-slate-300">{currentQuestion.outcome}</span>}
+                {currentQuestion && <span className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${currentQuestion.outcome === "correct" ? "bg-emerald-500/10 text-emerald-300" : currentQuestion.outcome === "incorrect" ? "bg-rose-500/10 text-rose-300" : currentQuestion.outcome === "partial" ? "bg-amber-500/10 text-amber-300" : "bg-slate-700 text-slate-300"}`}>{currentQuestion.outcome}</span>}
               </div>
               {currentQuestion ? (
                 <article className="mt-5">
@@ -355,9 +355,9 @@ export default function StudentResultDetailPage() {
                       <p className="mt-2 whitespace-pre-wrap font-medium">{currentQuestion.question_text || "Question text unavailable"}</p>
                       {currentQuestion.question_image_url && <StudentReportImage url={currentQuestion.question_image_url} alt="Question image" />}
                     </div>
-                    <div className="rounded-xl border border-cyan-400/20 bg-cyan-500/5 px-4 py-3">
+                    <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 px-4 py-3">
                       <p className="text-xs text-slate-400">Final marks awarded · Negative marks: {currentQuestion.negative_marks ?? "Not available"}</p>
-                      <p className="mt-1 text-xl font-bold tabular-nums">{currentQuestion.awarded_marks} / {currentQuestion.maximum_marks}</p>
+                      <p className="mt-1 text-xl font-bold tabular-nums text-emerald-300">{currentQuestion.awarded_marks} / {currentQuestion.maximum_marks}</p>
                     </div>
                   </div>
                   <div className="mt-5 grid gap-3 sm:grid-cols-2">
