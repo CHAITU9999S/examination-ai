@@ -108,7 +108,7 @@ export default function ExaminerDashboardPage() {
       setOverview({
         allQuestionBanks: Array.isArray(allBanksData) ? allBanksData.length : 0,
         myQuestionBanks: Array.isArray(myBanksData) ? myBanksData.length : 0,
-        myExaminations: 0,
+        myExaminations: Number(overviewData?.my_examinations || 0),
         evaluationCompleted: Number(overviewData?.evaluation_completed || 0),
       });
     } catch (err) {
