@@ -644,6 +644,13 @@ def get_admin_student_assigned_paper(
     total_marks = float(result.total_marks) if result and result.total_marks is not None else calculated_total
     creator = db.query(User).filter(User.id == exam.created_by).first()
     assigner = db.query(User).filter(User.id == assignment.assigned_by).first()
+    report_session_status = (
+        "expired"
+        if session.status == "not_started"
+        and exam_end is not None
+        and now_utc >= exam_end
+        else session.status
+    )
     return {
         "exam_id": exam.id,
         "exam_title": exam.title,
@@ -662,8 +669,8 @@ def get_admin_student_assigned_paper(
             "assigned_by_name": assigner.full_name if assigner else None,
         },
         "session_id": session.id if session else None,
-        "session_status": session.status if session else "not_attempted",
-        "paper_is_preview": session is None,
+        "session_status": report_session_status,
+        "paper_is_preview": False,
         "result_published": bool(result and result.is_published),
         "obtained_marks": obtained_marks,
         "total_marks": total_marks,
