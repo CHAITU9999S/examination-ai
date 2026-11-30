@@ -102,7 +102,7 @@ def test_total_marks_mode_uses_exam_specific_question_mark_overrides():
     selected = _generate_exact_marks_selection(
         questions=questions,
         number_of_questions=2,
-        total_marks=8,
+        total_marks=9,
         seed="individual-question-marks",
         question_marks={"1": 5, "2": 3},
         randomize=False,
