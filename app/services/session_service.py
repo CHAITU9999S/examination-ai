@@ -209,6 +209,7 @@ def _generate_exact_marks_selection(
     seed,
     group_counts=None,
     marks_by_group=None,
+    question_marks=None,
     randomize=True,
 ):
     """Select an exact-size paper whose effective question marks equal Total Marks."""
@@ -225,7 +226,11 @@ def _generate_exact_marks_selection(
         question_type = _enum_value(question.question_type)
         difficulty = _enum_value(question.difficulty)
         group_key = f"{difficulty}|{question_type}"
-        value = configured_marks.get(group_key, question.marks or 0)
+        individual_marks = question_marks if isinstance(question_marks, dict) else {}
+        value = (
+            individual_marks.get(str(question.id), question.marks or 0)
+            if individual_marks else configured_marks.get(group_key, question.marks or 0)
+        )
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
             raise ValueError(f"Maximum marks must be positive for question group {group_key}.")
         cents = round(float(value) * 100)
@@ -433,6 +438,7 @@ def generate_session_question_ids(
                 seed=f"{exam.id}-{student_id}-{seed_salt}",
                 group_counts=group_counts,
                 marks_by_group=rules.get("marks_by_group"),
+                question_marks=rules.get("question_marks"),
                 randomize=exam.randomize_questions is not False,
             )
         return generate_paper(
