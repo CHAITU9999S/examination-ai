@@ -140,7 +140,7 @@ export default function ExamQuestionBankPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[]; solutionIssueIndexes: number[] } | null>(null);
-  const [configurationSolution, setConfigurationSolution] = useState<{ issueIndex: number; explanation: string; changes: string[]; totalQuestions: number; selectionRules: Record<string, unknown> } | null>(null);
+  const [configurationSolution, setConfigurationSolution] = useState<{ issueIndex: number; explanation: string; changes: string[]; totalQuestions: number; totalMarks: number | null; selectionRules: Record<string, unknown> } | null>(null);
 
   const getHeaders = useCallback(() => {
     const token = localStorage.getItem("examguard_access_token");
@@ -622,6 +622,7 @@ export default function ExamQuestionBankPage() {
         explanation: data.explanation,
         changes: Array.isArray(data.changes) ? data.changes : [],
         totalQuestions: Number(data.proposed_configuration?.total_questions),
+        totalMarks: data.proposed_configuration?.total_marks == null ? null : Number(data.proposed_configuration.total_marks),
         selectionRules: data.proposed_configuration?.selection_rules || {},
       });
     } catch (err) {
@@ -643,7 +644,7 @@ export default function ExamQuestionBankPage() {
           ...examConfig,
           total_questions: configurationSolution.totalQuestions,
           selection_rules: configurationSolution.selectionRules,
-          total_marks: examConfig.total_marks ?? null,
+          total_marks: configurationSolution.totalMarks ?? examConfig.total_marks ?? null,
           duration_minutes: examConfig.duration_minutes == null ? null : Number(examConfig.duration_minutes),
           start_time: examConfig.start_time ? istDateTimeToIso(examConfig.start_time) : null,
           end_time: examConfig.end_time ? istDateTimeToIso(examConfig.end_time) : null,
