@@ -1,0 +1,172 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { formatISTDateTime } from "@/lib/utils";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+type Category = "available" | "upcoming" | "completed" | "expired";
+interface Exam {
+  id: number;
+  title: string;
+  subject?: string | null;
+  creator_name: string;
+  creator_role?: string | null;
+  assigned_by_name?: string | null;
+  assigned_by_role?: string | null;
+  duration_minutes: number | null;
+  total_questions: number;
+  maximum_marks: number;
+  start_time?: string | null;
+  end_time?: string | null;
+  session_id?: number | null;
+  session_status?: string | null;
+  is_pending: boolean;
+  is_in_progress: boolean;
+  can_start: boolean;
+  category: Category;
+  submitted_at?: string | null;
+  result_published: boolean;
+  obtained_marks?: number | null;
+  result_total_marks?: number | null;
+  grade?: string | null;
+}
+const sections: Record<Category, { title: string; description: string }> = {
+  available: { title: "Available Examinations", description: "Scheduled examinations you can start or resume." },
+  upcoming: { title: "Upcoming Examinations", description: "Assigned examinations that are not yet scheduled to start." },
+  completed: { title: "Completed Examinations", description: "Examinations you have submitted." },
+  expired: { title: "Unattempted / Expired Examinations", description: "Examinations whose schedule ended without a completed submission." },
+};
+function formatDate(value?: string | null) {
+  return value ? formatISTDateTime(value, "—") : "Not scheduled";
+}
+export default function StudentDashboardSectionPage() {
+  const params = useParams<{ category: string }>();
+  const router = useRouter();
+  const category = params.category as Category;
+  const validCategory = Object.prototype.hasOwnProperty.call(sections, category);
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState("date");
+  const [startingExamId, setStartingExamId] = useState<number | null>(null);
+
+  const getHeaders = useCallback(() => {
+    const token = localStorage.getItem("examguard_access_token");
+    if (!token) { router.replace("/login"); return null; }
+    return { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+  }, [router]);
+
+  const loadExams = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const headers = getHeaders();
+      if (!headers) return;
+      const [profileResponse, overviewResponse] = await Promise.all([
+        fetch(API_URL + "/users/me", { headers, cache: "no-store" }),
+        fetch(API_URL + "/exams/student-overview", { headers, cache: "no-store" }),
+      ]);
+      if ([profileResponse.status, overviewResponse.status].some(status => status === 401 || status === 403)) { router.replace("/login"); return; }
+      if (!profileResponse.ok) throw new Error("Unable to verify student account.");
+      if (!overviewResponse.ok) {
+        const data = await overviewResponse.json().catch(() => ({}));
+        throw new Error(data.detail || "Unable to load your examinations.");
+      }
+      const profile = await profileResponse.json();
+      const data = await overviewResponse.json();
+      if (profile.role !== "student") { router.replace("/login"); return; }
+      if (!Array.isArray(data.examinations)) throw new Error("Unexpected examination data returned by the server.");
+      setExams(data.examinations.filter((exam: Exam) => exam.category === category));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load examinations.");
+    } finally {
+      setLoading(false);
+    }
+  }, [category, getHeaders, router]);
+
+  useEffect(() => {
+    if (!validCategory) { router.replace("/student/dashboard"); return; }
+    loadExams();
+  }, [validCategory, loadExams, router]);
+
+  const visibleExams = useMemo(() => {
+    const filtered = exams.filter(exam => (exam.title + " " + (exam.subject || "") + " " + exam.creator_name + " " + (exam.assigned_by_name || "")).toLowerCase().includes(search.toLowerCase()));
+    return filtered.sort((a, b) => {
+      if (sort === "name") return a.title.localeCompare(b.title);
+      if (sort === "latest") return (b.start_time || "").localeCompare(a.start_time || "");
+      return (a.start_time || "").localeCompare(b.start_time || "");
+    });
+  }, [exams, search, sort]);
+
+  async function startExam(exam: Exam) {
+    if (startingExamId !== null) return;
+    if (!exam.can_start) { setError("This examination is not currently available to start."); return; }
+    setError("");
+    setStartingExamId(exam.id);
+    try {
+      const headers = getHeaders();
+      if (!headers) return;
+      const response = await fetch(API_URL + "/exam-sessions/start/" + exam.id, { method: "POST", headers });
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 401 || response.status === 403) { router.replace("/login"); return; }
+      if (!response.ok) throw new Error(data.detail || "Unable to start or resume this examination.");
+      const sessionId = data.session_id ?? data.id;
+      const examToken = data.access_token ?? data.exam_token ?? data.exam_access_token ?? data.token;
+      if (!sessionId || !examToken || !data.refresh_token) throw new Error("The server did not return secure examination session credentials.");
+      sessionStorage.setItem("examguard_exam_token_" + sessionId, examToken);
+      sessionStorage.setItem("examguard_exam_refresh_" + sessionId, data.refresh_token);
+      sessionStorage.setItem("examguard_active_exam_session", String(sessionId));
+      sessionStorage.setItem("examguard_exam_id_" + sessionId, String(data.exam_id ?? exam.id));
+      router.push("/student/exam/" + sessionId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to start examination.");
+    } finally {
+      setStartingExamId(null);
+    }
+  }
+
+  if (!validCategory) return <main className="min-h-screen bg-slate-950 p-10 text-white">Opening dashboard...</main>;
+  const section = sections[category];
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <header className="border-b border-white/10 bg-slate-900">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-5">
+          <div><Link href="/student/dashboard" className="text-2xl font-bold">ExamGuard <span className="text-blue-400">AI</span></Link><p className="mt-1 text-sm text-slate-400">Student Dashboard / {section.title}</p></div>
+          <Link href="/student/dashboard" className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10">← Dashboard</Link>
+        </div>
+      </header>
+      <div className="mx-auto max-w-7xl px-6 py-10">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div><h1 className="text-3xl font-bold">{section.title}</h1><p className="mt-2 text-slate-400">{section.description}</p><p className="mt-3 text-sm text-cyan-300">{exams.length} examination(s)</p></div>
+          <div className="flex flex-wrap gap-3">
+            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search examinations" aria-label="Search examinations" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white" />
+            <select value={sort} onChange={event => setSort(event.target.value)} aria-label="Sort examinations" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white"><option value="date">Earliest schedule</option><option value="latest">Latest schedule</option><option value="name">Name A to Z</option></select>
+            <button type="button" onClick={loadExams} disabled={loading} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10 disabled:opacity-50">Refresh</button>
+          </div>
+        </div>
+        {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">{error}</div>}
+        {loading ? <p className="py-16 text-center text-slate-400">Loading examinations...</p> : visibleExams.length === 0 ? <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-10 text-center"><h2 className="text-xl font-semibold">No examinations found</h2><p className="mt-2 text-sm text-slate-400">{exams.length === 0 ? "There are no examinations in this section." : "No examinations match your search."}</p></section> :
+          <section className="mt-8 grid gap-5 xl:grid-cols-2">
+            {visibleExams.map(exam => <article key={exam.id} className="rounded-2xl border border-white/10 bg-slate-900 p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">{exam.title}</h2><p className="mt-1 text-sm text-slate-400">{exam.subject || "Subject not specified"}</p></div><span className="rounded-full bg-slate-700 px-3 py-1 text-xs capitalize text-slate-200">{exam.is_pending ? "Pending" : exam.is_in_progress ? "In Progress" : category}</span></div>
+              <div className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
+                <p><span className="text-slate-500">Created by:</span> {exam.creator_name} {exam.creator_role ? "(" + exam.creator_role + ")" : ""}</p>
+                <p><span className="text-slate-500">Assigned by:</span> {exam.assigned_by_name || "Unknown"} {exam.assigned_by_role ? "(" + exam.assigned_by_role + ")" : ""}</p>
+                <p><span className="text-slate-500">Duration:</span> {exam.duration_minutes == null ? "Question timers only" : exam.duration_minutes + " minutes"}</p>
+                <p><span className="text-slate-500">Questions:</span> {exam.total_questions}</p>
+                <p><span className="text-slate-500">Maximum marks:</span> {exam.maximum_marks}</p>
+                <p><span className="text-slate-500">Starts:</span> {formatDate(exam.start_time)}</p>
+                <p><span className="text-slate-500">Ends:</span> {formatDate(exam.end_time)}</p>
+              </div>
+              {category === "completed" && <div className="mt-5 rounded-xl border border-white/10 bg-slate-800/60 p-4">{exam.result_published ? <><p className="font-semibold text-emerald-300">Result Published</p><p className="mt-2 text-sm">Obtained marks: {exam.obtained_marks ?? "—"} / {exam.result_total_marks ?? exam.maximum_marks}</p><p className="text-sm">Grade: {exam.grade || "—"}</p></> : <p className="text-sm font-semibold text-amber-300">Result Not Declared</p>}{exam.session_id && <Link href={"/student/results/" + exam.session_id} className="mt-3 inline-block text-sm font-semibold text-blue-300">View detailed performance →</Link>}</div>}
+              {category === "available" ? <button type="button" onClick={() => startExam(exam)} disabled={!exam.can_start || startingExamId !== null} className="mt-6 min-h-12 w-full rounded-lg bg-cyan-600 px-6 py-3 text-sm font-bold text-white hover:bg-cyan-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400">{startingExamId === exam.id ? "Opening Examination..." : exam.is_pending || exam.is_in_progress ? "Resume Examination" : exam.can_start ? "Start Examination" : "Not Started Yet"}</button> : category === "completed" ? <p className="mt-6 rounded-lg border border-white/10 px-4 py-3 text-center text-sm text-slate-400">Submitted</p> : category === "expired" ? <p className="mt-6 rounded-lg border border-white/10 px-4 py-3 text-center text-sm text-slate-400">No completed attempt</p> : <p className="mt-6 rounded-lg border border-white/10 px-4 py-3 text-center text-sm text-slate-400">Not yet available to start</p>}
+            </article>)}
+          </section>}
+      </div>
+    </main>
+  );
+}
