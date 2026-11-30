@@ -352,10 +352,19 @@ def copy_selected_bank_questions_to_exam(
         if (question.source_question_id or question.id) not in existing_source_ids
     ]
     next_order = max((row.question_order or 0 for row in existing_assignments), default=0) + 1
-    # Source-bank marks never determine the maximum marks in this examination.
-    # Minimum type/difficulty counts are enforced when student papers are generated.
+    # Keep each imported question's original bank marks unless this exam
+    # explicitly assigns marks by type/difficulty. Individual exam overrides
+    # are stored in exam.selection_rules, never written back to the source bank.
     try:
         for order, source in enumerate(questions_to_add, start=next_order):
+            source_type = getattr(source.question_type, "value", source.question_type)
+            group_key = f"{(source.difficulty or 'unspecified').casefold()}|{source_type}"
+            configured_group_marks = rules.get("marks_by_group") or {}
+            effective_marks = (
+                configured_group_marks.get(group_key, float(source.marks or 1.0))
+                if rules.get("marks_mode") == "question_groups" and isinstance(configured_group_marks, dict)
+                else float(source.marks or 1.0)
+            )
             copied = Question(
                 question_text=source.question_text, question_type=source.question_type,
                 subject=source.subject, difficulty=source.difficulty,
@@ -365,7 +374,8 @@ def copy_selected_bank_questions_to_exam(
                 question_image_mime_type=source.question_image_mime_type,
                 expected_answer_image_data=source.expected_answer_image_data,
                 expected_answer_image_mime_type=source.expected_answer_image_mime_type,
-                marks=1.0, negative_marks=0.0,
+                marks=effective_marks,
+                negative_marks=float(source.negative_marks or 0) if exam.negative_marking else 0.0,
                 tags=list(source.tags or []), created_by=current_user.id,
                 source_question_id=source.source_question_id or source.id,
             )
