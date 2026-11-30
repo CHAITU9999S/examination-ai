@@ -107,17 +107,22 @@ configured_origins = [
     if origin.strip()
 ]
 
-VERCEL_FRONTEND_ORIGIN = "https://examination-ai.vercel.app"
+VERCEL_FRONTEND_ORIGINS = [
+    "https://examination-ai.vercel.app",
+    "https://examination-ai-ai-exam-platform2.vercel.app",
+    "https://examination-ai-git-main-ai-exam-platform2.vercel.app",
+]
 
 allowed_origins = list(
-    dict.fromkeys(
-        configured_origins + [VERCEL_FRONTEND_ORIGIN]
-    )
+    dict.fromkeys(configured_origins + VERCEL_FRONTEND_ORIGINS)
 )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
+    # Vercel assigns a unique deployment hostname before the stable aliases
+    # are attached. Allow only this project's generated deployment hostname.
+    allow_origin_regex=r"^https://examination-[a-z0-9]+-ai-exam-platform2\\.vercel\\.app$",
     allow_credentials=True,
     allow_methods=[
         "GET",
