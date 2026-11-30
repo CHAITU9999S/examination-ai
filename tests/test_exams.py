@@ -2790,6 +2790,138 @@ def test_configuration_solution_is_preview_only_and_reduces_only_selected_group(
     assert exam.selection_rules["group_counts"]["easy|MCQ"] == 2
 
 
+
+
+def test_configuration_solution_keeps_total_marks_by_proposing_available_group_mix(client, db_session):
+    creator = create_user(db_session, "examiner", "configuration_solution_group_mix@test.com")
+    exam = Exam(
+        title="Exact Marks Group Mix",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=5,
+        total_marks=25,
+        selection_rules={
+            "marks_mode": "question_bank",
+            "group_counts": {"easy|MCQ": 5},
+        },
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Easy question {index}",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="easy",
+            marks=4,
+            created_by=creator.id,
+        )
+        for index in range(5)
+    ] + [
+        QuestionBank(
+            question_text=f"Hard question {index}",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="hard",
+            marks=5,
+            created_by=creator.id,
+        )
+        for index in range(5)
+    ]
+    db_session.add(exam)
+    db_session.flush()
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is False
+    assert validation.json()["solution_issue_indexes"] == [0]
+
+    solution = client.post(
+        f"/exams/{exam.id}/configuration-solution",
+        json={"issue_index": 0},
+        headers=get_auth_headers(creator),
+    )
+    assert solution.status_code == 200
+    proposed = solution.json()["proposed_configuration"]
+    assert proposed["total_questions"] == 5
+    assert proposed["total_marks"] == 25
+    assert proposed["selection_rules"]["group_counts"] == {"hard|MCQ": 5}
+
+    # A generated proposal is preview-only until the creator applies it.
+    db_session.refresh(exam)
+    assert exam.total_questions == 5
+    assert exam.total_marks == 25
+    assert exam.selection_rules["group_counts"] == {"easy|MCQ": 5}
+
+
+def test_configuration_solution_proposes_attainable_total_marks_for_fixed_group_counts(client, db_session):
+    creator = create_user(db_session, "examiner", "configuration_solution_marks_total@test.com")
+    exam = Exam(
+        title="Attainable Marks Total",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=5,
+        total_marks=25,
+        selection_rules={
+            "marks_mode": "question_bank",
+            "group_counts": {"easy|MCQ": 5},
+        },
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Easy MCQ {index}",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="easy",
+            marks=4,
+            created_by=creator.id,
+        )
+        for index in range(5)
+    ]
+    db_session.add(exam)
+    db_session.flush()
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is False
+    assert validation.json()["solution_issue_indexes"] == [0]
+
+    solution = client.post(
+        f"/exams/{exam.id}/configuration-solution",
+        json={"issue_index": 0},
+        headers=get_auth_headers(creator),
+    )
+    assert solution.status_code == 200
+    proposed = solution.json()["proposed_configuration"]
+    assert proposed["total_questions"] == 5
+    assert proposed["total_marks"] == 20
+    assert proposed["selection_rules"]["group_counts"] == {"easy|MCQ": 5}
+
+    db_session.refresh(exam)
+    assert exam.total_marks == 25
+    assert exam.selection_rules["group_counts"] == {"easy|MCQ": 5}
+
+
 def test_configuration_solution_preserves_fixed_total_marks_and_exam_ownership(client, db_session):
     creator = create_user(db_session, "examiner", "configuration_solution_owner@test.com")
     other_creator = create_user(db_session, "examiner", "configuration_solution_other@test.com")
