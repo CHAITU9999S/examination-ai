@@ -359,18 +359,18 @@ def test_attempted_student_cannot_view_answers_until_result_is_published(
 
 
 
-def test_admin_cannot_view_generated_paper_for_unattempted_student(client, db_session):
+def test_admin_can_view_generated_paper_for_unattempted_expired_student(client, db_session):
     student = create_user(db_session, "admin-report-student@example.com")
     creator = create_user(db_session, "admin-report-creator@example.com", role="examiner")
     admin = create_user(db_session, "admin-report-admin@example.com", role="admin")
-    exam, _ = _create_ended_assigned_paper(db_session, student, creator)
+    exam, questions = _create_ended_assigned_paper(db_session, student, creator)
     session = ExamSession(
         exam_id=exam.id,
         student_id=student.id,
         started_at=None,
         submitted_at=None,
         status="not_started",
-        selected_question_ids=[],
+        selected_question_ids=[questions[0].id],
     )
     db_session.add(session)
     db_session.commit()
@@ -380,4 +380,10 @@ def test_admin_cannot_view_generated_paper_for_unattempted_student(client, db_se
         headers=login_headers(client, admin.email),
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 200
+    report = response.json()
+    assert report["session_status"] == "not_started"
+    assert len(report["paper"]) == 1
+    assert report["paper"][0]["question_id"] == questions[0].id
+    assert report["paper"][0]["student_answer"] is None
+    assert report["paper"][0]["awarded_marks"] is None
