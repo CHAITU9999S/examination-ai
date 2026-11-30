@@ -213,3 +213,36 @@ def test_rejects_invalid_question_group_timer():
             selection_rules=rules,
             total_questions=1,
         )
+
+@pytest.mark.parametrize(
+    "marks_mode",
+    ["total", "question_groups", "question_bank"],
+)
+def test_accepts_supported_marks_modes_with_question_group_counts(marks_mode):
+    rules = {
+        "marks_mode": marks_mode,
+        "group_counts": {
+            "easy|MCQ": 1,
+            "medium|short_answer": 1,
+        },
+    }
+
+    assert validate_exam_config(
+        20,
+        selection_rules=rules,
+        total_questions=2,
+    ) is True
+
+
+def test_rejects_unknown_marks_mode():
+    rules = {
+        "marks_mode": "unsupported_mode",
+        "group_counts": {"easy|MCQ": 1},
+    }
+
+    with pytest.raises(ValueError, match="Invalid marks_mode"):
+        validate_exam_config(
+            20,
+            selection_rules=rules,
+            total_questions=1,
+        )
