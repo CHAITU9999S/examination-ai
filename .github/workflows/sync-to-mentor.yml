@@ -30,7 +30,10 @@ jobs:
             --branch "$TARGET_BRANCH" \
             "$MENTOR_REPO" mentor-copy
 
-          rsync -a --delete --exclude='.git/' ./ mentor-copy/
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='mentor-copy/' \
+            ./ mentor-copy/
 
           cd mentor-copy
 
