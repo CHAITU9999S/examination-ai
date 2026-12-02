@@ -1,0 +1,48 @@
+
+name: Sync to Mentor Repository
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Get my repository code
+        uses: actions/checkout@v4
+
+      - name: Sync to my mentor branch
+        env:
+          MENTOR_REPO: ${{ secrets.MENTOR_REPO }}
+          MENTOR_TOKEN: ${{ secrets.MENTOR_TOKEN }}
+          TARGET_BRANCH: Gedela-Chaitanya-Balakrishna
+        run: |
+          set -e
+
+          AUTH=$(printf 'x-access-token:%s' "$MENTOR_TOKEN" | base64 -w 0)
+
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" clone \
+            --single-branch \
+            --branch "$TARGET_BRANCH" \
+            "$MENTOR_REPO" mentor-copy
+
+          rsync -a --delete --exclude='.git/' ./ mentor-copy/
+
+          cd mentor-copy
+
+          git config user.name "GitHub Actions"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git add --all
+
+          if git diff --cached --quiet; then
+            echo "No changes to synchronize."
+          else
+            git commit -m "Sync latest project files"
+            git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin HEAD:"refs/heads/$TARGET_BRANCH"
+          fi
+          
