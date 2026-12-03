@@ -84,10 +84,7 @@ function getImageQualityReason(data: Uint8ClampedArray, width: number, height: n
   return null;
 }
 
-export async function analyzeFaceCapture(photo: Blob): Promise<FaceAnalysisResult> {
-  // Keep the captured-photo analysis step visible for nine seconds before
-  // enabling confirmation. The image checks still run immediately in parallel.
-  const analysisStartedAt = Date.now();
+async function analyzeFaceCaptureWithinDeadline(photo: Blob): Promise<FaceAnalysisResult> {
   let bitmap: ImageBitmap | null = null;
   try {
     bitmap = await createImageBitmap(photo);
@@ -142,10 +139,28 @@ export async function analyzeFaceCapture(photo: Blob): Promise<FaceAnalysisResul
   } catch {
     return { ok: false, reason: "The photo could not be analysed. Check the camera and retake it." };
   } finally {
-    const remainingAnalysisMs = 9000 - (Date.now() - analysisStartedAt);
-    if (remainingAnalysisMs > 0) {
-      await new Promise<void>((resolve) => setTimeout(resolve, remainingAnalysisMs));
-    }
     bitmap?.close();
+  }
+}
+
+export async function analyzeFaceCapture(photo: Blob): Promise<FaceAnalysisResult> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeoutResult = new Promise<FaceAnalysisResult>((resolve) => {
+    timeoutId = setTimeout(() => {
+      resolve({
+        ok: false,
+        reason: "Photo analysis took too long. Please try capturing the photo again.",
+      });
+    }, 9000);
+  });
+
+  try {
+    // The student gets the analysis result within nine seconds at most.
+    return await Promise.race([
+      analyzeFaceCaptureWithinDeadline(photo),
+      timeoutResult,
+    ]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
 }
