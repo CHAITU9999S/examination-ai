@@ -28,6 +28,7 @@ DEFAULT_MODEL = "gpt-4o-mini"
 SUPPORTED_QUESTION_TYPES = {
     "short_answer",
     "long_answer",
+    "image_upload",
 }
 
 
@@ -207,6 +208,12 @@ def generate_ai_grading_suggestion(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="AI grading is supported for short and long written answers. Image answers are sent directly to examiner review.",
+        )
+
+    if question_type == "image_upload":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Image answers are sent directly to examiner review after OCR. AI suggestions are not generated for image uploads.",
         )
 
     if not answer.answer_text or not answer.answer_text.strip():
