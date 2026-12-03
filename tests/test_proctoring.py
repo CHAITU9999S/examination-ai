@@ -1061,7 +1061,7 @@ def test_backend_outage_reconciles_heartbeat_lease_and_pause_history(
     ).one()
     assert disconnect_event.created_at == recovery_time - timedelta(seconds=60)
     assert reconnect_event.created_at == recovery_time
-    assert "heartbeat_lease_timeout" in (disconnect_event.description or "")
+    assert session.last_heartbeat_signals["pause_detection_method"] == "heartbeat_lease_timeout"
 
 
 def test_proctoring_heartbeat_supports_exam_without_overall_timer(
