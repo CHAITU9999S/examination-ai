@@ -1,10 +1,11 @@
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.database import SessionLocal
-from app.models import ExamSession
+from app.models import ExamSession, ProctorEvent
+from app.services.exam_config import normalize_to_naive_utc
 from app.services.evaluation_service import evaluate_exam_session
 
 
@@ -29,6 +30,63 @@ def submit_expired_exam_sessions():
 
     try:
         now = datetime.utcnow()
+
+        # Recover missed disconnect callbacks after a backend outage. A
+        # 30-second heartbeat lease is the server's detection time, not an
+        # assertion of the exact moment the student's network failed.
+        heartbeat_cutoff = now - timedelta(seconds=30)
+        stale_sessions = db.query(ExamSession).filter(
+            ExamSession.status == "in_progress",
+            ExamSession.is_paused.is_(False),
+        ).with_for_update(skip_locked=True).all()
+        for session in stale_sessions:
+            heartbeat_anchor = (
+                normalize_to_naive_utc(session.last_heartbeat_at)
+                or normalize_to_naive_utc(session.started_at)
+            )
+            if heartbeat_anchor is None or heartbeat_anchor > heartbeat_cutoff:
+                continue
+            pause_detected_at = heartbeat_anchor + timedelta(seconds=30)
+            exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
+            if exam_end is not None and now >= exam_end:
+                session.status = "expired"
+                session.exam_token_refresh_hash = None
+                continue
+            if session.expires_at is not None and normalize_to_naive_utc(session.expires_at) <= pause_detected_at:
+                # The allocated clock had already reached zero before the
+                # heartbeat lease expired; leave it active for auto-submit below.
+                continue
+            session.is_paused = True
+            session.paused_at = pause_detected_at
+            metadata = dict(session.last_heartbeat_signals or {})
+            metadata.update({
+                "pause_reason": "network_disconnect",
+                "pause_detected_at": pause_detected_at.isoformat(),
+                "pause_detection_method": "heartbeat_lease_timeout",
+                "heartbeat_lease_seconds": 30,
+            })
+            session.last_heartbeat_signals = metadata
+            db.add(ProctorEvent(
+                session_id=session.id,
+                event_type="network_disconnect",
+                description="No exam heartbeat was received for 30 seconds. The session was paused at the heartbeat lease timeout; this is the detection time, not the exact disconnect time.",
+                suspicion_points=0,
+                cumulative_suspicion_score=float(session.suspicion_score or 0),
+                created_at=pause_detected_at,
+            ))
+        db.commit()
+
+        # Paused attempts expire when the availability window closes.
+        paused_sessions = db.query(ExamSession).filter(
+            ExamSession.status == "in_progress",
+            ExamSession.is_paused.is_(True),
+        ).with_for_update(skip_locked=True).all()
+        for session in paused_sessions:
+            exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
+            if exam_end is not None and now >= exam_end:
+                session.status = "expired"
+                session.exam_token_refresh_hash = None
+        db.commit()
 
         expired_sessions = db.query(
             ExamSession

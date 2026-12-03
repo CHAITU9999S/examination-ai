@@ -1,7 +1,7 @@
 
 import hmac
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from fastapi import (
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.auth import verify_token
 from app.database import get_db
 from app.dependencies import get_current_user
+from app.services.exam_config import normalize_to_naive_utc
 from app.models import (
     Exam,
     ExamAssignment,
@@ -59,6 +60,8 @@ EVENT_SUSPICION_POINTS = {
     "webcam_error": 2,
     "fullscreen_exit": 0,
     "heartbeat": 0,
+    "network_disconnect": 0,
+    "network_reconnected": 0,
 }
 
 MAX_SNAPSHOT_LENGTH = 100000
@@ -224,11 +227,25 @@ def validate_active_proctoring_session(
         )
 
     now = get_current_utc_time()
+    pause_metadata = session.last_heartbeat_signals or {}
+    network_paused = (
+        session.is_paused
+        and isinstance(pause_metadata, dict)
+        and pause_metadata.get("pause_reason") == "network_disconnect"
+    )
 
-    if (
-        session.expires_at is None
-        or now >= session.expires_at
-    ):
+    if network_paused:
+        paused_at = normalize_to_naive_utc(session.paused_at)
+        expires_at = normalize_to_naive_utc(session.expires_at)
+        if expires_at is not None and paused_at is not None and expires_at <= paused_at:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="The examination session has expired.",
+            )
+        return session
+
+    expires_at = normalize_to_naive_utc(session.expires_at)
+    if expires_at is None or now >= expires_at:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="The examination session has expired.",
@@ -921,6 +938,47 @@ async def proctoring_heartbeat(
 
             heartbeat_time = get_current_utc_time()
 
+            # A network interruption pauses the server clock. When the
+            # student reconnects, resume automatically only while the
+            # availability window is still open.
+            pause_metadata = session.last_heartbeat_signals or {}
+            if (
+                session.is_paused
+                and isinstance(pause_metadata, dict)
+                and pause_metadata.get("pause_reason") == "network_disconnect"
+            ):
+                exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
+                if exam_end is not None and heartbeat_time >= exam_end:
+                    session.status = "expired"
+                    session.exam_token_refresh_hash = None
+                    db.commit()
+                    await websocket.send_json({
+                        "type": "session_expired",
+                        "message": "The examination availability window has ended. This interrupted attempt can no longer be resumed.",
+                    })
+                    await websocket.close(code=4403, reason="Examination availability window ended.")
+                    break
+
+                paused_at = normalize_to_naive_utc(session.paused_at)
+                if paused_at is not None and session.expires_at is not None:
+                    paused_duration = max(0.0, (heartbeat_time - paused_at).total_seconds())
+                    session.expires_at = normalize_to_naive_utc(session.expires_at) + timedelta(seconds=paused_duration)
+                session.is_paused = False
+                session.paused_at = None
+                pause_metadata = dict(pause_metadata)
+                pause_metadata["pause_reason"] = None
+                pause_metadata["last_network_reconnected_at"] = heartbeat_time.isoformat()
+                session.last_heartbeat_signals = pause_metadata
+                db.add(ProctorEvent(
+                    session_id=session_id,
+                    event_type="network_reconnected",
+                    description="The exam connection was restored and the saved remaining time resumed.",
+                    suspicion_points=0,
+                    cumulative_suspicion_score=float(session.suspicion_score or 0),
+                    created_at=heartbeat_time,
+                ))
+                db.flush()
+
             # Heartbeat counters originate in the browser and can be forged.
             # Keep them as diagnostic client telemetry, but calculate the
             # official event summary and auto-flag state from persisted events.
@@ -996,4 +1054,39 @@ async def proctoring_heartbeat(
         pass
 
     finally:
-        db.close()
+        # A clean server-observed socket close freezes the attempt. If the
+        # server itself was unavailable, the scheduler uses the heartbeat
+        # lease timeout as the conservative pause timestamp after recovery.
+        try:
+            db.expire_all()
+            disconnected_session = db.query(ExamSession).filter(
+                ExamSession.id == session_id,
+            ).with_for_update().first()
+            disconnected_at = get_current_utc_time()
+            if (
+                disconnected_session is not None
+                and disconnected_session.status == "in_progress"
+                and not disconnected_session.is_paused
+            ):
+                disconnected_session.is_paused = True
+                disconnected_session.paused_at = disconnected_at
+                metadata = dict(disconnected_session.last_heartbeat_signals or {})
+                metadata.update({
+                    "pause_reason": "network_disconnect",
+                    "pause_detected_at": disconnected_at.isoformat(),
+                    "pause_detection_method": "websocket_disconnect",
+                })
+                disconnected_session.last_heartbeat_signals = metadata
+                db.add(ProctorEvent(
+                    session_id=session_id,
+                    event_type="network_disconnect",
+                    description="The exam connection was lost. The server paused the allocated exam timer at the observed disconnect time.",
+                    suspicion_points=0,
+                    cumulative_suspicion_score=float(disconnected_session.suspicion_score or 0),
+                    created_at=disconnected_at,
+                ))
+                db.commit()
+        except Exception:
+            db.rollback()
+        finally:
+            db.close()
