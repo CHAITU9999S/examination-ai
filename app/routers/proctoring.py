@@ -310,24 +310,17 @@ def validate_active_proctoring_session(
         )
 
     now = get_current_utc_time()
-    pause_metadata = session.last_heartbeat_signals or {}
-    network_paused = (
-        session.is_paused
-        and isinstance(pause_metadata, dict)
-        and pause_metadata.get("pause_reason") == "network_disconnect"
-    )
-
-    if network_paused:
-        paused_at = normalize_to_naive_utc(session.paused_at)
-        expires_at = normalize_to_naive_utc(session.expires_at)
-        if expires_at is not None and paused_at is not None and expires_at <= paused_at:
+    paused_at = normalize_to_naive_utc(session.paused_at)
+    expires_at = normalize_to_naive_utc(session.expires_at)
+    if session.is_paused and paused_at is not None:
+        # Manual and network pauses both freeze the clock at paused_at.
+        if expires_at is not None and expires_at <= paused_at:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The examination session has expired.",
             )
         return session
 
-    expires_at = normalize_to_naive_utc(session.expires_at)
     # An unset overall deadline is valid when the examination uses only
     # per-question timers. The session remains server-authenticated.
     if expires_at is not None and now >= expires_at:
