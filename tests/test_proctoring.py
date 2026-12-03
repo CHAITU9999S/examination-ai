@@ -959,9 +959,11 @@ def test_websocket_disconnect_pauses_and_reconnect_resumes_exam_clock(
         })
         assert websocket.receive_json()["type"] == "heartbeat_ack"
 
-    db_session.refresh(session)
-    assert session.is_paused is True
-    assert session.paused_at is not None
+    saved_session = db_session.query(ExamSession).filter(
+        ExamSession.id == session.id,
+    ).first()
+    assert saved_session.is_paused is True
+    assert saved_session.paused_at is not None
     disconnect_event = db_session.query(ProctorEvent).filter_by(
         session_id=session.id,
         event_type="network_disconnect",
@@ -981,8 +983,10 @@ def test_websocket_disconnect_pauses_and_reconnect_resumes_exam_clock(
         })
         acknowledgement = websocket.receive_json()
         assert acknowledgement["type"] == "heartbeat_ack"
-        db_session.refresh(session)
-        assert session.is_paused is False
-        assert session.paused_at is None
-        assert session.expires_at >= original_expiry
+        resumed_session = db_session.query(ExamSession).filter(
+            ExamSession.id == session.id,
+        ).first()
+        assert resumed_session.is_paused is False
+        assert resumed_session.paused_at is None
+        assert resumed_session.expires_at >= original_expiry
 
