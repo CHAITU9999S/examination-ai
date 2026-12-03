@@ -54,6 +54,33 @@ function dateText(value?: string | null) {
   return formatISTDateTime(value, "Not available");
 }
 
+function pauseDurationText(events: ProctorEvent[], index: number): string {
+  const event = events[index];
+  const resumeType = event.event_type === "network_disconnect"
+    ? "network_reconnected"
+    : event.event_type === "manual_pause"
+      ? "manual_resume"
+      : null;
+  if (!resumeType) return "";
+
+  const resumeEvent = events.slice(index + 1).find(
+    (candidate) => candidate.event_type === resumeType
+  );
+  if (!resumeEvent) return "Still paused";
+
+  const startedAt = event.created_at ? Date.parse(event.created_at) : NaN;
+  const resumedAt = resumeEvent.created_at ? Date.parse(resumeEvent.created_at) : NaN;
+  if (!Number.isFinite(startedAt) || !Number.isFinite(resumedAt)) return "Not available";
+
+  const totalSeconds = Math.max(0, Math.round((resumedAt - startedAt) / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) return `${hours}h ${minutes}m ${seconds}s`;
+  if (minutes > 0) return `${minutes}m ${seconds}s`;
+  return `${seconds}s`;
+}
+
 function Metric({ label, value, detail }: { label: string; value: string | number; detail?: string }) {
   return (
     <div className="rounded-xl bg-slate-800 p-4">
@@ -244,13 +271,18 @@ export default function ProctoringReportPanel({ sessionId }: { sessionId: number
             <p className="mt-2 text-sm text-slate-400">No individual violation events were recorded for this session.</p>
           ) : (
             <div className="mt-3 max-h-96 space-y-2 overflow-y-auto">
-              {events.map((event) => (
+              {events.map((event, index) => (
                 <article key={event.event_id} className="rounded-lg border border-white/5 bg-slate-800 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold capitalize">{event.event_type.replaceAll("_", " ")}</p>
                     <time className="text-xs text-slate-500">{dateText(event.created_at)}</time>
                   </div>
                   <p className="mt-1 text-sm text-slate-300">{event.description || "No additional description."}</p>
+                  {(event.event_type === "network_disconnect" || event.event_type === "manual_pause") && (
+                    <p className="mt-1 text-xs font-medium text-amber-200">
+                      Pause duration: {pauseDurationText(events, index)}
+                    </p>
+                  )}
                   <p className="mt-1 text-xs text-slate-500">Points: {event.suspicion_points ?? 0} · Cumulative score: {event.cumulative_suspicion_score ?? 0}</p>
                   {event.snapshot_data && (
                     <div className="mt-3">

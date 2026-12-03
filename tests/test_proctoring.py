@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.auth import create_exam_access_token
+from app.routers.proctoring import reconcile_network_lease_on_connect
 from app.models import (
     User,
     Exam,
@@ -1026,6 +1027,41 @@ def test_websocket_disconnect_pauses_and_reconnect_resumes_exam_clock(
         assert answer.question_started_at is not None
         assert answer.question_elapsed_seconds >= 10
 
+
+
+def test_backend_outage_reconciles_heartbeat_lease_and_pause_history(
+    db_session,
+    proctoring_data,
+    monkeypatch,
+):
+    session = proctoring_data["session"]
+    recovery_time = datetime.now(timezone.utc).replace(tzinfo=None)
+    session.last_heartbeat_at = recovery_time - timedelta(seconds=90)
+    session.expires_at = recovery_time + timedelta(minutes=10)
+    original_expiry = session.expires_at
+    db_session.commit()
+
+    monkeypatch.setattr(
+        "app.routers.proctoring.get_current_utc_time",
+        lambda: recovery_time,
+    )
+
+    reconcile_network_lease_on_connect(session, db_session)
+    db_session.refresh(session)
+
+    assert session.is_paused is False
+    assert session.expires_at == original_expiry + timedelta(seconds=60)
+    disconnect_event = db_session.query(ProctorEvent).filter_by(
+        session_id=session.id,
+        event_type="network_disconnect",
+    ).one()
+    reconnect_event = db_session.query(ProctorEvent).filter_by(
+        session_id=session.id,
+        event_type="network_reconnected",
+    ).one()
+    assert disconnect_event.created_at == recovery_time - timedelta(seconds=60)
+    assert reconnect_event.created_at == recovery_time
+    assert "heartbeat_lease_timeout" in (disconnect_event.description or "")
 
 
 def test_proctoring_heartbeat_supports_exam_without_overall_timer(
