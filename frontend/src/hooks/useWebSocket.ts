@@ -149,18 +149,22 @@ export function useWebSocket({
       setReconnectAttempts(0);
       setStatus("connected");
 
+      const sendHeartbeat = () => {
+        if (socket.readyState !== WebSocket.OPEN) return;
+        let signals: Record<string, unknown> = {};
+        try {
+          signals = heartbeatPayloadRef.current?.() ?? {};
+        } catch {
+          // A failed client-side summary must not stop the heartbeat.
+        }
+        socket.send(JSON.stringify({ type: "heartbeat", signals }));
+      };
+
+      // Send immediately so a recovered connection resumes its server timer
+      // without waiting for the next 10-second heartbeat interval.
+      sendHeartbeat();
       if (heartbeatIntervalMs > 0) {
-        heartbeatTimerRef.current = window.setInterval(() => {
-          if (socket.readyState === WebSocket.OPEN) {
-            let signals: Record<string, unknown> = {};
-            try {
-              signals = heartbeatPayloadRef.current?.() ?? {};
-            } catch {
-              // A failed client-side summary must not stop the heartbeat.
-            }
-            socket.send(JSON.stringify({ type: "heartbeat", signals }));
-          }
-        }, heartbeatIntervalMs);
+        heartbeatTimerRef.current = window.setInterval(sendHeartbeat, heartbeatIntervalMs);
       }
     };
 

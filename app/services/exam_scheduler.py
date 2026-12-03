@@ -58,6 +58,21 @@ def submit_expired_exam_sessions():
                 continue
             session.is_paused = True
             session.paused_at = pause_detected_at
+            selected_ids = session.selected_question_ids or []
+            question_index = int(session.current_question_index or 0)
+            if 0 <= question_index < len(selected_ids):
+                from app.models import Answer
+                active_answer = db.query(Answer).filter(
+                    Answer.session_id == session.id,
+                    Answer.question_id == selected_ids[question_index],
+                ).with_for_update().first()
+                if active_answer is not None and active_answer.question_started_at is not None:
+                    question_started_at = normalize_to_naive_utc(active_answer.question_started_at)
+                    elapsed = max(0, int((pause_detected_at - question_started_at).total_seconds()))
+                    active_answer.question_elapsed_seconds = max(
+                        0, int(active_answer.question_elapsed_seconds or 0)
+                    ) + elapsed
+                    active_answer.question_started_at = None
             metadata = dict(session.last_heartbeat_signals or {})
             metadata.update({
                 "pause_reason": "network_disconnect",

@@ -1195,7 +1195,7 @@ export default function StudentExamPage() {
   }, [examTokenKey, loadPaper, loadPrestartStatus, loadRemainingTime, refreshExamAccessToken, router, sessionId]);
 
   useEffect(() => {
-    if (remainingSeconds === null || remainingSeconds <= 0) {
+    if (remainingSeconds === null || remainingSeconds <= 0 || isPaused || websocketStatus !== "connected") {
       return;
     }
 
@@ -1208,7 +1208,7 @@ export default function StudentExamPage() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [remainingSeconds === null || remainingSeconds <= 0]);
+  }, [remainingSeconds === null || remainingSeconds <= 0, isPaused, websocketStatus]);
 
   useEffect(() => {
     if (remainingSeconds === 0 && !submittedRef.current) {
@@ -1235,21 +1235,21 @@ export default function StudentExamPage() {
   }, [currentIndex, paper, examAccessToken, isPaused, getHeaders, sessionId]);
 
   useEffect(() => {
-    if (!currentQuestionId || !examAccessToken || isPaused) return;
+    if (!currentQuestionId || !examAccessToken || isPaused || websocketStatus !== "connected") return;
     setQuestionRemainingSeconds(null);
     setQuestionTimerLocked(false);
     void loadQuestionTimer(currentQuestionId);
-  }, [currentQuestionId, examAccessToken, isPaused, loadQuestionTimer]);
+  }, [currentQuestionId, examAccessToken, isPaused, websocketStatus, loadQuestionTimer]);
 
   useEffect(() => {
-    if (questionRemainingSeconds === null || questionRemainingSeconds <= 0 || isPaused) return;
+    if (questionRemainingSeconds === null || questionRemainingSeconds <= 0 || isPaused || websocketStatus !== "connected") return;
     const timer = setInterval(() => {
       setQuestionRemainingSeconds((previous) =>
         previous === null ? null : Math.max(0, previous - 1)
       );
     }, 1000);
     return () => clearInterval(timer);
-  }, [questionRemainingSeconds === null || questionRemainingSeconds <= 0, isPaused]);
+  }, [questionRemainingSeconds === null || questionRemainingSeconds <= 0, isPaused, websocketStatus]);
 
   useEffect(() => {
     if (questionRemainingSeconds !== 0 || questionTimerLocked || !currentQuestionId || isPaused) return;

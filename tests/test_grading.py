@@ -479,7 +479,7 @@ def test_ai_grading_requires_uploaded_image_for_image_upload_answers(
     )
 
     assert response.status_code == 400
-    assert "no uploaded answer image" in response.json()["detail"].lower()
+    assert "directly to examiner review" in response.json()["detail"].lower()
 
 
 def test_examiner_review_queue_groups_answers_by_question(

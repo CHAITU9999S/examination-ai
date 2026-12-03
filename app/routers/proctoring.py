@@ -23,6 +23,7 @@ from app.database import get_db
 from app.dependencies import get_current_user
 from app.services.exam_config import normalize_to_naive_utc
 from app.models import (
+    Answer,
     Exam,
     ExamAssignment,
     ExamSession,
@@ -214,6 +215,88 @@ def validate_proctoring_token(
 # ==========================================
 # ACTIVE SESSION VALIDATION
 # ==========================================
+
+def reconcile_network_lease_on_connect(
+    session: ExamSession,
+    db: Session,
+):
+    """Reconcile a server outage using the last server-recorded heartbeat."""
+    if session.status != "in_progress" or session.is_paused:
+        return
+
+    now = get_current_utc_time()
+    heartbeat_anchor = (
+        normalize_to_naive_utc(session.last_heartbeat_at)
+        or normalize_to_naive_utc(session.started_at)
+    )
+    if heartbeat_anchor is None:
+        return
+
+    lease_seconds = 30
+    pause_detected_at = heartbeat_anchor + timedelta(seconds=lease_seconds)
+    if now < pause_detected_at:
+        return
+
+    exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
+    if exam_end is not None and now >= exam_end:
+        session.status = "expired"
+        session.exam_token_refresh_hash = None
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The examination availability window ended while the connection was unavailable.",
+        )
+
+    expires_at = normalize_to_naive_utc(session.expires_at)
+    if expires_at is not None and expires_at <= pause_detected_at:
+        return
+
+    # Freeze at the heartbeat lease timeout, not at the later recovery time.
+    if expires_at is not None:
+        session.expires_at = expires_at + (now - pause_detected_at)
+
+    selected_ids = session.selected_question_ids or []
+    question_index = int(session.current_question_index or 0)
+    if 0 <= question_index < len(selected_ids):
+        active_answer = db.query(Answer).filter(
+            Answer.session_id == session.id,
+            Answer.question_id == selected_ids[question_index],
+        ).with_for_update().first()
+        if active_answer is not None and active_answer.question_started_at is not None:
+            question_started_at = normalize_to_naive_utc(active_answer.question_started_at)
+            elapsed = max(0, int((pause_detected_at - question_started_at).total_seconds()))
+            active_answer.question_elapsed_seconds = max(
+                0, int(active_answer.question_elapsed_seconds or 0)
+            ) + elapsed
+            active_answer.question_started_at = None
+
+    metadata = dict(session.last_heartbeat_signals or {})
+    metadata.update({
+        "pause_reason": "network_disconnect",
+        "pause_detected_at": pause_detected_at.isoformat(),
+        "pause_detection_method": "heartbeat_lease_timeout",
+        "heartbeat_lease_seconds": lease_seconds,
+        "last_network_reconnected_at": now.isoformat(),
+    })
+    session.last_heartbeat_signals = metadata
+    db.add(ProctorEvent(
+        session_id=session.id,
+        event_type="network_disconnect",
+        description="The backend was unavailable or no heartbeat arrived for 30 seconds. The exam timer was frozen at the heartbeat lease timeout; this is the detection time, not the exact disconnect time.",
+        suspicion_points=0,
+        cumulative_suspicion_score=float(session.suspicion_score or 0),
+        created_at=pause_detected_at,
+    ))
+    db.add(ProctorEvent(
+        session_id=session.id,
+        event_type="network_reconnected",
+        description="The exam connection was restored. The remaining exam and active-question time resumed from their saved values.",
+        suspicion_points=0,
+        cumulative_suspicion_score=float(session.suspicion_score or 0),
+        created_at=now,
+    ))
+    db.commit()
+
 
 def validate_active_proctoring_session(
     session: ExamSession,
@@ -757,6 +840,7 @@ async def proctoring_heartbeat(
             db=db,
         )
 
+        reconcile_network_lease_on_connect(session, db)
         validate_active_proctoring_session(session)
         validate_proctoring_enabled(session, db)
 
@@ -1077,6 +1161,20 @@ async def proctoring_heartbeat(
                     "pause_detection_method": "websocket_disconnect",
                 })
                 disconnected_session.last_heartbeat_signals = metadata
+                selected_ids = disconnected_session.selected_question_ids or []
+                question_index = int(disconnected_session.current_question_index or 0)
+                if 0 <= question_index < len(selected_ids):
+                    active_answer = db.query(Answer).filter(
+                        Answer.session_id == disconnected_session.id,
+                        Answer.question_id == selected_ids[question_index],
+                    ).with_for_update().first()
+                    if active_answer is not None and active_answer.question_started_at is not None:
+                        question_started_at = normalize_to_naive_utc(active_answer.question_started_at)
+                        elapsed = max(0, int((disconnected_at - question_started_at).total_seconds()))
+                        active_answer.question_elapsed_seconds = max(
+                            0, int(active_answer.question_elapsed_seconds or 0)
+                        ) + elapsed
+                        active_answer.question_started_at = None
                 db.add(ProctorEvent(
                     session_id=session_id,
                     event_type="network_disconnect",
