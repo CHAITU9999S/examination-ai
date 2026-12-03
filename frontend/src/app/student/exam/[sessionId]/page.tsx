@@ -1298,7 +1298,7 @@ export default function StudentExamPage() {
       monitoring_metrics: { ...monitoringMetricsRef.current },
     }),
     reconnectIntervalMs: 3000,
-    maxReconnectAttempts: 10,
+    maxReconnectAttempts: 0,
     onMessage: (message) => {
       if (
         typeof message === "object" &&

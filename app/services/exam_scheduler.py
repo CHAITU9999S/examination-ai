@@ -34,6 +34,8 @@ def submit_expired_exam_sessions():
             ExamSession
         ).filter(
             ExamSession.status == "in_progress",
+            ExamSession.is_paused.is_(False),
+            ExamSession.expires_at.isnot(None),
             ExamSession.expires_at <= now
         ).with_for_update(
             skip_locked=True
@@ -54,6 +56,8 @@ def submit_expired_exam_sessions():
             # Recheck after acquiring the row lock.
             if (
                 session.status == "in_progress"
+                and not session.is_paused
+                and session.expires_at is not None
                 and session.expires_at <= now
             ):
                 session.status = "submitted"

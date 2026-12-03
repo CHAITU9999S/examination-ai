@@ -28,7 +28,6 @@ DEFAULT_MODEL = "gpt-4o-mini"
 SUPPORTED_QUESTION_TYPES = {
     "short_answer",
     "long_answer",
-    "image_upload",
 }
 
 
@@ -207,16 +206,10 @@ def generate_ai_grading_suggestion(
     if question_type not in SUPPORTED_QUESTION_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="AI grading is supported for short answers, long answers, and image answers.",
+            detail="AI grading is supported for short and long written answers. Image answers are sent directly to examiner review.",
         )
 
-    if question_type == "image_upload":
-        if not answer.image_data:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="There is no uploaded answer image to evaluate.",
-            )
-    elif not answer.answer_text or not answer.answer_text.strip():
+    if not answer.answer_text or not answer.answer_text.strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="There is no written answer to evaluate.",
@@ -448,9 +441,9 @@ def auto_generate_ai_suggestions(
         QuestionBank.id == Answer.question_id,
     ).filter(
         Answer.session_id == session_id,
-        QuestionBank.question_type.in_(["short_answer", "long_answer", "image_upload"]),
+        QuestionBank.question_type.in_(["short_answer", "long_answer"]),
         Answer.ai_suggested_marks.is_(None),
-        (Answer.answer_text.isnot(None) | Answer.image_data.isnot(None)),
+        Answer.answer_text.isnot(None),
     ).order_by(Answer.id.asc()).all()
 
     generated = 0

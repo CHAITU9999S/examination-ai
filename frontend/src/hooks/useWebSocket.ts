@@ -127,6 +127,14 @@ export function useWebSocket({
       socket = new WebSocket(url);
     } catch {
       setStatus("error");
+      if (!manuallyClosedRef.current && reconnect && enabled) {
+        reconnectAttemptsRef.current += 1;
+        setReconnectAttempts(reconnectAttemptsRef.current);
+        setStatus("reconnecting");
+        reconnectTimerRef.current = window.setTimeout(() => {
+          connect();
+        }, reconnectIntervalMs);
+      }
       return;
     }
 
@@ -194,7 +202,8 @@ export function useWebSocket({
         manuallyClosedRef.current ||
         !enabled ||
         !reconnect ||
-        reconnectAttemptsRef.current >= maxReconnectAttempts
+        (maxReconnectAttempts > 0 &&
+          reconnectAttemptsRef.current >= maxReconnectAttempts)
       ) {
         setStatus("disconnected");
         return;

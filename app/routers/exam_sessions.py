@@ -82,7 +82,13 @@ def get_remaining_seconds(
     expires_at = normalize_to_naive_utc(session.expires_at)
     if expires_at is None:
         return None
-    remaining = (expires_at - now).total_seconds()
+    # While paused, freeze the server-side countdown at the recorded pause time.
+    reference_time = (
+        normalize_to_naive_utc(session.paused_at)
+        if session.is_paused and session.paused_at is not None
+        else now
+    )
+    remaining = (expires_at - reference_time).total_seconds()
     return max(0, ceil(remaining))
 
 
@@ -106,8 +112,9 @@ def expire_session_if_needed(
     if session.status != "in_progress":
         return True
 
-    expires_at = normalize_to_naive_utc(session.expires_at)
-    if expires_at is None:
+    # A paused attempt does not consume allocated examination time. It can,
+    # however, no longer be resumed once the published availability window closes.
+    if session.is_paused:
         exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
         if exam_end is not None and now >= exam_end:
             session.status = "expired"
@@ -115,19 +122,24 @@ def expire_session_if_needed(
             db.commit()
             db.refresh(session)
             return True
-        # A null expires_at means the creator selected question timers only.
+        if get_remaining_seconds(session, now) == 0:
+            session.status = "submitted"
+            session.submitted_at = now
+            db.commit()
+            db.refresh(session)
+            try:
+                evaluate_exam_session(db, session.id)
+            except Exception as error:
+                print("Automatic evaluation could not be completed:", str(error))
+            return True
+        return False
+
+    expires_at = normalize_to_naive_utc(session.expires_at)
+    if expires_at is None:
+        # No overall duration was configured; per-question timers remain independent.
         return False
 
     if now >= expires_at:
-        if session.is_paused:
-            exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
-            if exam_end is not None and now >= exam_end:
-                session.status = "expired"
-                session.exam_token_refresh_hash = None
-                db.commit()
-                db.refresh(session)
-                return True
-
         session.status = "submitted"
         session.submitted_at = now
         db.commit()
@@ -265,13 +277,12 @@ def validate_exam_token(
 
 def _start_exam_clock(session: ExamSession, exam: Exam, start_at: datetime) -> None:
     """Set the official exam clock from a server-controlled start timestamp."""
+    # Availability controls whether an attempt may start or resume. Once
+    # started, the allocated duration runs independently of the availability end.
     expires_at = (
         start_at + timedelta(minutes=exam.duration_minutes)
         if exam.duration_minutes is not None else None
     )
-    exam_end = normalize_to_naive_utc(exam.end_time)
-    if exam_end is not None and (expires_at is None or exam_end < expires_at):
-        expires_at = exam_end
     session.started_at = start_at
     session.expires_at = expires_at
     session.status = "in_progress"
@@ -822,7 +833,7 @@ def pause_exam_session(
         "session_id": session.id,
         "is_paused": True,
         "remaining_seconds": get_remaining_seconds(session, now),
-        "message": "Exam paused. The official exam deadline continues to run.",
+        "message": "Exam paused. Your remaining examination time is saved.",
     }
 
 
@@ -842,6 +853,26 @@ def resume_exam_session(
     now = get_current_utc_time()
     if session.status != "in_progress" or expire_session_if_needed(session, db, now):
         raise HTTPException(status_code=409, detail="The exam session is no longer active.")
+    if not session.is_paused:
+        return {
+            "session_id": session.id,
+            "is_paused": False,
+            "remaining_seconds": get_remaining_seconds(session, now),
+            "message": "Exam is already running.",
+        }
+    exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
+    if exam_end is not None and now >= exam_end:
+        session.status = "expired"
+        session.exam_token_refresh_hash = None
+        db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail="The examination availability window has ended. This paused attempt can no longer be resumed.",
+        )
+    paused_at = normalize_to_naive_utc(session.paused_at)
+    if paused_at is not None and session.expires_at is not None:
+        paused_duration = max(0, int((now - paused_at).total_seconds()))
+        session.expires_at = normalize_to_naive_utc(session.expires_at) + timedelta(seconds=paused_duration)
     session.is_paused = False
     session.paused_at = None
     db.commit()
@@ -849,7 +880,7 @@ def resume_exam_session(
         "session_id": session.id,
         "is_paused": False,
         "remaining_seconds": get_remaining_seconds(session, now),
-        "message": "Exam resumed.",
+        "message": "Exam resumed with the saved remaining time.",
     }
 
 

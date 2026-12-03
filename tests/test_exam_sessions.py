@@ -862,6 +862,8 @@ def test_student_can_pause_and_resume_exam_session(client, db_session):
     db_session.refresh(session)
     assert session.is_paused is True
     assert session.expires_at == original_expiry
+    paused_at = session.paused_at
+    assert paused_at is not None
 
     resume_response = client.post(
         f"/exam-sessions/resume/{session.id}",
@@ -871,7 +873,9 @@ def test_student_can_pause_and_resume_exam_session(client, db_session):
     assert resume_response.json()["is_paused"] is False
     db_session.refresh(session)
     assert session.is_paused is False
-    assert session.expires_at == original_expiry
+    assert session.paused_at is None
+    assert session.expires_at >= original_expiry
+    assert session.expires_at >= paused_at
 
 
 def test_expired_exam_session_is_submitted_automatically(client, db_session):
