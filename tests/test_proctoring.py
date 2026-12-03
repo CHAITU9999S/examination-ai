@@ -953,6 +953,7 @@ def test_websocket_disconnect_pauses_and_reconnect_resumes_exam_clock(
     db_session.add(question)
     db_session.commit()
     db_session.refresh(question)
+    question_id = question.id
     db_session.add(ExamQuestion(
         exam_id=session.exam_id,
         question_id=question.id,
@@ -1020,7 +1021,7 @@ def test_websocket_disconnect_pauses_and_reconnect_resumes_exam_clock(
         assert resumed_session.expires_at >= original_expiry
         answer = db_session.query(Answer).filter(
             Answer.session_id == session.id,
-            Answer.question_id == question.id,
+            Answer.question_id == question_id,
         ).one()
         assert answer.question_started_at is not None
         assert answer.question_elapsed_seconds >= 10
