@@ -625,6 +625,9 @@ def refresh_exam_access_token(
             if session.exam and session.exam.end_time is not None
             else now + timedelta(minutes=EXAM_ACCESS_TOKEN_EXPIRE_MINUTES)
         )
+    elif session.status == "in_progress" and session.expires_at is None:
+        # Exams using only per-question timers still need renewable access tokens.
+        token_deadline = now + timedelta(minutes=EXAM_ACCESS_TOKEN_EXPIRE_MINUTES)
     else:
         token_deadline = (
             session.expires_at if session.status == "in_progress"

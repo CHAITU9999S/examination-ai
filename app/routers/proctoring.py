@@ -328,7 +328,9 @@ def validate_active_proctoring_session(
         return session
 
     expires_at = normalize_to_naive_utc(session.expires_at)
-    if expires_at is None or now >= expires_at:
+    # An unset overall deadline is valid when the examination uses only
+    # per-question timers. The session remains server-authenticated.
+    if expires_at is not None and now >= expires_at:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="The examination session has expired.",

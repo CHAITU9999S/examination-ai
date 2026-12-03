@@ -990,3 +990,33 @@ def test_websocket_disconnect_pauses_and_reconnect_resumes_exam_clock(
         assert resumed_session.paused_at is None
         assert resumed_session.expires_at >= original_expiry
 
+
+
+def test_proctoring_heartbeat_supports_exam_without_overall_timer(
+    client,
+    db_session,
+    proctoring_data,
+):
+    data = proctoring_data
+    data["session"].expires_at = None
+    db_session.commit()
+    websocket_url = (
+        f"/exam-sessions/{data['session'].id}/proctoring/heartbeat"
+        f"?token={data['token']}"
+    )
+
+    with client.websocket_connect(websocket_url) as websocket:
+        websocket.send_json({
+            "type": "heartbeat",
+            "signals": {
+                "event_counts": {},
+                "total_event_count": 0,
+                "tab_switch_count": 0,
+                "auto_flagged": False,
+                "monitoring_metrics": {},
+            },
+        })
+        acknowledgement = websocket.receive_json()
+        assert acknowledgement["type"] == "heartbeat_ack"
+        assert acknowledgement["remaining_seconds"] is None
+
