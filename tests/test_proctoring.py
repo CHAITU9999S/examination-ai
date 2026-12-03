@@ -1018,7 +1018,10 @@ def test_websocket_disconnect_pauses_and_reconnect_resumes_exam_clock(
         assert resumed_session.is_paused is False
         assert resumed_session.paused_at is None
         assert resumed_session.expires_at >= original_expiry
-        db_session.refresh(answer)
+        answer = db_session.query(Answer).filter(
+            Answer.session_id == session.id,
+            Answer.question_id == question.id,
+        ).one()
         assert answer.question_started_at is not None
         assert answer.question_elapsed_seconds >= 10
 
