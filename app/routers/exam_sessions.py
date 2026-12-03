@@ -36,6 +36,7 @@ from app.models import (
     ExamSession,
     Option,
     QuestionBank,
+    ProctorEvent,
     User,
 )
 from app.services.exam_config import normalize_to_naive_utc
@@ -119,6 +120,14 @@ def expire_session_if_needed(
         if exam_end is not None and now >= exam_end:
             session.status = "expired"
             session.exam_token_refresh_hash = None
+            db.add(ProctorEvent(
+                session_id=session.id,
+                event_type="pause_expired",
+                description="The paused examination expired because its availability window closed. The attempt can no longer be resumed.",
+                suspicion_points=0,
+                cumulative_suspicion_score=float(session.suspicion_score or 0),
+                created_at=now,
+            ))
             db.commit()
             db.refresh(session)
             return True
@@ -840,6 +849,14 @@ def pause_exam_session(
     if not session.is_paused:
         session.is_paused = True
         session.paused_at = now
+        db.add(ProctorEvent(
+            session_id=session.id,
+            event_type="manual_pause",
+            description="The student manually paused the examination. The allocated remaining time is frozen.",
+            suspicion_points=0,
+            cumulative_suspicion_score=float(session.suspicion_score or 0),
+            created_at=now,
+        ))
         db.commit()
     return {
         "session_id": session.id,
@@ -885,8 +902,21 @@ def resume_exam_session(
     if paused_at is not None and session.expires_at is not None:
         paused_duration = max(0.0, (now - paused_at).total_seconds())
         session.expires_at = normalize_to_naive_utc(session.expires_at) + timedelta(seconds=paused_duration)
+    paused_duration_seconds = (
+        max(0.0, (now - normalize_to_naive_utc(session.paused_at)).total_seconds())
+        if session.paused_at is not None
+        else 0.0
+    )
     session.is_paused = False
     session.paused_at = None
+    db.add(ProctorEvent(
+        session_id=session.id,
+        event_type="manual_resume",
+        description=f"The student manually resumed the examination after a {int(paused_duration_seconds)}-second pause.",
+        suspicion_points=0,
+        cumulative_suspicion_score=float(session.suspicion_score or 0),
+        created_at=now,
+    ))
     db.commit()
     return {
         "session_id": session.id,

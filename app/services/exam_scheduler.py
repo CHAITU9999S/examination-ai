@@ -105,6 +105,14 @@ def submit_expired_exam_sessions():
             if exam_end is not None and now >= exam_end:
                 session.status = "expired"
                 session.exam_token_refresh_hash = None
+                db.add(ProctorEvent(
+                    session_id=session.id,
+                    event_type="pause_expired",
+                    description="The paused examination expired because its availability window closed. The attempt can no longer be resumed.",
+                    suspicion_points=0,
+                    cumulative_suspicion_score=float(session.suspicion_score or 0),
+                    created_at=now,
+                ))
         db.commit()
 
         expired_sessions = db.query(

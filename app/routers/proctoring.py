@@ -63,6 +63,9 @@ EVENT_SUSPICION_POINTS = {
     "heartbeat": 0,
     "network_disconnect": 0,
     "network_reconnected": 0,
+    "manual_pause": 0,
+    "manual_resume": 0,
+    "pause_expired": 0,
 }
 
 MAX_SNAPSHOT_LENGTH = 100000
