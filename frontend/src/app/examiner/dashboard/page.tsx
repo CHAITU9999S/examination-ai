@@ -32,6 +32,11 @@ const navigation = [
     href: "/examiner/results",
   },
   {
+    title: "Student Tracking",
+    description: "View students and the examinations assigned by your account.",
+    href: "/admin/performance?from=examinations",
+  },
+  {
     title: "Account Management",
     description: "Manage your personal details, password, and login activity.",
     href: "/account/management",
