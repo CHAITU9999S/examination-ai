@@ -152,6 +152,7 @@ export default function StudentExamPage() {
   const [pendingImageFiles, setPendingImageFiles] = useState<Record<number, File>>({});
   const [imageUploading, setImageUploading] = useState(false);
   const [websocketStatus, setWebsocketStatus] = useState("disconnected");
+  const websocketStatusRef = useRef("disconnected");
   const [prestartStage, setPrestartStage] = useState("face_capture");
   const [faceCaptured, setFaceCaptured] = useState(false);
   const [faceCaptureBusy, setFaceCaptureBusy] = useState(false);
@@ -1171,7 +1172,9 @@ export default function StudentExamPage() {
 
     void initializeExam();
 
-    const timeInterval = setInterval(() => { loadRemainingTime(); }, 15000);
+    const timeInterval = setInterval(() => {
+      if (websocketStatusRef.current === "connected") void loadRemainingTime();
+    }, 15000);
     const prestartInterval = setInterval(() => {
       if (!activePaperLoadedRef.current) void loadPrestartStatus();
     }, 3000);
@@ -1312,6 +1315,15 @@ export default function StudentExamPage() {
         typeof message === "object" &&
         message !== null &&
         "type" in message &&
+        message.type === "heartbeat_ack" &&
+        "remaining_seconds" in message &&
+        typeof message.remaining_seconds === "number"
+      ) {
+        setRemainingSeconds(Math.max(0, Math.floor(message.remaining_seconds)));
+      } else if (
+        typeof message === "object" &&
+        message !== null &&
+        "type" in message &&
         message.type === "token_expired"
       ) {
         void refreshExamAccessToken();
@@ -1320,6 +1332,7 @@ export default function StudentExamPage() {
   });
 
   useEffect(() => {
+    websocketStatusRef.current = heartbeat.status;
     setWebsocketStatus(heartbeat.status);
   }, [heartbeat.status]);
 
