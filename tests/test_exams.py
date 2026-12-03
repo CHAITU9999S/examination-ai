@@ -848,11 +848,11 @@ def test_exam_creator_can_update_question_marks_and_view_history(client, db_sess
     )
     assert history.status_code == 200
     assert history.json()["marks_by_group"]["easy|MCQ"] == 3
-    assert history.json()["revisions_used"] == 1
-    assert history.json()["revisions"][0]["marks_snapshot"]["easy|MCQ"] == 3
+    assert history.json()["revisions_used"] == 0
+    assert history.json()["revisions"] == []
 
 
-def test_question_paper_marks_have_a_separate_three_revision_limit(client, db_session):
+def test_question_paper_marks_can_be_updated_more_than_three_times(client, db_session):
     creator = create_user(db_session, "examiner", "marks_limit@test.com")
     exam = Exam(
         title="Marks Revision Limit",
@@ -876,20 +876,19 @@ def test_question_paper_marks_have_a_separate_three_revision_limit(client, db_se
     db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1))
     db_session.commit()
 
-    for new_marks in (2, 3, 4):
+    for new_marks in (2, 3, 4, 5, 6):
         response = client.put(
             f"/exams/{exam.id}/question-marks",
             json={"marks_by_group": {"medium|short_answer": new_marks}},
             headers=get_auth_headers(creator),
         )
         assert response.status_code == 200
-
-    fourth_change = client.put(
+    history = client.get(
         f"/exams/{exam.id}/question-marks",
-        json={"marks_by_group": {"medium|short_answer": 5}},
         headers=get_auth_headers(creator),
     )
-    assert fourth_change.status_code == 409
+    assert history.json()["revisions"] == []
+    assert history.json()["revisions_used"] == 0
 
 
 def test_admin_cannot_change_another_creators_question_marks(client, db_session):
@@ -1155,7 +1154,7 @@ def test_exam_configuration_can_be_updated_without_revision_history(client, db_s
     assert history_response.status_code == 404
 
 
-def test_question_marks_revisions_do_not_use_exam_configuration_limit(client, db_session):
+def test_question_marks_do_not_create_configuration_history(client, db_session):
     creator = create_user(db_session, "examiner", "separate_revision_limits@test.com")
     exam_data = valid_exam_data()
     exam_data["total_questions"] = 1
@@ -1208,7 +1207,8 @@ def test_question_marks_revisions_do_not_use_exam_configuration_limit(client, db
         f"/exams/{exam_id}/configuration-revisions",
         headers=get_auth_headers(creator),
     )
-    assert marks_history.json()["revisions_used"] == 3
+    assert marks_history.json()["revisions_used"] == 0
+    assert marks_history.json()["revisions"] == []
     assert config_history.status_code == 404
 
 

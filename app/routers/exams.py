@@ -2390,9 +2390,6 @@ def get_exam_question_marks(
         marks_by_group.setdefault(key, float(configured_marks.get(key, question.marks or 0)))
         group_counts[key] = group_counts.get(key, 0) + 1
 
-    revisions = db.query(ExamQuestionMarksRevision).filter(
-        ExamQuestionMarksRevision.exam_id == exam_id
-    ).order_by(ExamQuestionMarksRevision.revision_number.asc()).all()
     has_sessions = db.query(ExamSession.id).filter(
         ExamSession.exam_id == exam_id
     ).first() is not None
@@ -2410,8 +2407,8 @@ def get_exam_question_marks(
             if isinstance(exam.selection_rules, dict) else {}
         ),
         "group_counts": group_counts,
-        "revisions_used": len(revisions),
-        "revisions_remaining": max(0, 3 - len(revisions)),
+        "revisions_used": 0,
+        "revisions_remaining": None,
         "can_edit": is_owner and not has_sessions and exam.total_marks is None,
         "marks_mode": (
             (exam.selection_rules or {}).get("marks_mode")
@@ -2419,15 +2416,7 @@ def get_exam_question_marks(
             else "total" if exam.total_marks is not None else "question_groups"
         ),
         "has_sessions": has_sessions,
-        "revisions": [
-            {
-                "revision_number": row.revision_number,
-                "marks_snapshot": row.marks_snapshot,
-                "changed_by": row.changed_by,
-                "created_at": row.created_at,
-            }
-            for row in revisions
-        ],
+        "revisions": [],
     }
 
 
@@ -2487,35 +2476,21 @@ def update_exam_question_marks(
             for question_id, value in cleaned_marks.items()
         )
         if not changed:
-            return {"message": "The individual question marks are already saved.", "revisions_used": db.query(ExamQuestionMarksRevision).filter(ExamQuestionMarksRevision.exam_id == exam_id).count()}
-        revision_count = db.query(ExamQuestionMarksRevision).filter(
-            ExamQuestionMarksRevision.exam_id == exam_id
-        ).count()
-        if revision_count >= 3:
-            raise HTTPException(status_code=409, detail="The three allowed question paper marks revisions have been used.")
+            return {"message": "The individual question marks are already saved.", "revisions_used": 0}
         # Store overrides on this examination only. Never modify the shared
         # question-bank source marks when a creator customizes an exam paper.
         saved_rules = dict(saved_rules)
         saved_rules["marks_mode"] = "total"
         saved_rules["question_marks"] = cleaned_marks
         exam.selection_rules = saved_rules
-        db.add(ExamQuestionMarksRevision(
-            exam_id=exam_id,
-            revision_number=revision_count + 1,
-            marks_snapshot=cleaned_marks,
-            changed_by=current_user.id,
-        ))
         _audit_exam_action(db, current_user.id, "exam_individual_question_marks_updated", {
             "exam_id": exam_id,
             "question_marks": cleaned_marks,
-            "revision_number": revision_count + 1,
         })
         db.commit()
         return {
             "message": "Individual question marks saved. Validate the examination paper to confirm that every student can receive the exact Total Marks.",
             "question_marks": cleaned_marks,
-            "revisions_used": revision_count + 1,
-            "revisions_remaining": max(0, 2 - revision_count),
         }
     _ensure_exam_bank_not_started(exam)
     if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
@@ -2562,13 +2537,8 @@ def update_exam_question_marks(
         for question in group_questions
     )
     if not changed:
-        return {"message": "The question marks are already set to these values.", "revisions_used": db.query(ExamQuestionMarksRevision).filter(ExamQuestionMarksRevision.exam_id == exam_id).count()}
+        return {"message": "The question marks are already set to these values.", "revisions_used": 0}
 
-    revision_count = db.query(ExamQuestionMarksRevision).filter(
-        ExamQuestionMarksRevision.exam_id == exam_id
-    ).count()
-    if revision_count >= 3:
-        raise HTTPException(status_code=409, detail="The three allowed question paper marks revisions have been used.")
 
     # Examination marks belong to this examination only. Never update the
     # shared QuestionBank records from an examination-settings operation.
@@ -2576,16 +2546,9 @@ def update_exam_question_marks(
     updated_rules["marks_by_group"] = cleaned_marks
     exam.selection_rules = updated_rules
 
-    db.add(ExamQuestionMarksRevision(
-        exam_id=exam_id,
-        revision_number=revision_count + 1,
-        marks_snapshot=cleaned_marks,
-        changed_by=current_user.id,
-    ))
     _audit_exam_action(db, current_user.id, "exam_question_marks_updated", {
         "exam_id": exam_id,
         "marks_by_group": cleaned_marks,
-        "revision_number": revision_count + 1,
     })
     try:
         db.flush()
@@ -2609,8 +2572,6 @@ def update_exam_question_marks(
     return {
         "message": "Question paper marks updated successfully.",
         "marks_by_group": cleaned_marks,
-        "revisions_used": revision_count + 1,
-        "revisions_remaining": max(0, 2 - revision_count),
     }
 
 

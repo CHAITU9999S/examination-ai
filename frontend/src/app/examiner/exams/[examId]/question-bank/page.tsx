@@ -55,12 +55,6 @@ interface ExamConfiguration {
   created_by_name?: string;
   created_by_role?: string;
 }
-interface QuestionMarksRevision {
-  revision_number: number;
-  marks_snapshot: Record<string, number>;
-  changed_by: number;
-  created_at: string;
-}
 type QuestionSettingsDraft = { maximumMarks: string; negativeMarks: string };
 
 const INDIA_TIME_ZONE = "Asia/Kolkata";
@@ -104,8 +98,6 @@ export default function ExamQuestionBankPage() {
   const [questions, setQuestions] = useState<BankQuestion[]>([]);
   const [examConfig, setExamConfig] = useState<ExamConfiguration | null>(null);
   const [questionMarksByGroup, setQuestionMarksByGroup] = useState<Record<string, string>>({});
-  const [questionMarksRevisions, setQuestionMarksRevisions] = useState<QuestionMarksRevision[]>([]);
-  const [questionMarksRevisionsUsed, setQuestionMarksRevisionsUsed] = useState(0);
   const [questionMarksLocked, setQuestionMarksLocked] = useState(false);
   const [questionSettingsDrafts, setQuestionSettingsDrafts] = useState<Record<number, QuestionSettingsDraft>>({});
   const [useConfigGroupCounts, setUseConfigGroupCounts] = useState(false);
@@ -220,8 +212,6 @@ export default function ExamQuestionBankPage() {
           Object.entries(marksSettings.marks_by_group || {}).map(([key, value]) => [key, String(value)])
         )
       );
-      setQuestionMarksRevisions(Array.isArray(marksSettings.revisions) ? marksSettings.revisions : []);
-      setQuestionMarksRevisionsUsed(Number(marksSettings.revisions_used || 0));
       setQuestionMarksLocked(Boolean(marksSettings.has_sessions));
       const loadedQuestions: BankQuestion[] = Array.isArray(bank.questions) ? bank.questions : [];
       setQuestions(loadedQuestions);
@@ -1016,7 +1006,7 @@ export default function ExamQuestionBankPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div><h2 className="text-xl font-semibold">Current Question Bank</h2><p className="mt-1 text-sm text-slate-400">{questions.length} question(s)</p></div>
             <div className="flex flex-wrap items-center gap-2">
-              {configMarksMode === "total" && <button type="button" onClick={() => void saveQuestionMarks()} disabled={working || questionMarksLocked || questionMarksRevisionsUsed >= 3} className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{questionMarksRevisionsUsed >= 3 ? "Marks Revision Limit Reached" : "Save Individual Question Marks"}</button>}
+              {configMarksMode === "total" && <button type="button" onClick={() => void saveQuestionMarks()} disabled={working || questionMarksLocked} className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Save Individual Question Marks</button>}
               <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className={fieldClass + " w-auto"}><option value="all">All types</option><option value="MCQ">MCQ</option><option value="multi_select">Multiple select</option><option value="short_answer">Short answer</option><option value="long_answer">Long answer</option><option value="image_upload">Image upload</option></select>
               <select value={filterDifficulty} onChange={(e) => setFilterDifficulty(e.target.value)} className={fieldClass + " w-auto"}><option value="all">All levels</option><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select>
             </div>
@@ -1053,7 +1043,7 @@ export default function ExamQuestionBankPage() {
                             ? String(question.marks)
                             : questionSettingsDrafts[question.question_id]?.maximumMarks ?? String(question.marks)}
                         onChange={(e) => updateQuestionSettingsDraft(question.question_id, "maximumMarks", e.target.value)}
-                        disabled={working || configMarksMode !== "total" || questionMarksLocked || questionMarksRevisionsUsed >= 3}
+                        disabled={working || configMarksMode !== "total" || questionMarksLocked}
                         className="ml-2 w-28 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-white disabled:cursor-not-allowed disabled:opacity-50" />
                     </label>
                     <label className="text-xs text-slate-400">Negative marks for a wrong answer
