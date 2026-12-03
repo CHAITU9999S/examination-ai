@@ -671,8 +671,8 @@ def get_saved_answer(
         )
 
     if (
-        session.expires_at is None
-        or datetime.utcnow() >= session.expires_at
+        session.expires_at is not None
+        and datetime.utcnow() >= session.expires_at
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

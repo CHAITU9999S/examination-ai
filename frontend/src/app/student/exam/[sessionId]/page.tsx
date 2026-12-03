@@ -203,6 +203,9 @@ export default function StudentExamPage() {
   const submittedRef = useRef(false);
   const saveTimeoutsRef = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   const savePromisesRef = useRef<Record<number, Promise<boolean>>>({});
+  // Keep unsaved answers in memory while the exam page stays open so they can
+  // be retried after the server connection returns.
+  const pendingAnswerWritesRef = useRef<Record<number, string>>({});
   const refreshInFlightRef = useRef(false);
   const prestartCheckInFlightRef = useRef(false);
   const activePaperLoadedRef = useRef(false);
@@ -854,6 +857,7 @@ export default function StudentExamPage() {
     const headers = getHeaders();
     if (!headers) return false;
 
+    pendingAnswerWritesRef.current[questionId] = answerText;
     setSaving(true);
 
     try {
@@ -880,6 +884,9 @@ export default function StudentExamPage() {
         throw new Error(data.detail || "Unable to save answer.");
       }
 
+      if (pendingAnswerWritesRef.current[questionId] === answerText) {
+        delete pendingAnswerWritesRef.current[questionId];
+      }
       setSavedAnswerQuestionIds((current) => clearingAnswer
         ? current.filter((id) => id !== questionId)
         : current.includes(questionId) ? current : [...current, questionId]
@@ -1075,6 +1082,7 @@ export default function StudentExamPage() {
     };
 
     answersRef.current = updated;
+    pendingAnswerWritesRef.current[questionId] = answerText;
     setAnswers(updated);
     setSavedAnswerQuestionIds((current) => current.filter((id) => id !== questionId));
     setMessage("");
@@ -1358,12 +1366,23 @@ export default function StudentExamPage() {
 
     const activeQuestion = paper.questions[currentIndex];
     if (activeQuestion) {
-      // Reconcile a pending answer write and restart the server-owned
-      // per-question timer after an automatic network reconnection.
-      void flushCurrentQuestionRef.current();
+      // Retry every answer that was still pending when the connection failed.
+      // The backend updates one answer row per session/question, so retries
+      // reconcile safely instead of creating duplicate answers.
+      const pendingWrites = Object.entries(pendingAnswerWritesRef.current);
+      void (async () => {
+        for (const [questionId, answerText] of pendingWrites) {
+          try {
+            await saveAnswer(Number(questionId), answerText);
+          } catch {
+            // Keep failed writes queued for the next successful reconnect.
+          }
+        }
+        await flushCurrentQuestionRef.current();
+      })();
       void loadQuestionTimer(activeQuestion.id);
     }
-  }, [heartbeat.status, paper, currentIndex, isPaused, loadQuestionTimer]);
+  }, [heartbeat.status, paper, currentIndex, isPaused, loadQuestionTimer, saveAnswer]);
 
   useEffect(() => {
     if (
