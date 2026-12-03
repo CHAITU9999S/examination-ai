@@ -40,6 +40,10 @@ def submit_expired_exam_sessions():
             ExamSession.is_paused.is_(False),
         ).with_for_update(skip_locked=True).all()
         for session in stale_sessions:
+            # Exams without proctoring do not open a heartbeat socket, so
+            # their missing heartbeat must never be treated as a disconnect.
+            if session.exam is not None and not session.exam.proctoring_enabled:
+                continue
             heartbeat_anchor = (
                 normalize_to_naive_utc(session.last_heartbeat_at)
                 or normalize_to_naive_utc(session.started_at)
