@@ -153,6 +153,7 @@ export default function StudentExamPage() {
   const [imageUploading, setImageUploading] = useState(false);
   const [websocketStatus, setWebsocketStatus] = useState("disconnected");
   const websocketStatusRef = useRef("disconnected");
+  const previousWebsocketStatusRef = useRef("disconnected");
   const [prestartStage, setPrestartStage] = useState("face_capture");
   const [faceCaptured, setFaceCaptured] = useState(false);
   const [faceCaptureBusy, setFaceCaptureBusy] = useState(false);
@@ -1339,6 +1340,30 @@ export default function StudentExamPage() {
     websocketStatusRef.current = heartbeat.status;
     setWebsocketStatus(heartbeat.status);
   }, [heartbeat.status]);
+
+  useEffect(() => {
+    const previousStatus = previousWebsocketStatusRef.current;
+    previousWebsocketStatusRef.current = heartbeat.status;
+
+    if (
+      heartbeat.status !== "connected" ||
+      previousStatus !== "reconnecting" ||
+      !paper ||
+      paper.status !== "in_progress" ||
+      isPaused ||
+      submittedRef.current
+    ) {
+      return;
+    }
+
+    const activeQuestion = paper.questions[currentIndex];
+    if (activeQuestion) {
+      // Reconcile a pending answer write and restart the server-owned
+      // per-question timer after an automatic network reconnection.
+      void flushCurrentQuestionRef.current();
+      void loadQuestionTimer(activeQuestion.id);
+    }
+  }, [heartbeat.status, paper, currentIndex, isPaused, loadQuestionTimer]);
 
   useEffect(() => {
     if (

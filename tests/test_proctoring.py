@@ -9,6 +9,9 @@ from app.models import (
     Exam,
     ExamSession,
     ExamAssignment,
+    ExamQuestion,
+    Question,
+    Answer,
     ProctorEvent,
 )
 
@@ -941,6 +944,32 @@ def test_websocket_disconnect_pauses_and_reconnect_resumes_exam_clock(
     data = proctoring_data
     session = data["session"]
     original_expiry = session.expires_at
+
+    question = Question(
+        question_text="Explain a test concept.",
+        question_type="short_answer",
+        created_by=data["student"].id,
+    )
+    db_session.add(question)
+    db_session.commit()
+    db_session.refresh(question)
+    db_session.add(ExamQuestion(
+        exam_id=session.exam_id,
+        question_id=question.id,
+        question_order=0,
+        question_time_limit_seconds=90,
+    ))
+    session.selected_question_ids = [question.id]
+    session.current_question_index = 0
+    answer = Answer(
+        session_id=session.id,
+        question_id=question.id,
+        answer_text="Saved answer",
+        question_started_at=datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=10),
+        question_elapsed_seconds=0,
+    )
+    db_session.add(answer)
+    db_session.commit()
     websocket_url = (
         f"/exam-sessions/{session.id}/proctoring/heartbeat"
         f"?token={data['token']}"
@@ -989,6 +1018,9 @@ def test_websocket_disconnect_pauses_and_reconnect_resumes_exam_clock(
         assert resumed_session.is_paused is False
         assert resumed_session.paused_at is None
         assert resumed_session.expires_at >= original_expiry
+        db_session.refresh(answer)
+        assert answer.question_started_at is not None
+        assert answer.question_elapsed_seconds >= 10
 
 
 

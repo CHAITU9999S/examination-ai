@@ -26,6 +26,7 @@ from app.models import (
     Answer,
     Exam,
     ExamAssignment,
+    ExamQuestion,
     ExamSession,
     ProctorEvent,
     Result,
@@ -219,6 +220,43 @@ def validate_proctoring_token(
 # ACTIVE SESSION VALIDATION
 # ==========================================
 
+def resume_active_question_timer(
+    session: ExamSession,
+    db: Session,
+    resumed_at: datetime,
+):
+    """Restart only the configured timer for the question active at reconnect."""
+    selected_ids = session.selected_question_ids or []
+    question_index = int(session.current_question_index or 0)
+    if not (0 <= question_index < len(selected_ids)):
+        return
+
+    question_id = selected_ids[question_index]
+    assignment = db.query(ExamQuestion).filter(
+        ExamQuestion.exam_id == session.exam_id,
+        ExamQuestion.question_id == question_id,
+    ).first()
+    if assignment is None or assignment.question_time_limit_seconds is None:
+        return
+
+    answer = db.query(Answer).filter(
+        Answer.session_id == session.id,
+        Answer.question_id == question_id,
+    ).with_for_update().first()
+    if answer is None or answer.is_locked:
+        return
+
+    limit_seconds = int(assignment.question_time_limit_seconds)
+    elapsed_seconds = max(0, int(answer.question_elapsed_seconds or 0))
+    if elapsed_seconds >= limit_seconds:
+        answer.question_elapsed_seconds = limit_seconds
+        answer.question_started_at = None
+        answer.is_locked = True
+        return
+
+    answer.question_started_at = resumed_at
+
+
 def reconcile_network_lease_on_connect(
     session: ExamSession,
     db: Session,
@@ -272,6 +310,10 @@ def reconcile_network_lease_on_connect(
                 0, int(active_answer.question_elapsed_seconds or 0)
             ) + elapsed
             active_answer.question_started_at = None
+
+    # The WebSocket is being re-established now. Restart only the active
+    # question's configured timer; the outage itself is not charged.
+    resume_active_question_timer(session, db, now)
 
     metadata = dict(session.last_heartbeat_signals or {})
     metadata.update({
@@ -1048,6 +1090,7 @@ async def proctoring_heartbeat(
                     session.expires_at = normalize_to_naive_utc(session.expires_at) + timedelta(seconds=paused_duration)
                 session.is_paused = False
                 session.paused_at = None
+                resume_active_question_timer(session, db, heartbeat_time)
                 pause_metadata = dict(pause_metadata)
                 pause_metadata["pause_reason"] = None
                 pause_metadata["last_network_reconnected_at"] = heartbeat_time.isoformat()
