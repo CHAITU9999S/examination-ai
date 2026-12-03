@@ -617,11 +617,20 @@ def refresh_exam_access_token(
 
     now = get_current_utc_time()
 
-    token_deadline = (
-        session.expires_at if session.status == "in_progress"
-        else session.prestart_expires_at if session.status == "not_started"
-        else None
-    )
+    if session.status == "in_progress" and session.is_paused:
+        # A paused attempt may refresh its access token only until the
+        # availability window closes; it still cannot resume after that point.
+        token_deadline = (
+            normalize_to_naive_utc(session.exam.end_time)
+            if session.exam and session.exam.end_time is not None
+            else now + timedelta(minutes=EXAM_ACCESS_TOKEN_EXPIRE_MINUTES)
+        )
+    else:
+        token_deadline = (
+            session.expires_at if session.status == "in_progress"
+            else session.prestart_expires_at if session.status == "not_started"
+            else None
+        )
     if token_deadline is None or now >= normalize_to_naive_utc(token_deadline):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -871,7 +880,7 @@ def resume_exam_session(
         )
     paused_at = normalize_to_naive_utc(session.paused_at)
     if paused_at is not None and session.expires_at is not None:
-        paused_duration = max(0, int((now - paused_at).total_seconds()))
+        paused_duration = max(0.0, (now - paused_at).total_seconds())
         session.expires_at = normalize_to_naive_utc(session.expires_at) + timedelta(seconds=paused_duration)
     session.is_paused = False
     session.paused_at = None
