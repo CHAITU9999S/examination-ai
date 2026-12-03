@@ -1341,6 +1341,38 @@ export default function StudentExamPage() {
   }, [heartbeat.status]);
 
   useEffect(() => {
+    if (
+      !paper ||
+      paper.status !== "in_progress" ||
+      isPaused ||
+      websocketStatus === "connected" ||
+      submittedRef.current
+    ) {
+      return;
+    }
+
+    const preventLeavingDuringDisconnect = (event: BeforeUnloadEvent) => {
+      if (submittedRef.current || isPaused || websocketStatus === "connected") return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+
+    const keepExamRouteOpen = () => {
+      if (submittedRef.current || isPaused || websocketStatus === "connected") return;
+      window.history.pushState({ examguardExamActive: true }, "", window.location.href);
+    };
+
+    window.history.pushState({ examguardExamActive: true }, "", window.location.href);
+    window.addEventListener("beforeunload", preventLeavingDuringDisconnect);
+    window.addEventListener("popstate", keepExamRouteOpen);
+
+    return () => {
+      window.removeEventListener("beforeunload", preventLeavingDuringDisconnect);
+      window.removeEventListener("popstate", keepExamRouteOpen);
+    };
+  }, [paper?.status, isPaused, websocketStatus]);
+
+  useEffect(() => {
     if (!paper || paper.status !== "in_progress") return;
     const supported = Boolean(document.fullscreenEnabled && document.documentElement.requestFullscreen);
     setFullscreenSupported(supported);
@@ -1953,6 +1985,16 @@ export default function StudentExamPage() {
         </aside>
       </div>
 
+      {paper.status === "in_progress" && !isPaused && websocketStatus !== "connected" && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/90 p-6 text-center">
+          <div className="max-w-md rounded-2xl border border-amber-400/30 bg-slate-900 p-7 shadow-2xl">
+            <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-slate-600 border-t-amber-400" />
+            <h2 className="mt-5 text-xl font-bold text-amber-300">Connection interrupted</h2>
+            <p className="mt-3 text-sm leading-6 text-slate-300">Your examination time is paused. We are trying to reconnect. Keep this page open; your saved answers are safe.</p>
+            <p className="mt-4 text-xs text-slate-400">Connection: {websocketStatus}</p>
+          </div>
+        </div>
+      )}
       {fullscreenReentryRequired && fullscreenSupported && paper.status === "in_progress" && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/95 p-6 text-center">
           <div className="max-w-md rounded-2xl border border-amber-400/30 bg-slate-900 p-7 shadow-2xl">
