@@ -852,6 +852,7 @@ async def proctoring_heartbeat(
         return
 
     await websocket.accept()
+    last_handled_heartbeat_at = normalize_to_naive_utc(session.last_heartbeat_at)
 
     try:
         while True:
@@ -1110,15 +1111,25 @@ async def proctoring_heartbeat(
             session.last_heartbeat_at = heartbeat_time
             session.last_heartbeat_signals = authoritative_signals
             db.commit()
+            last_handled_heartbeat_at = heartbeat_time
 
-            remaining_seconds = max(
-                0,
-                int(
-                    (
-                        session.expires_at
-                        - heartbeat_time
-                    ).total_seconds()
-                ),
+            remaining_reference_time = (
+                normalize_to_naive_utc(session.paused_at)
+                if session.is_paused and session.paused_at is not None
+                else heartbeat_time
+            )
+            remaining_seconds = (
+                max(
+                    0,
+                    int(
+                        (
+                            normalize_to_naive_utc(session.expires_at)
+                            - remaining_reference_time
+                        ).total_seconds()
+                    ),
+                )
+                if session.expires_at is not None
+                else None
             )
 
             await websocket.send_json({
@@ -1151,6 +1162,11 @@ async def proctoring_heartbeat(
                 disconnected_session is not None
                 and disconnected_session.status == "in_progress"
                 and not disconnected_session.is_paused
+                and (
+                    normalize_to_naive_utc(disconnected_session.last_heartbeat_at) is None
+                    or last_handled_heartbeat_at is None
+                    or normalize_to_naive_utc(disconnected_session.last_heartbeat_at) <= last_handled_heartbeat_at
+                )
             ):
                 disconnected_session.is_paused = True
                 disconnected_session.paused_at = disconnected_at

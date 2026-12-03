@@ -931,3 +931,58 @@ def test_examiner_cannot_decide_integrity_for_another_exam(
         json={"decision": "pass"},
     )
     assert response.status_code == 403
+
+
+def test_websocket_disconnect_pauses_and_reconnect_resumes_exam_clock(
+    client,
+    db_session,
+    proctoring_data,
+):
+    data = proctoring_data
+    session = data["session"]
+    original_expiry = session.expires_at
+    websocket_url = (
+        f"/exam-sessions/{session.id}/proctoring/heartbeat"
+        f"?token={data['token']}"
+    )
+
+    with client.websocket_connect(websocket_url) as websocket:
+        websocket.send_json({
+            "type": "heartbeat",
+            "signals": {
+                "event_counts": {},
+                "total_event_count": 0,
+                "tab_switch_count": 0,
+                "auto_flagged": False,
+                "monitoring_metrics": {},
+            },
+        })
+        assert websocket.receive_json()["type"] == "heartbeat_ack"
+
+    db_session.refresh(session)
+    assert session.is_paused is True
+    assert session.paused_at is not None
+    disconnect_event = db_session.query(ProctorEvent).filter_by(
+        session_id=session.id,
+        event_type="network_disconnect",
+    ).first()
+    assert disconnect_event is not None
+
+    with client.websocket_connect(websocket_url) as websocket:
+        websocket.send_json({
+            "type": "heartbeat",
+            "signals": {
+                "event_counts": {},
+                "total_event_count": 0,
+                "tab_switch_count": 0,
+                "auto_flagged": False,
+                "monitoring_metrics": {},
+            },
+        })
+        acknowledgement = websocket.receive_json()
+        assert acknowledgement["type"] == "heartbeat_ack"
+        db_session.refresh(session)
+        assert session.is_paused is False
+        assert session.paused_at is None
+        assert session.expires_at >= original_expiry
+

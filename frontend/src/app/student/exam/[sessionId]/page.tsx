@@ -1317,9 +1317,13 @@ export default function StudentExamPage() {
         "type" in message &&
         message.type === "heartbeat_ack" &&
         "remaining_seconds" in message &&
-        typeof message.remaining_seconds === "number"
+        (typeof message.remaining_seconds === "number" || message.remaining_seconds === null)
       ) {
-        setRemainingSeconds(Math.max(0, Math.floor(message.remaining_seconds)));
+        setRemainingSeconds(
+          typeof message.remaining_seconds === "number"
+            ? Math.max(0, Math.floor(message.remaining_seconds))
+            : null
+        );
       } else if (
         typeof message === "object" &&
         message !== null &&
