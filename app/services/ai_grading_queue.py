@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import and_, or_
 
 from app.database import SessionLocal
 from app.models import AIGradingJob
@@ -36,8 +36,16 @@ def process_ai_grading_jobs(db=None, batch_size=5):
     try:
         now = datetime.utcnow()
         jobs = db.query(AIGradingJob).filter(
-            AIGradingJob.status.in_(["pending", "retry"]),
-            AIGradingJob.next_attempt_at <= now,
+            or_(
+                and_(
+                    AIGradingJob.status.in_(["pending", "retry"]),
+                    AIGradingJob.next_attempt_at <= now,
+                ),
+                and_(
+                    AIGradingJob.status == "running",
+                    AIGradingJob.updated_at <= now - timedelta(minutes=5),
+                ),
+            ),
         ).order_by(
             AIGradingJob.next_attempt_at.asc(),
             AIGradingJob.id.asc(),
@@ -48,7 +56,7 @@ def process_ai_grading_jobs(db=None, batch_size=5):
             job = db.query(AIGradingJob).filter(
                 AIGradingJob.id == job_id,
             ).with_for_update().first()
-            if job is None or job.status not in {"pending", "retry"}:
+            if job is None or job.status not in {"pending", "retry", "running"}:
                 continue
 
             job.status = "running"
@@ -97,7 +105,7 @@ def process_ai_grading_jobs(db=None, batch_size=5):
                 else:
                     failed += 1
 
-            except (SQLAlchemyError, Exception) as error:
+            except Exception as error:
                 db.rollback()
                 job = db.query(AIGradingJob).filter(
                     AIGradingJob.id == job_id,
