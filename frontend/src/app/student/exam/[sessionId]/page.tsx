@@ -1738,7 +1738,6 @@ export default function StudentExamPage() {
     <main
       className="min-h-screen select-none bg-slate-950 text-white"
       onContextMenu={(event) => event.preventDefault()}
-      onSelect={(event) => event.preventDefault()}
       onCopy={(event) => event.preventDefault()}
       onCut={(event) => event.preventDefault()}
       onPaste={(event) => event.preventDefault()}
