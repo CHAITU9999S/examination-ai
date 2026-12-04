@@ -226,7 +226,7 @@ export default function AnswerInput({
 
   if (questionType === "long_answer") {
     const answerText = Array.isArray(value) ? "" : value;
-    const wordCount = answerText.trim() ? answerText.trim().split(/\\s+/).length : 0;
+    const wordCount = answerText.trim() ? answerText.trim().split(/\s+/).length : 0;
     return (
       <div className="space-y-2">
         <label
