@@ -91,6 +91,8 @@ export default function StudentExamPage() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [savedAnswerQuestionIds, setSavedAnswerQuestionIds] = useState<number[]>([]);
   const [visitedQuestionIds, setVisitedQuestionIds] = useState<number[]>([]);
+  const [flaggedQuestionIds, setFlaggedQuestionIds] = useState<number[]>([]);
+  const [firstViolation, setFirstViolation] = useState<{ event_type: string; description: string } | null>(null);
   const [showQuestionDrawer, setShowQuestionDrawer] = useState(false);
   const [fullscreenReentryRequired, setFullscreenReentryRequired] = useState(false);
   const [fullscreenSupported, setFullscreenSupported] = useState(true);
@@ -201,6 +203,7 @@ export default function StudentExamPage() {
 
   const answersRef = useRef<Record<number, string>>({});
   const submittedRef = useRef(false);
+  const firstViolationShownRef = useRef(false);
   const saveTimeoutsRef = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
   const savePromisesRef = useRef<Record<number, Promise<boolean>>>({});
   // Keep unsaved answers in memory while the exam page stays open so they can
@@ -284,31 +287,14 @@ export default function StudentExamPage() {
   }) => {
     if (!Number.isInteger(Number(sessionId)) || Number(sessionId) <= 0) return;
 
+    const isVisibleViolation = ["face_not_detected", "multiple_faces", "gaze_away"].includes(event.event_type);
+    if (isVisibleViolation && !firstViolationShownRef.current) {
+      firstViolationShownRef.current = true;
+      setFirstViolation({ event_type: event.event_type, description: event.description });
+    }
     const submit = async () => {
-      let snapshot_data: string | undefined;
-      if (
-        (event.event_type === "multiple_faces" || event.event_type === "gaze_away") &&
-        captureVideoRef.current &&
-        captureVideoRef.current.readyState >= 2 &&
-        captureVideoRef.current.videoWidth > 0 &&
-        captureVideoRef.current.videoHeight > 0
-      ) {
-        const video = captureVideoRef.current;
-        const canvas = document.createElement("canvas");
-        const scale = Math.min(1, 320 / video.videoWidth, 240 / video.videoHeight);
-        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-        const context = canvas.getContext("2d");
-        if (context) {
-          context.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const encoded = canvas.toDataURL("image/jpeg", 0.4);
-          if (encoded.length <= 95000) snapshot_data = encoded;
-        }
-      }
-      await proctoringService.submitEvent(Number(sessionId), {
-        ...event,
-        ...(snapshot_data ? { snapshot_data } : {}),
-      });
+      // Continuous proctoring sends derived signals only, never webcam frames.
+      await proctoringService.submitEvent(Number(sessionId), event);
     };
 
     void submit().catch((requestError) => {
@@ -1731,7 +1717,7 @@ export default function StudentExamPage() {
             <WebcamPreview enabled showPreview={showCameraPreview} compact onStreamReady={handleCameraStream} onCameraStatusChange={handleCameraStatus} />
             <video ref={captureVideoRef} muted autoPlay playsInline className="hidden" />
             <FaceProctoring stream={cameraStream} enabled={!faceCaptured} sensitivity={paper.gaze_tracking_sensitivity ?? 0.5} onFaceMissing={proctoring.reportFaceNotDetected} onFaceVerified={handleFaceVerified} onMultipleFaces={proctoring.reportMultipleFaces} onGazeAway={proctoring.reportGazeAway} onDetectorError={proctoring.reportWebcamError} onMonitoringSample={handleMonitoringSample} />
-            <p className="text-xs text-slate-400">Hiding the preview does not stop face detection during capture or the camera stream during the examination. Automated proctoring continues when enabled. The entry photo and up to eight low-resolution, event-triggered evidence snapshots may be stored for staff review. Continuous video is never uploaded.</p>
+            <p className="text-xs text-slate-400">Hiding the preview does not stop face detection during capture or the camera stream during the examination. Automated proctoring continues when enabled. Only derived face-presence and gaze signals are sent during monitoring; webcam frames are not uploaded.</p>
           </aside>
         </div>
       </main>
@@ -1742,6 +1728,7 @@ export default function StudentExamPage() {
     <main
       className="min-h-screen select-none bg-slate-950 text-white"
       onContextMenu={(event) => event.preventDefault()}
+      onSelect={(event) => event.preventDefault()}
       onCopy={(event) => event.preventDefault()}
       onCut={(event) => event.preventDefault()}
       onPaste={(event) => event.preventDefault()}
@@ -1847,9 +1834,18 @@ export default function StudentExamPage() {
                   Question {currentIndex + 1} of {paper.questions.length}
                 </p>
 
-                <p className="text-sm text-slate-400">
-                  {currentQuestion.marks} marks
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm text-slate-400">{currentQuestion.marks} marks</p>
+                  <button
+                    type="button"
+                    onClick={() => setFlaggedQuestionIds((current) => current.includes(currentQuestion.id) ? current.filter((id) => id !== currentQuestion.id) : [...current, currentQuestion.id])}
+                    disabled={isPaused || submitting}
+                    aria-pressed={flaggedQuestionIds.includes(currentQuestion.id)}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${flaggedQuestionIds.includes(currentQuestion.id) ? "border-violet-400 bg-violet-500/20 text-violet-200" : "border-white/20 text-slate-300 hover:bg-white/10"} disabled:opacity-50`}
+                  >
+                    {flaggedQuestionIds.includes(currentQuestion.id) ? "★ Flagged for review" : "☆ Flag for review"}
+                  </button>
+                </div>
               </div>
 
               <div className="mt-6">
@@ -1945,15 +1941,17 @@ export default function StudentExamPage() {
                   type="button"
                   onClick={() => void handleQuestionNavigation(index)}
                   disabled={isPaused || submitting || saving || imageUploading}
-                  aria-label={"Go to question " + (index + 1) + (currentIndex === index ? ", current" : answered ? ", answered and saved" : visited ? ", visited but unanswered" : ", not visited")}
+                  aria-label={"Go to question " + (index + 1) + (currentIndex === index ? ", current" : flaggedQuestionIds.includes(question.id) ? ", flagged for review" : answered ? ", answered and saved" : visited ? ", visited but unanswered" : ", not visited")}
                   className={"rounded-lg py-3 text-sm font-semibold " + (
                     currentIndex === index
                       ? "bg-blue-600 text-white"
-                      : answered
-                        ? "bg-green-500 text-white"
-                        : visited
-                          ? "bg-orange-500 text-white"
-                          : "bg-slate-700 text-slate-200"
+                      : flaggedQuestionIds.includes(question.id)
+                        ? "bg-violet-500 text-white"
+                        : answered
+                          ? "bg-green-500 text-white"
+                          : visited
+                            ? "bg-orange-500 text-white"
+                            : "bg-slate-700 text-slate-200"
                   )}
                 >
                   {index + 1}
@@ -1968,6 +1966,10 @@ export default function StudentExamPage() {
               Current question
             </p>
 
+            <p>
+              <span className="mr-2 inline-block h-3 w-3 rounded bg-violet-500" />
+              Flagged for review
+            </p>
             <p>
               <span className="mr-2 inline-block h-3 w-3 rounded bg-green-500" />
               Answered and saved
@@ -2029,6 +2031,17 @@ export default function StudentExamPage() {
         </aside>
       </div>
 
+      {firstViolation && paper.status === "in_progress" && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/85 p-5" role="dialog" aria-modal="true" aria-labelledby="first-proctoring-warning-title">
+          <div className="w-full max-w-md rounded-2xl border border-amber-400/40 bg-slate-900 p-6 shadow-2xl">
+            <p className="text-xs font-semibold uppercase tracking-wide text-amber-300">Proctoring warning</p>
+            <h2 id="first-proctoring-warning-title" className="mt-2 text-xl font-bold text-white">Please keep your attention on the exam</h2>
+            <p className="mt-3 text-sm leading-6 text-slate-300">{firstViolation.description}</p>
+            <p className="mt-3 text-xs text-slate-400">This first warning is shown to help you correct the issue. Further events are recorded for examiner review.</p>
+            <button type="button" autoFocus onClick={() => setFirstViolation(null)} className="mt-5 w-full rounded-lg bg-amber-500 px-4 py-3 text-sm font-semibold text-slate-950 hover:bg-amber-400">I understand</button>
+          </div>
+        </div>
+      )}
       {paper.status === "in_progress" && !isPaused && websocketStatus !== "connected" && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/90 p-6 text-center">
           <div className="max-w-md rounded-2xl border border-amber-400/30 bg-slate-900 p-7 shadow-2xl">

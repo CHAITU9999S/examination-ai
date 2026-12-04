@@ -198,6 +198,8 @@ export default function AnswerInput({
   }
 
   if (questionType === "short_answer") {
+    const answerText = Array.isArray(value) ? "" : value;
+    const wordCount = answerText.trim() ? answerText.trim().split(/\\s+/).length : 0;
     return (
       <div className="space-y-2">
         <label
@@ -209,7 +211,7 @@ export default function AnswerInput({
 
         <textarea
           id="short-answer"
-          value={Array.isArray(value) ? "" : value}
+          value={answerText}
           onChange={(event) => onChange(event.target.value)}
           rows={4}
           maxLength={10000}
@@ -217,11 +219,14 @@ export default function AnswerInput({
           placeholder="Type your answer here..."
           className="w-full rounded-lg border border-slate-300 p-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100"
         />
+        <p className="text-right text-xs text-slate-500" aria-live="polite">{wordCount} words</p>
       </div>
     );
   }
 
   if (questionType === "long_answer") {
+    const answerText = Array.isArray(value) ? "" : value;
+    const wordCount = answerText.trim() ? answerText.trim().split(/\\s+/).length : 0;
     return (
       <div className="space-y-2">
         <label
@@ -233,7 +238,7 @@ export default function AnswerInput({
 
         <textarea
           id="long-answer"
-          value={Array.isArray(value) ? "" : value}
+          value={answerText}
           onChange={(event) => onChange(event.target.value)}
           rows={10}
           maxLength={100000}
@@ -241,6 +246,7 @@ export default function AnswerInput({
           placeholder="Write your detailed answer here..."
           className="w-full rounded-lg border border-slate-300 p-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100"
         />
+        <p className="text-right text-xs text-slate-500" aria-live="polite">{wordCount} words</p>
       </div>
     );
   }

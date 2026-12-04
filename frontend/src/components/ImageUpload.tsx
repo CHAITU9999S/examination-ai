@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useState,
+  useRef,
   type ChangeEvent,
   type DragEvent,
 } from "react";
@@ -35,6 +36,70 @@ export default function ImageUpload({
   const [previewUrl, setPreviewUrl] = useState("");
   const [error, setError] = useState("");
   const [isDragging, setIsDragging] = useState(false);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const [cameraBusy, setCameraBusy] = useState(false);
+  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (cameraVideoRef.current && cameraStream) {
+      cameraVideoRef.current.srcObject = cameraStream;
+      void cameraVideoRef.current.play().catch(() => undefined);
+    }
+  }, [cameraStream]);
+
+  useEffect(() => () => {
+    cameraStream?.getTracks().forEach((track) => track.stop());
+  }, [cameraStream]);
+
+  async function openLiveCamera() {
+    setError("");
+    if (typeof window === "undefined" || !window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setError("Live camera capture needs a secure HTTPS connection and a supported browser. You can still use Take photo.");
+      return;
+    }
+    try {
+      setCameraBusy(true);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
+      setCameraStream(stream);
+    } catch (cameraError) {
+      setError(cameraError instanceof Error ? cameraError.message : "Unable to open the device camera.");
+    } finally {
+      setCameraBusy(false);
+    }
+  }
+
+  function closeLiveCamera() {
+    cameraStream?.getTracks().forEach((track) => track.stop());
+    setCameraStream(null);
+  }
+
+  function captureLiveCameraPhoto() {
+    const video = cameraVideoRef.current;
+    if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      setError("The camera image is not ready yet. Please try again.");
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext("2d");
+    if (!context) {
+      setError("Unable to capture an image on this device.");
+      return;
+    }
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        setError("Unable to create the answer image. Please try again.");
+        return;
+      }
+      acceptFile(new File([blob], `handwritten-answer-${Date.now()}.jpg`, { type: "image/jpeg" }));
+      closeLiveCamera();
+    }, "image/jpeg", 0.9);
+  }
 
   useEffect(() => {
     if (!selectedFile) {
@@ -160,6 +225,14 @@ export default function ImageUpload({
           >
             Choose from device
           </label>
+          <button
+            type="button"
+            onClick={() => void openLiveCamera()}
+            disabled={disabled || cameraBusy || Boolean(cameraStream)}
+            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+          >
+            {cameraBusy ? "Opening camera..." : "Open live camera"}
+          </button>
           <label
             htmlFor={cameraInputId}
             className={`cursor-pointer rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 ${disabled ? "pointer-events-none opacity-50" : ""}`}
@@ -186,6 +259,16 @@ export default function ImageUpload({
           className="sr-only"
         />
       </div>
+
+      {cameraStream && (
+        <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-3">
+          <video ref={cameraVideoRef} autoPlay muted playsInline className="max-h-72 w-full rounded-lg bg-slate-950 object-contain" aria-label="Live camera preview for handwritten answer" />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={captureLiveCameraPhoto} disabled={disabled} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Capture photo</button>
+            <button type="button" onClick={closeLiveCamera} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700">Close camera</button>
+          </div>
+        </div>
+      )}
 
       {error && (
         <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">

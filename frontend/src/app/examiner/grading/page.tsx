@@ -99,6 +99,7 @@ export default function ExaminerGradingPage() {
     }>;
   } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [publishingSessionId, setPublishingSessionId] = useState<number | null>(null);
   const [awardedMarks, setAwardedMarks] = useState("");
   const [imagePreviewUrl, setImagePreviewUrl] = useState("");
   const [facePhotoUrl, setFacePhotoUrl] = useState("");
@@ -497,6 +498,29 @@ export default function ExaminerGradingPage() {
     }
   }
 
+  async function publishSessionResult(sessionId: number) {
+    setPublishingSessionId(sessionId);
+    setError("");
+    setMessage("");
+    try {
+      const headers = getHeaders();
+      if (!headers) return;
+      const response = await fetch(`${API_URL}/grading/sessions/${sessionId}/publish`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({}),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Unable to publish this result.");
+      setMessage("The result is now published and visible to the student.");
+      await loadPendingAnswers();
+    } catch (publishError) {
+      setError(publishError instanceof Error ? publishError.message : "Unable to publish this result.");
+    } finally {
+      setPublishingSessionId(null);
+    }
+  }
+
   const sortAnswers = (items: PendingAnswer[]) => [...items]
     .filter((answer) => !searchTerm.trim() || [
       answer.exam_title, answer.student_name, answer.question_text,
@@ -732,8 +756,16 @@ export default function ExaminerGradingPage() {
                     <p className="mt-1 text-xs text-slate-400">Created by: {answer.creator_name || "Unknown"} · Assigned by: {answer.assigned_by_name || "Unknown"}</p>
                     <p className="mt-1 line-clamp-2 text-sm">{answer.question_text}</p>
                     <p className="mt-2 text-xs text-slate-400">Final marks: {answer.awarded_marks} / {answer.marks}</p>
+                    <p className="mt-1 text-xs text-slate-400">{answer.result_published ? "Result published" : "Result not yet published"}</p>
                   </div>
-                  <button type="button" onClick={() => openAnswer(answer)} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10">Review / Revise</button>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => openAnswer(answer)} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10">Review / Revise</button>
+                    {!answer.result_published && (
+                      <button type="button" onClick={() => void publishSessionResult(answer.session_id)} disabled={publishingSessionId === answer.session_id} className="rounded-lg bg-green-600 px-4 py-2 text-xs font-semibold text-white hover:bg-green-500 disabled:opacity-50">
+                        {publishingSessionId === answer.session_id ? "Publishing..." : "Publish Result"}
+                      </button>
+                    )}
+                  </div>
                 </article>
               ))}
             </div>
