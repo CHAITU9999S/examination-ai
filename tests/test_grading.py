@@ -6,8 +6,8 @@ from PIL import Image
 import pytest
 
 from app.auth import create_access_token
-from app.models import Answer, Exam, ExamSession, Option, QuestionBank, Result, User
-from app.services.subjective_grading import is_ai_grading_enabled
+from app.models import AIGradingJob, Answer, Exam, ExamSession, Option, QuestionBank, Result, User
+from app.services.subjective_grading import auto_generate_ai_suggestions, is_ai_grading_enabled
 
 
 @pytest.fixture
@@ -491,6 +491,7 @@ def test_ai_grading_requires_uploaded_image_for_image_upload_answers(
 ):
     data = grading_data
     data["question"].question_type = "image_upload"
+    data["answer"].answer_text = None
     db_session.commit()
     monkeypatch.setenv("AI_GRADING_ENABLED", "true")
     monkeypatch.setenv("MENTORS_API_KEY", "test-key")
@@ -898,3 +899,135 @@ def test_staff_review_includes_ai_matched_and_missed_points(
     assert question["ai_matched_points"] == ["Explains organized information."]
     assert question["ai_missed_points"] == ["Does not mention relationships."]
     assert question["awarded_marks"] is None
+
+
+def test_ai_grading_submission_creates_persistent_queue_job(
+    db_session,
+    grading_data,
+    monkeypatch,
+):
+    data = grading_data
+    monkeypatch.setenv("AI_GRADING_ENABLED", "true")
+    monkeypatch.setenv("MENTORS_API_KEY", "test-key")
+
+    result = auto_generate_ai_suggestions(db_session, data["session"].id)
+
+    job = db_session.query(AIGradingJob).filter(
+        AIGradingJob.answer_id == data["answer"].id,
+    ).one()
+    assert result["queued"] == 1
+    assert job.status == "pending"
+    assert job.attempts == 0
+
+
+def test_ai_grading_queue_completes_job_after_success(
+    db_session,
+    grading_data,
+    monkeypatch,
+):
+    from app.services import ai_grading_queue
+
+    data = grading_data
+    job = AIGradingJob(
+        answer_id=data["answer"].id,
+        status="pending",
+        attempts=0,
+        max_attempts=5,
+        next_attempt_at=datetime.utcnow() - timedelta(seconds=1),
+    )
+    db_session.add(job)
+    db_session.commit()
+
+    monkeypatch.setenv("AI_GRADING_ENABLED", "true")
+    monkeypatch.setenv("MENTORS_API_KEY", "test-key")
+    monkeypatch.setattr(
+        ai_grading_queue,
+        "generate_ai_grading_suggestion",
+        lambda **kwargs: {"status": "pending_examiner_approval"},
+    )
+
+    result = ai_grading_queue.process_ai_grading_jobs(db=db_session)
+
+    db_session.refresh(job)
+    assert result["completed"] == 1
+    assert job.status == "completed"
+    assert job.attempts == 1
+
+
+def test_ai_grading_queue_retries_temporary_provider_failure(
+    db_session,
+    grading_data,
+    monkeypatch,
+):
+    from fastapi import HTTPException
+    from app.services import ai_grading_queue
+
+    data = grading_data
+    job = AIGradingJob(
+        answer_id=data["answer"].id,
+        status="pending",
+        attempts=0,
+        max_attempts=5,
+        next_attempt_at=datetime.utcnow() - timedelta(seconds=1),
+    )
+    db_session.add(job)
+    db_session.commit()
+
+    monkeypatch.setenv("AI_GRADING_ENABLED", "true")
+    monkeypatch.setenv("MENTORS_API_KEY", "test-key")
+
+    def fail_temporarily(**kwargs):
+        raise HTTPException(status_code=502, detail="Provider temporarily unavailable.")
+
+    monkeypatch.setattr(
+        ai_grading_queue,
+        "generate_ai_grading_suggestion",
+        fail_temporarily,
+    )
+
+    result = ai_grading_queue.process_ai_grading_jobs(db=db_session)
+
+    db_session.refresh(job)
+    assert result["retried"] == 1
+    assert job.status == "retry"
+    assert job.attempts == 1
+    assert job.next_attempt_at > datetime.utcnow()
+    assert "temporarily unavailable" in job.last_error
+
+
+def test_ai_grading_accepts_readable_ocr_text_from_image_answer(
+    client,
+    db_session,
+    grading_data,
+    monkeypatch,
+):
+    data = grading_data
+    data["question"].question_type = "image_upload"
+    data["answer"].answer_text = "OCR extracted: a database stores organized information."
+    data["answer"].image_data = b"stored-image-bytes"
+    data["answer"].image_mime_type = "image/png"
+    db_session.commit()
+
+    monkeypatch.setenv("AI_GRADING_ENABLED", "true")
+    monkeypatch.setenv("MENTORS_API_KEY", "test-key")
+    monkeypatch.setenv("MENTORS_API_MODEL", "test-model")
+    _mock_openai_response(
+        monkeypatch,
+        {
+            "suggested_marks": 4.0,
+            "justification": "The OCR text contains the main definition.",
+            "matched_points": ["Describes organized information."],
+            "missed_points": ["Does not mention relationships between records."],
+        },
+    )
+
+    response = client.post(
+        f"/grading/answers/{data['answer'].id}/ai-suggestion",
+        headers=auth_headers(data["examiner"]),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["suggested_marks"] == pytest.approx(4.0)
+    db_session.refresh(data["answer"])
+    assert data["answer"].ai_suggested_marks == pytest.approx(4.0)
+    assert data["answer"].awarded_marks is None
