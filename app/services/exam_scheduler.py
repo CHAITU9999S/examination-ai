@@ -7,6 +7,7 @@ from app.database import SessionLocal
 from app.models import ExamSession, ProctorEvent
 from app.services.exam_config import normalize_to_naive_utc
 from app.services.evaluation_service import evaluate_exam_session
+from app.services.ai_grading_queue import process_ai_grading_jobs
 
 
 scheduler = BackgroundScheduler(
@@ -233,6 +234,16 @@ def start_exam_scheduler():
         replace_existing=True,
         max_instances=1,
         coalesce=True
+    )
+
+    scheduler.add_job(
+        process_ai_grading_jobs,
+        trigger="interval",
+        seconds=10,
+        id="durable_ai_grading_queue",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
     )
 
     scheduler.start()
