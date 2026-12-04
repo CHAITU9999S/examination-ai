@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -11,17 +10,8 @@ interface SidebarUser {
   email?: string;
   role?: "student" | "examiner" | "admin";
 }
-
-interface NavigationItem {
-  label: string;
-  href: string;
-  icon: string;
-}
-
-interface SidebarProps {
-  className?: string;
-  onNavigate?: () => void;
-}
+interface NavigationItem { label: string; href: string; icon: string; }
+interface SidebarProps { className?: string; onNavigate?: () => void; }
 
 const navigation: Record<string, NavigationItem[]> = {
   admin: [
@@ -48,7 +38,7 @@ const navigation: Record<string, NavigationItem[]> = {
     { label: "Dashboard", href: "/examiner/dashboard", icon: "⌂" },
     { label: "Examinations", href: "/staff/examinations", icon: "▤" },
     { label: "Manage Examination", href: "/staff/manage-exams", icon: "▣" },
-    { label: "Create Examination", href: "/examiner/exams", icon: "+" },
+    { label: "Create Examination", href: "/examiner/exams", icon: "+ " },
     { label: "Question Banks", href: "/staff/question-banks", icon: "▤" },
     { label: "Manage Question Bank", href: "/examiner/question-banks", icon: "▣" },
     { label: "Question Library", href: "/examiner/questions", icon: "☷" },
@@ -65,163 +55,56 @@ const navigation: Record<string, NavigationItem[]> = {
   ],
 };
 
-export default function Sidebar({
-  className = "",
-  onNavigate,
-}: SidebarProps) {
+export default function Sidebar({ className = "", onNavigate }: SidebarProps) {
   const router = useRouter();
   const pathname = usePathname();
-
   const [user, setUser] = useState<SidebarUser | null>(null);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
-
     const token = localStorage.getItem("examguard_access_token");
     const storedUser = localStorage.getItem("examguard_user");
-
-    if (!token || !storedUser) {
-      setUser(null);
-      return;
-    }
-
-    try {
-      setUser(JSON.parse(storedUser) as SidebarUser);
-    } catch {
-      setUser(null);
-    }
+    if (!token || !storedUser) { setUser(null); return; }
+    try { setUser(JSON.parse(storedUser) as SidebarUser); } catch { setUser(null); }
   }, [pathname]);
 
   function logout() {
     localStorage.removeItem("examguard_access_token");
     localStorage.removeItem("examguard_user");
-
     setUser(null);
     onNavigate?.();
-
     router.replace("/login");
   }
 
-  if (!mounted) {
+  if (!mounted || !user || !user.role || !navigation[user.role]) {
     return (
-      <aside
-        className={`w-full rounded-xl border border-white/10 bg-slate-900 p-5 text-white ${className}`}
-      >
-        <p className="font-bold">
-          ExamGuard <span className="text-blue-400">AI</span>
-        </p>
+      <aside className={`eg-sidebar w-full p-5 text-white ${className}`}>
+        <p className="font-extrabold tracking-tight">ExamGuard <span className="text-blue-400">AI</span></p>
+        {mounted && <><p className="mt-3 text-sm text-slate-400">Please log in to access navigation.</p><Link href="/login" onClick={onNavigate} className="eg-primary-action mt-4">Sign in</Link></>}
       </aside>
     );
   }
 
-  if (!user || !user.role || !navigation[user.role]) {
-    return (
-      <aside
-        className={`w-full rounded-xl border border-white/10 bg-slate-900 p-5 text-white ${className}`}
-      >
-        <p className="font-bold">
-          ExamGuard <span className="text-blue-400">AI</span>
-        </p>
-
-        <p className="mt-3 text-sm text-slate-400">
-          Please log in to access navigation.
-        </p>
-
-        <Link
-          href="/login"
-          onClick={onNavigate}
-          className="mt-4 inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500"
-        >
-          Login
-        </Link>
-      </aside>
-    );
-  }
-
+  const dashboard = user.role === "admin" ? "/admin/dashboard" : user.role === "examiner" ? "/examiner/dashboard" : "/student/dashboard";
   return (
-    <aside
-      className={`flex w-full flex-col rounded-xl border border-white/10 bg-slate-900 p-5 text-white ${className}`}
-    >
-      <div className="border-b border-white/10 pb-5">
-        <Link
-          href={
-            user.role === "admin"
-              ? "/admin/dashboard"
-              : user.role === "examiner"
-                ? "/examiner/dashboard"
-                : "/student/dashboard"
-          }
-          onClick={onNavigate}
-          className="text-xl font-bold"
-        >
-          ExamGuard <span className="text-blue-400">AI</span>
-        </Link>
-
-        <p className="mt-1 text-xs capitalize text-slate-400">
-          {user.role} workspace
-        </p>
+    <aside className={`eg-sidebar flex w-full flex-col p-4 text-white sm:p-5 ${className}`}>
+      <div className="flex items-center gap-3 border-b border-white/10 px-1 pb-5">
+        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black shadow-lg shadow-blue-950/40">E</span>
+        <div className="min-w-0"><Link href={dashboard} onClick={onNavigate} className="text-lg font-extrabold tracking-tight">ExamGuard <span className="text-blue-400">AI</span></Link><p className="mt-0.5 text-[10px] font-bold uppercase tracking-[.17em] text-slate-500">{user.role} workspace</p></div>
       </div>
-
-      <div className="border-b border-white/10 py-5">
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-500/20 text-lg font-bold text-blue-300">
-          {(user.full_name || user.email || "U")
-            .trim()
-            .charAt(0)
-            .toUpperCase()}
-        </div>
-
-        <p className="mt-3 truncate text-sm font-semibold">
-          {user.full_name || "User"}
-        </p>
-
-        <p className="mt-1 break-all text-xs text-slate-400">
-          {user.email || ""}
-        </p>
+      <div className="flex items-center gap-3 border-b border-white/10 px-1 py-5">
+        <div className="flex h-11 w-11 flex-none items-center justify-center rounded-xl border border-blue-300/20 bg-blue-500/15 text-lg font-bold text-blue-200">{(user.full_name || user.email || "U").trim().charAt(0).toUpperCase()}</div>
+        <div className="min-w-0"><p className="truncate text-sm font-bold text-slate-100">{user.full_name || "User"}</p><p className="mt-1 truncate text-xs text-slate-400">{user.email || ""}</p></div>
       </div>
-
-      <nav className="flex-1 space-y-2 py-5">
-        <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-          Main Menu
-        </p>
-
+      <nav className="flex-1 space-y-1 py-5">
+        <p className="mb-3 px-2 text-[10px] font-extrabold uppercase tracking-[.17em] text-slate-500">Workspace menu</p>
         {navigation[user.role].map((item) => {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={onNavigate}
-              aria-current={active ? "page" : undefined}
-              className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm transition ${
-                active
-                  ? "bg-blue-600 font-semibold text-white"
-                  : "text-slate-300 hover:bg-white/10 hover:text-white"
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className="w-6 text-center text-lg"
-              >
-                {item.icon}
-              </span>
-
-              {item.label}
-            </Link>
-          );
+          return <Link key={item.href} href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className="eg-sidebar-link"><span className="eg-sidebar-icon" aria-hidden="true">{item.icon}</span><span className="min-w-0 flex-1">{item.label}</span>{active && <span className="h-1.5 w-1.5 rounded-full bg-blue-300" aria-hidden="true" />}</Link>;
         })}
       </nav>
-
-      <div className="border-t border-white/10 pt-5">
-        <button
-          type="button"
-          onClick={logout}
-          className="w-full rounded-lg border border-red-400/30 px-4 py-3 text-left text-sm font-semibold text-red-300 transition hover:bg-red-500/10"
-        >
-          Logout
-        </button>
-      </div>
+      <div className="border-t border-white/10 pt-4"><button type="button" onClick={logout} className="w-full rounded-xl border border-rose-400/25 bg-rose-500/10 px-4 py-3 text-left text-sm font-bold text-rose-200 transition hover:bg-rose-500/15">↪ <span className="ml-2">Sign out</span></button></div>
     </aside>
   );
 }
