@@ -13,7 +13,7 @@ interface DashboardCardProps {
 }
 
 const accentStyles = {
-  blue: "bg-blue-500/10 text-blue-600",
+  blue: "bg-blue-500/10 text-blue-300",
   green: "bg-green-500/10 text-green-600",
   purple: "bg-purple-500/10 text-purple-600",
   orange: "bg-orange-500/10 text-orange-600",
@@ -31,22 +31,22 @@ export default function DashboardCard({
 }: DashboardCardProps) {
   const cardContent = (
     <div
-      className={`h-full rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition ${
+      className={`h-full rounded-xl border border-white/10 bg-slate-900 p-5 shadow-lg shadow-black/10 transition ${
         href ? "hover:-translate-y-1 hover:shadow-md" : ""
       } ${className}`}
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-500">
+          <p className="text-sm font-medium text-slate-400">
             {title}
           </p>
 
-          <p className="mt-3 break-words text-3xl font-bold text-slate-900">
+          <p className="mt-3 break-words text-3xl font-bold text-slate-100">
             {value}
           </p>
 
           {description && (
-            <p className="mt-2 text-sm text-slate-500">
+            <p className="mt-2 text-sm text-slate-400">
               {description}
             </p>
           )}
@@ -63,7 +63,7 @@ export default function DashboardCard({
       </div>
 
       {href && (
-        <p className="mt-4 text-sm font-semibold text-blue-600">
+        <p className="mt-4 text-sm font-semibold text-blue-300">
           View details →
         </p>
       )}
