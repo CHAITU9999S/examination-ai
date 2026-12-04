@@ -52,6 +52,13 @@ interface ReviewSession {
   student_id: number;
   student_name: string;
   session_status: string;
+  pause_report?: {
+    pause_count: number;
+    total_paused_seconds: number;
+    is_currently_paused: boolean;
+    current_pause_reason?: string | null;
+    history: Array<{ reason: string; started_at: string; ended_at?: string | null; duration_seconds: number; status: string }>;
+  };
   can_manage: boolean;
   submitted_at?: string | null;
   face_photo_url?: string | null;
@@ -64,6 +71,17 @@ interface ReviewSession {
 
 function formatDate(value?: string | null) {
   return formatISTDateTime(value);
+}
+
+function formatPauseDuration(value?: number) {
+  const seconds = Math.max(0, Math.floor(Number(value || 0)));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+  if (minutes < 60) return remainingSeconds ? `${minutes}m ${remainingSeconds}s` : `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  return remainingMinutes ? `${hours}h ${remainingMinutes}m` : `${hours}h`;
 }
 
 export default function ExaminerResultsPage() {
@@ -309,13 +327,14 @@ export default function ExaminerResultsPage() {
             <p className="py-12 text-center text-slate-400">No submitted sessions are available for review.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[850px] text-left text-sm">
+              <table className="w-full min-w-[950px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-white/10 text-slate-400">
                     <th className="px-4 py-3">Examination</th>
                     <th className="px-4 py-3">Student</th>
                     <th className="px-4 py-3">Candidate photo</th>
                     <th className="px-4 py-3">Progress</th>
+                    <th className="px-4 py-3">Pause report</th>
                     <th className="px-4 py-3">Submitted</th>
                     <th className="px-4 py-3">Score</th>
                     <th className="px-4 py-3">Publication</th>
@@ -329,6 +348,13 @@ export default function ExaminerResultsPage() {
                       <td className="px-4 py-4">{session.student_name}</td>
                       <td className="px-4 py-4">{facePhotoUrls[session.session_id] ? <img src={facePhotoUrls[session.session_id]} alt="Candidate face captured before the examination" className="h-14 w-14 rounded-lg object-cover" /> : "—"}</td>
                       <td className="px-4 py-4"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${session.session_status === "in_progress" ? "bg-sky-500/10 text-sky-300" : session.session_status === "not_started" ? "bg-slate-500/15 text-slate-300" : session.session_status === "auto_submitted" ? "bg-amber-500/10 text-amber-300" : "bg-emerald-500/10 text-emerald-300"}`}>{session.session_status === "in_progress" ? "In progress" : session.session_status === "not_started" ? "Pre-start" : session.session_status === "auto_submitted" ? "Auto-submitted" : "Submitted"}</span></td>
+                      <td className="px-4 py-4 text-sm">
+                        {session.pause_report?.is_currently_paused ? (
+                          <span className="inline-flex rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300">Paused now</span>
+                        ) : session.pause_report?.pause_count ? (
+                          <span className="text-slate-300">{session.pause_report.pause_count} pause(s)<span className="mt-1 block text-xs text-slate-400">{formatPauseDuration(session.pause_report.total_paused_seconds)} total</span></span>
+                        ) : <span className="text-slate-500">No pauses</span>}
+                      </td>
                       <td className="px-4 py-4 text-slate-400">{formatDate(session.submitted_at)}</td>
                       <td className="px-4 py-4 tabular-nums font-semibold text-cyan-300">
                         {session.result_ready

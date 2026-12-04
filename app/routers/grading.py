@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.models import AdminActivityLog, Answer, AnswerMarkRevision, Exam, ExamAssignment, ExamQuestion, ExamSession, QuestionBank, Result, User
+from app.models import AdminActivityLog, Answer, AnswerMarkRevision, Exam, ExamAssignment, ExamQuestion, ExamSession, ProctorEvent, QuestionBank, Result, User
 from app.services.evaluation_service import (
     calculate_session_result,
     evaluate_objective_answers,
@@ -24,6 +24,7 @@ from app.services.subjective_grading import (
     generate_ai_grading_suggestion,
 )
 from app.services.exam_marks import get_question_maximum_marks
+from app.services.proctoring_service import PAUSE_EVENT_TYPES, build_pause_report
 
 
 router = APIRouter(
@@ -1016,6 +1017,16 @@ def list_submitted_sessions_for_review(
         ExamSession.id.desc(),
     ).all()
 
+    session_ids = [session.id for session, _, _, _ in rows]
+    pause_events_by_session = {}
+    if session_ids:
+        pause_events = db.query(ProctorEvent).filter(
+            ProctorEvent.session_id.in_(session_ids),
+            ProctorEvent.event_type.in_(PAUSE_EVENT_TYPES),
+        ).order_by(ProctorEvent.created_at.asc(), ProctorEvent.id.asc()).all()
+        for event in pause_events:
+            pause_events_by_session.setdefault(event.session_id, []).append(event)
+
     return {
         "sessions": [
             {
@@ -1026,6 +1037,7 @@ def list_submitted_sessions_for_review(
                 "student_id": student.id,
                 "student_name": student.full_name,
                 "session_status": session.status,
+                "pause_report": build_pause_report(session, pause_events_by_session.get(session.id, [])),
                 "can_manage": exam.created_by == current_user.id,
                 "submitted_at": session.submitted_at,
                 "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,

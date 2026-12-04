@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.services.exam_marks import get_question_maximum_marks
 from app.dependencies import get_current_user
-from app.models import Answer, Exam, ExamAssignment, ExamSession, Option, QuestionBank, Result, User
+from app.models import Answer, Exam, ExamAssignment, ExamSession, Option, ProctorEvent, QuestionBank, Result, User
+from app.services.proctoring_service import PAUSE_EVENT_TYPES, build_pause_report
 from app.services.exam_config import normalize_to_naive_utc
 
 
@@ -591,6 +592,11 @@ def get_admin_student_assigned_paper(
     result = db.query(Result).filter(
         Result.session_id == session.id,
     ).first() if session is not None else None
+    pause_events = db.query(ProctorEvent).filter(
+        ProctorEvent.session_id == session.id,
+        ProctorEvent.event_type.in_(PAUSE_EVENT_TYPES),
+    ).order_by(ProctorEvent.created_at.asc(), ProctorEvent.id.asc()).all()
+    pause_report = build_pause_report(session, pause_events)
 
     paper = []
     for order, question_id in enumerate(selected_ids, start=1):
@@ -670,6 +676,7 @@ def get_admin_student_assigned_paper(
         },
         "session_id": session.id if session else None,
         "session_status": report_session_status,
+        "pause_report": pause_report,
         "paper_is_preview": False,
         "result_published": bool(result and result.is_published),
         "obtained_marks": obtained_marks,

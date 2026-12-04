@@ -50,6 +50,7 @@ export function useWebSocket({
   const socketRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const heartbeatTimerRef = useRef<number | null>(null);
+  const connectionTimeoutRef = useRef<number | null>(null);
   const reconnectAttemptsRef = useRef(0);
   const manuallyClosedRef = useRef(false);
 
@@ -78,6 +79,10 @@ export function useWebSocket({
     if (heartbeatTimerRef.current !== null) {
       window.clearInterval(heartbeatTimerRef.current);
       heartbeatTimerRef.current = null;
+    }
+    if (connectionTimeoutRef.current !== null) {
+      window.clearTimeout(connectionTimeoutRef.current);
+      connectionTimeoutRef.current = null;
     }
   }, []);
 
@@ -139,10 +144,19 @@ export function useWebSocket({
     }
 
     socketRef.current = socket;
+    connectionTimeoutRef.current = window.setTimeout(() => {
+      if (socketRef.current === socket && socket.readyState === WebSocket.CONNECTING) {
+        socket.close(4000, "Connection attempt timed out");
+      }
+    }, 12000);
 
     socket.onopen = () => {
       if (socketRef.current !== socket) {
         return;
+      }
+      if (connectionTimeoutRef.current !== null) {
+        window.clearTimeout(connectionTimeoutRef.current);
+        connectionTimeoutRef.current = null;
       }
 
       reconnectAttemptsRef.current = 0;
@@ -192,6 +206,9 @@ export function useWebSocket({
 
       setStatus("error");
       onErrorRef.current?.(event);
+      if (socket.readyState !== WebSocket.CLOSED && socket.readyState !== WebSocket.CLOSING) {
+        socket.close();
+      }
     };
 
     socket.onclose = () => {
@@ -258,7 +275,31 @@ export function useWebSocket({
       disconnect();
     }
 
+    const handleOnline = () => {
+      if (!enabled || !url) return;
+      manuallyClosedRef.current = false;
+      reconnectAttemptsRef.current = 0;
+      setReconnectAttempts(0);
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      connect();
+    };
+    const handleOffline = () => {
+      if (!enabled) return;
+      setStatus("reconnecting");
+      const socket = socketRef.current;
+      if (socket && socket.readyState !== WebSocket.CLOSED && socket.readyState !== WebSocket.CLOSING) {
+        socket.close(4001, "Browser is offline");
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
     return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
       manuallyClosedRef.current = true;
       clearTimers();
 

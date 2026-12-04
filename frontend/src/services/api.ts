@@ -76,6 +76,18 @@ export function installAccountTokenRefreshInterceptor(): void {
 
   const originalFetch = window.fetch.bind(window);
   const backendOrigin = new URL(API_BASE_URL, window.location.origin).origin;
+  const fetchWithNetworkRetry = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+    const canRetry = method === "GET" || method === "HEAD" || method === "OPTIONS";
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await originalFetch(input instanceof Request ? input.clone() : input, init);
+      } catch (error) {
+        if (!canRetry || attempt >= 2) throw error;
+        await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1)));
+      }
+    }
+  };
 
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     let requestUrl: URL;
@@ -99,11 +111,12 @@ export function installAccountTokenRefreshInterceptor(): void {
     const accountToken = authorization.match(/^Bearer\s+(.+)$/i)?.[1] || null;
 
     // Never substitute an account token for an examination-session token.
-    if (!isAccountAccessToken(accountToken)) return originalFetch(input, init);
+    // Safe reads still receive bounded retries when the backend briefly disconnects.
+    if (!isAccountAccessToken(accountToken)) return fetchWithNetworkRetry(input, init);
 
-    // Clone Request input before sending so a retry can safely reuse its body.
+    // Clone Request input before sending so a token-refresh retry can safely reuse its body.
     const retryRequest = input instanceof Request ? input.clone() : null;
-    const response = await originalFetch(input, init);
+    const response = await fetchWithNetworkRetry(input, init);
     if (response.status !== 401) return response;
 
     const renewedToken = await refreshAccountToken();
@@ -113,9 +126,9 @@ export function installAccountTokenRefreshInterceptor(): void {
     retryHeaders.set("Authorization", `Bearer ${renewedToken}`);
 
     if (retryRequest) {
-      return originalFetch(new Request(retryRequest, { ...init, headers: retryHeaders }));
+      return fetchWithNetworkRetry(new Request(retryRequest, { ...init, headers: retryHeaders }));
     }
-    return originalFetch(input, { ...init, headers: retryHeaders });
+    return fetchWithNetworkRetry(input, { ...init, headers: retryHeaders });
   };
 
   accountFetchInterceptorInstalled = true;

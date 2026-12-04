@@ -1,10 +1,12 @@
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from app.auth import create_exam_access_token
 from app.routers.proctoring import reconcile_network_lease_on_connect
+from app.services.proctoring_service import build_pause_report
 from app.models import (
     User,
     Exam,
@@ -1092,3 +1094,40 @@ def test_proctoring_heartbeat_supports_exam_without_overall_timer(
         assert acknowledgement["type"] == "heartbeat_ack"
         assert acknowledgement["remaining_seconds"] is None
 
+
+
+
+def test_pause_report_pairs_manual_pause_and_resume():
+    started = datetime(2026, 12, 4, 10, 0, 0)
+    resumed = started + timedelta(minutes=3, seconds=20)
+    session = SimpleNamespace(
+        status="in_progress", is_paused=False, paused_at=None,
+        last_heartbeat_signals=None,
+    )
+    events = [
+        SimpleNamespace(event_type="manual_pause", created_at=started, id=1),
+        SimpleNamespace(event_type="manual_resume", created_at=resumed, id=2),
+    ]
+    report = build_pause_report(session, events, now=resumed + timedelta(seconds=10))
+    assert report["pause_count"] == 1
+    assert report["total_paused_seconds"] == 200
+    assert report["is_currently_paused"] is False
+    assert report["history"][0]["reason"] == "manual"
+    assert report["history"][0]["status"] == "resumed"
+
+
+def test_pause_report_includes_an_active_network_pause():
+    paused_at = datetime(2026, 12, 4, 10, 0, 0)
+    session = SimpleNamespace(
+        status="in_progress", is_paused=True, paused_at=paused_at,
+        last_heartbeat_signals={"pause_reason": "network_disconnect"},
+    )
+    events = [
+        SimpleNamespace(event_type="network_disconnect", created_at=paused_at, id=3),
+    ]
+    report = build_pause_report(session, events, now=paused_at + timedelta(seconds=75))
+    assert report["pause_count"] == 1
+    assert report["total_paused_seconds"] == 75
+    assert report["is_currently_paused"] is True
+    assert report["current_pause_reason"] == "network"
+    assert report["history"][0]["status"] == "paused"

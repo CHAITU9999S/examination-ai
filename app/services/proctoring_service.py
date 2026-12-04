@@ -1,7 +1,7 @@
 
 import base64
 import binascii
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import func
@@ -46,6 +46,88 @@ def _value(value):
     """Convert an enum value to its underlying string."""
 
     return getattr(value, "value", value)
+
+
+PAUSE_EVENT_TYPES = (
+    "manual_pause",
+    "manual_resume",
+    "network_disconnect",
+    "network_reconnected",
+    "pause_expired",
+)
+_PAUSE_START_TYPES = {"manual_pause", "network_disconnect"}
+_PAUSE_END_TYPES = {"manual_resume", "network_reconnected", "pause_expired"}
+
+
+def _pause_time_utc(value):
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def build_pause_report(session, events, now=None):
+    """Build a staff-only pause timeline from persisted manual/network events."""
+    current_time = _pause_time_utc(now or datetime.utcnow())
+    ordered_events = sorted(
+        (event for event in events if event.event_type in PAUSE_EVENT_TYPES),
+        key=lambda event: (_pause_time_utc(event.created_at) or current_time, event.id or 0),
+    )
+    history = []
+    open_event = None
+    for event in ordered_events:
+        if event.event_type in _PAUSE_START_TYPES:
+            if open_event is None:
+                open_event = event
+            continue
+        if event.event_type in _PAUSE_END_TYPES and open_event is not None:
+            started_at = _pause_time_utc(open_event.created_at)
+            ended_at = _pause_time_utc(event.created_at)
+            if started_at is not None and ended_at is not None:
+                history.append({
+                    "reason": "network" if open_event.event_type == "network_disconnect" else "manual",
+                    "started_at": started_at.isoformat(),
+                    "ended_at": ended_at.isoformat(),
+                    "duration_seconds": max(0, int((ended_at - started_at).total_seconds())),
+                    "status": "expired" if event.event_type == "pause_expired" else "resumed",
+                    "end_event": event.event_type,
+                })
+            open_event = None
+
+    currently_paused = bool(session.status == "in_progress" and session.is_paused)
+    if open_event is not None:
+        started_at = _pause_time_utc(open_event.created_at)
+        if started_at is not None:
+            history.append({
+                "reason": "network" if open_event.event_type == "network_disconnect" else "manual",
+                "started_at": started_at.isoformat(),
+                "ended_at": None,
+                "duration_seconds": max(0, int((current_time - started_at).total_seconds())),
+                "status": "paused" if currently_paused else "awaiting_reconnect",
+                "end_event": None,
+            })
+    elif currently_paused and session.paused_at is not None:
+        started_at = _pause_time_utc(session.paused_at)
+        if started_at is not None:
+            metadata = session.last_heartbeat_signals if isinstance(session.last_heartbeat_signals, dict) else {}
+            history.append({
+                "reason": "network" if metadata.get("pause_reason") == "network_disconnect" else "manual",
+                "started_at": started_at.isoformat(),
+                "ended_at": None,
+                "duration_seconds": max(0, int((current_time - started_at).total_seconds())),
+                "status": "paused",
+                "end_event": None,
+            })
+
+    current_pause = next((item for item in reversed(history) if item["status"] == "paused"), None)
+    return {
+        "pause_count": len(history),
+        "total_paused_seconds": sum(item["duration_seconds"] for item in history),
+        "is_currently_paused": currently_paused,
+        "current_pause_reason": current_pause["reason"] if current_pause else None,
+        "history": history,
+    }
 
 
 def _get_session_or_404(

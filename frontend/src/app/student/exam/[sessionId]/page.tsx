@@ -1792,6 +1792,14 @@ export default function StudentExamPage() {
         </div>
       </header>
 
+      {paper.status === "in_progress" && websocketStatus !== "connected" && (
+        <div role="status" aria-live="polite" className="mx-3 mt-3 rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 sm:mx-5">
+          {websocketStatus === "connecting"
+            ? "Connecting to the examination server..."
+            : "Connection interrupted. Exam timing is protected while the server reconnects. Your unsaved answers will be retried automatically. Please keep this examination page open."}
+        </div>
+      )}
+
       <div className="mx-auto grid w-full max-w-none gap-4 px-3 py-4 sm:px-5 sm:py-6 lg:grid-cols-[minmax(0,1fr)_minmax(220px,17vw)]">
         <section className="relative rounded-2xl border border-white/10 bg-slate-900 p-6">
           {!faceVerified && (

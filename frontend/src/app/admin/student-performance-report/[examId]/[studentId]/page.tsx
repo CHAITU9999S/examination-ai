@@ -34,6 +34,13 @@ interface StudentReport {
   subject?: string | null;
   student_id: number;
   session_status: string;
+  pause_report?: {
+    pause_count: number;
+    total_paused_seconds: number;
+    is_currently_paused: boolean;
+    current_pause_reason?: string | null;
+    history: Array<{ reason: string; started_at: string; ended_at?: string | null; duration_seconds: number; status: string }>;
+  };
   paper_is_preview: boolean;
   result_published: boolean;
   obtained_marks?: number | null;
@@ -200,6 +207,34 @@ export default function AdminStudentPerformanceReportPage() {
                 </div>
               </div>
             </section>
+            {report.pause_report && (
+              <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-bold">Examination pause report</h2>
+                    <p className="mt-1 text-sm text-slate-400">Manual pauses and server/network interruptions recorded for this attempt.</p>
+                  </div>
+                  <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${report.pause_report.is_currently_paused ? "bg-amber-500/10 text-amber-300" : "bg-slate-700 text-slate-300"}`}>
+                    {report.pause_report.is_currently_paused ? "Currently paused" : `${report.pause_report.pause_count} pause(s)`}
+                  </span>
+                </div>
+                <p className="mt-3 text-sm text-slate-300">Total paused time: {Math.floor(report.pause_report.total_paused_seconds / 60)}m {report.pause_report.total_paused_seconds % 60}s</p>
+                {report.pause_report.history.length > 0 ? (
+                  <ol className="mt-4 space-y-3">
+                    {report.pause_report.history.map((item, index) => (
+                      <li key={`${item.started_at}-${index}`} className="rounded-xl border border-white/10 bg-slate-800/70 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold">{item.reason === "network" ? "Server / network interruption" : "Manual pause"}</span>
+                          <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${item.status === "paused" ? "bg-amber-500/10 text-amber-300" : "bg-emerald-500/10 text-emerald-300"}`}>{item.status.replaceAll("_", " ")}</span>
+                        </div>
+                        <p className="mt-2 text-xs text-slate-400">Paused: {new Date(item.started_at).toLocaleString()} · Resumed: {item.ended_at ? new Date(item.ended_at).toLocaleString() : "Not resumed"}</p>
+                        <p className="mt-1 text-sm text-slate-300">Duration: {Math.floor(item.duration_seconds / 60)}m {item.duration_seconds % 60}s</p>
+                      </li>
+                    ))}
+                  </ol>
+                ) : <p className="mt-4 text-sm text-slate-400">No examination pauses were recorded.</p>}
+              </section>
+            )}
             <ProctoringReportPanel sessionId={report.session_id} />
             {report.paper_is_preview && <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-4 text-sm text-amber-200">No examination session was created for this student. The questions below are a generated paper preview using the current examination selection settings; no submitted answers or marks are recorded.</p>}
             <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
