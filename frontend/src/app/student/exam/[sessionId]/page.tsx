@@ -1958,10 +1958,10 @@ export default function StudentExamPage() {
                   type="button"
                   onClick={() => void handleQuestionNavigation(index)}
                   disabled={isPaused || submitting || saving || imageUploading}
-                  aria-label={"Go to question " + (index + 1) + (currentIndex === index ? ", current" : flaggedQuestionIds.includes(question.id) ? ", flagged for review" : answered ? ", answered and saved" : visited ? ", visited but unanswered" : ", not visited")}
-                  className={"rounded-lg py-3 text-sm font-semibold " + (
+                  aria-label={"Go to question " + (index + 1) + (currentIndex === index ? ", current" : "") + (flaggedQuestionIds.includes(question.id) ? ", flagged for review" : "") + (answered ? ", answered and saved" : visited ? ", visited but unanswered" : ", not answered")}
+                  className={"relative rounded-lg py-3 text-sm font-semibold " + (
                     currentIndex === index
-                      ? "bg-blue-600 text-white"
+                      ? "bg-blue-600 text-white ring-2 ring-blue-300"
                       : flaggedQuestionIds.includes(question.id)
                         ? "bg-violet-500 text-white"
                         : answered
@@ -1972,6 +1972,9 @@ export default function StudentExamPage() {
                   )}
                 >
                   {index + 1}
+                  {flaggedQuestionIds.includes(question.id) && (
+                    <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-slate-900 bg-amber-300 text-[10px] font-black text-slate-950">★</span>
+                  )}
                 </button>
               );
             })}
