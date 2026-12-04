@@ -224,10 +224,10 @@ def generate_ai_grading_suggestion(
             detail="AI grading is supported for short and long written answers. Image answers are sent directly to examiner review.",
         )
 
-    if question_type == "image_upload":
+    if question_type == "image_upload" and not (answer.answer_text or "").strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Image answers are sent directly to examiner review after OCR. AI suggestions are not generated for image uploads.",
+            detail="No readable OCR text was found for this image answer. Please review and grade the image manually.",
         )
 
     if not answer.answer_text or not answer.answer_text.strip():
@@ -438,49 +438,61 @@ def auto_generate_ai_suggestions(
     db: Session,
     session_id: int,
 ):
-    """Generate first-pass suggestions for submitted short/long answers when enabled."""
+    """Queue first-pass suggestions for submitted subjective answers.
 
-    enabled = is_ai_grading_enabled()
-
-    if not enabled or not (os.getenv("MENTORS_API_KEY") or "").strip():
+    Jobs are persisted in PostgreSQL and processed by the APScheduler worker.
+    This keeps provider latency and temporary failures out of the submission
+    request while preserving work across application restarts.
+    """
+    if not is_ai_grading_enabled() or not (os.getenv("MENTORS_API_KEY") or "").strip():
         return {
-            "generated": 0,
+            "queued": 0,
             "skipped": True,
             "reason": "AI grading is disabled or MENTORS_API_KEY is not configured.",
         }
+
+    from app.models import AIGradingJob
 
     answers = db.query(Answer).join(
         QuestionBank,
         QuestionBank.id == Answer.question_id,
     ).filter(
         Answer.session_id == session_id,
-        QuestionBank.question_type.in_(["short_answer", "long_answer"]),
+        QuestionBank.question_type.in_(["short_answer", "long_answer", "image_upload"]),
         Answer.ai_suggested_marks.is_(None),
         Answer.answer_text.isnot(None),
     ).order_by(Answer.id.asc()).all()
 
-    generated = 0
-    failed_answer_ids = []
-
+    queued = 0
+    now = datetime.utcnow()
     for answer in answers:
-        try:
-            generate_ai_grading_suggestion(
-                db=db,
+        if not (answer.answer_text or "").strip():
+            continue
+        job = db.query(AIGradingJob).filter(
+            AIGradingJob.answer_id == answer.id,
+        ).first()
+        if job is None:
+            db.add(AIGradingJob(
                 answer_id=answer.id,
-                current_user=None,
-            )
-            generated += 1
-        except Exception:
-            # AI is an optional first-pass helper. A provider, parsing, or
-            # persistence failure must not prevent objective evaluation or
-            # leave the session's result workflow in a failed transaction.
-            db.rollback()
-            failed_answer_ids.append(answer.id)
+                status="pending",
+                attempts=0,
+                max_attempts=5,
+                next_attempt_at=now,
+            ))
+            queued += 1
+        elif job.status == "failed" and answer.ai_suggested_marks is None:
+            job.status = "pending"
+            job.attempts = 0
+            job.last_error = None
+            job.next_attempt_at = now
+            job.updated_at = now
+            queued += 1
 
+    db.commit()
     return {
-        "generated": generated,
+        "queued": queued,
         "skipped": False,
-        "failed_answer_ids": failed_answer_ids,
+        "message": "Subjective AI grading jobs were added to the background queue.",
     }
 
 
