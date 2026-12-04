@@ -193,3 +193,251 @@ main {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* ----------------------------------
+   Consistent application-wide polish
+   Applies across public, staff and student routes.
+----------------------------------- */
+
+:root {
+  --panel: #0b1222;
+  --panel-elevated: #111c31;
+  --panel-border: rgba(148, 163, 184, 0.2);
+  --text-primary: #f1f5f9;
+  --text-secondary: #a8b6ca;
+  --focus-ring: rgba(96, 165, 250, 0.75);
+}
+
+body {
+  letter-spacing: -0.008em;
+}
+
+h1, h2, h3, h4 {
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+p {
+  line-height: 1.65;
+}
+
+button, a, input, select, textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, a {
+  transition:
+    color 160ms ease,
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease,
+    filter 160ms ease;
+}
+
+/* A consistent hierarchy for every action, including older buttons
+   that only had a border and no background colour. */
+button:not(:disabled):not([class*="bg-"]):not([class*="border-red"]):not([class*="border-green"]):not([class*="border-amber"]) {
+  border: 1px solid rgba(96, 165, 250, 0.48);
+  border-radius: 0.7rem;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8 60%, #1e40af);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.16), inset 0 1px 0 rgba(255,255,255,.12);
+}
+
+button:not(:disabled):not([class*="bg-"]):not([class*="border-red"]):not([class*="border-green"]):not([class*="border-amber"]):hover {
+  background: linear-gradient(135deg, #3b82f6, #2563eb 60%, #1d4ed8);
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.25), inset 0 1px 0 rgba(255,255,255,.16);
+  transform: translateY(-1px);
+}
+
+button[class*="border-white"]:not([class*="bg-"]):not(:disabled),
+button[class*="border-slate"]:not([class*="bg-"]):not(:disabled) {
+  border-color: rgba(148, 163, 184, 0.32);
+  background: linear-gradient(180deg, #1e293b, #111c31);
+  color: #e2e8f0;
+  box-shadow: 0 2px 6px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.04);
+}
+
+button[class*="border-white"]:not([class*="bg-"]):not(:disabled):hover,
+button[class*="border-slate"]:not([class*="bg-"]):not(:disabled):hover {
+  background: #334155;
+  border-color: rgba(147, 197, 253, 0.55);
+}
+
+button[class*="border-red"]:not(:disabled) {
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  background: linear-gradient(180deg, rgba(127, 29, 29, .34), rgba(69, 10, 10, .32));
+  color: #fca5a5;
+}
+
+button[class*="border-red"]:not(:disabled):hover {
+  background: rgba(220, 38, 38, .22);
+  border-color: rgba(248, 113, 113, .7);
+}
+
+button[class*="border-green"]:not(:disabled) {
+  border: 1px solid rgba(74, 222, 128, .4);
+  background: rgba(22, 101, 52, .28);
+  color: #86efac;
+}
+
+button[class*="border-green"]:not(:disabled):hover {
+  background: rgba(22, 163, 74, .24);
+}
+
+button[class*="border-amber"]:not(:disabled) {
+  border: 1px solid rgba(251, 191, 36, .4);
+  background: rgba(146, 64, 14, .25);
+  color: #fcd34d;
+}
+
+button[class*="border-amber"]:not(:disabled):hover {
+  background: rgba(217, 119, 6, .24);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: .48;
+  filter: grayscale(.18);
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+a[class*="bg-blue-"]:not([class*="text-"]) {
+  color: #fff;
+}
+
+a[class*="bg-blue-"], a[class*="bg-cyan-"], a[class*="bg-indigo-"] {
+  box-shadow: 0 3px 10px rgba(37, 99, 235, .14), inset 0 1px 0 rgba(255,255,255,.1);
+}
+
+a[class*="bg-blue-"]:hover, a[class*="bg-cyan-"]:hover, a[class*="bg-indigo-"]:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+/* Panels, cards and data regions share the same refined surface language. */
+[class*="rounded-xl"][class*="border"],
+[class*="rounded-2xl"][class*="border"] {
+  border-color: var(--panel-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
+}
+
+[class*="bg-slate-900"][class*="border"] {
+  background-image: linear-gradient(145deg, rgba(30, 41, 59, .16), transparent 62%);
+}
+
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+thead th {
+  color: #cbd5e1;
+  font-size: .74rem;
+  font-weight: 700;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+  background: rgba(30, 41, 59, .72);
+}
+
+th, td {
+  border-bottom: 1px solid rgba(148, 163, 184, .14);
+  padding: .85rem 1rem;
+  text-align: left;
+  vertical-align: middle;
+}
+
+tbody tr {
+  transition: background-color 140ms ease;
+}
+
+tbody tr:hover {
+  background: rgba(59, 130, 246, .055);
+}
+
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  border-radius: .65rem;
+  border-color: rgba(148, 163, 184, .28);
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, .15);
+  outline: none;
+}
+
+input[type="checkbox"], input[type="radio"] {
+  accent-color: #3b82f6;
+}
+
+label {
+  font-weight: 550;
+}
+
+hr {
+  border-color: rgba(148, 163, 184, .16);
+}
+
+/* The public landing page now follows the same visual language as the app. */
+main.min-h-screen.bg-gray-100 {
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(37, 99, 235, .16), transparent 36rem),
+    #020617 !important;
+  color: #f1f5f9 !important;
+}
+
+main.min-h-screen.bg-gray-100 header,
+main.min-h-screen.bg-gray-100 article,
+main.min-h-screen.bg-gray-100 section.rounded,
+main.min-h-screen.bg-gray-100 section > div > article {
+  border-color: rgba(148, 163, 184, .18) !important;
+  background: linear-gradient(145deg, #111c31, #0b1222) !important;
+  color: #f1f5f9 !important;
+  box-shadow: 0 12px 30px rgba(0,0,0,.16);
+}
+
+main.min-h-screen.bg-gray-100 .text-gray-800,
+main.min-h-screen.bg-gray-100 .text-blue-900 {
+  color: #e2e8f0 !important;
+}
+
+main.min-h-screen.bg-gray-100 .text-gray-600,
+main.min-h-screen.bg-gray-100 .text-gray-500 {
+  color: #a8b6ca !important;
+}
+
+main.min-h-screen.bg-gray-100 a.rounded {
+  border-color: rgba(96, 165, 250, .38) !important;
+  background: linear-gradient(135deg, #2563eb, #1d4ed8) !important;
+  color: #fff !important;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, .18);
+}
+
+main.min-h-screen.bg-gray-100 a.rounded:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 640px) {
+  th, td {
+    padding: .7rem .65rem;
+  }
+
+  [class*="max-w-7xl"], [class*="max-w-5xl"] {
+    max-width: 100%;
+  }
+
+  button, a {
+    touch-action: manipulation;
+  }
+}
