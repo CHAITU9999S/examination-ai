@@ -1,14 +1,14 @@
 """Create durable AI grading jobs.
 
 Revision ID: 0020_durable_ai_grading_jobs
-Revises: 0019_exam_workflow_features
+Revises: 0035_final_exam_face_capture
 """
 from alembic import op
 import sqlalchemy as sa
 
 
 revision = "0020_durable_ai_grading_jobs"
-down_revision = "0019_exam_workflow_features"
+down_revision = "0035_final_exam_face_capture"
 branch_labels = None
 depends_on = None
 
