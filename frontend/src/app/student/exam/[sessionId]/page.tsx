@@ -84,6 +84,16 @@ export default function StudentExamPage() {
   const params = useParams<{ sessionId: string }>();
   const router = useRouter();
 
+  useEffect(() => {
+    const preventUnwantedSelection = (event: Event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("textarea, input, [contenteditable='true']")) return;
+      event.preventDefault();
+    };
+    document.addEventListener("selectstart", preventUnwantedSelection);
+    return () => document.removeEventListener("selectstart", preventUnwantedSelection);
+  }, []);
+
   const sessionId = String(params.sessionId || "");
 
   const [paper, setPaper] = useState<ExamPaper | null>(null);

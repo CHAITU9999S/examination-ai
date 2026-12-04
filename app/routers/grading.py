@@ -1473,6 +1473,7 @@ def get_previously_graded_subjective_answers(
                 "image_path": answer.image_path,
                 "marks": get_question_maximum_marks(exam, question),
                 "awarded_marks": answer.awarded_marks,
+                "result_published": bool(result.is_published) if result is not None else False,
                 "ai_suggested_marks": answer.ai_suggested_marks,
                 "ai_justification": answer.ai_justification,
                 "ai_matched_points": answer.ai_matched_points or [],
