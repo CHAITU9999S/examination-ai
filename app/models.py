@@ -582,6 +582,36 @@ class Answer(Base):
 
 
 # -----------------------------------------
+# DURABLE AI GRADING JOB QUEUE
+# -----------------------------------------
+
+class AIGradingJob(Base):
+    __tablename__ = "ai_grading_jobs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    answer_id = Column(
+        Integer,
+        ForeignKey("answers.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    status = Column(String(20), nullable=False, default="pending", server_default="pending")
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    max_attempts = Column(Integer, nullable=False, default=5, server_default="5")
+    next_attempt_at = Column(DateTime(), nullable=False, default=utc_now_naive)
+    last_error = Column(Text, nullable=True)
+    created_at = Column(DateTime(), nullable=False, default=utc_now_naive)
+    updated_at = Column(DateTime(), nullable=False, default=utc_now_naive)
+
+    answer = relationship("Answer")
+
+    __table_args__ = (
+        Index("ix_ai_grading_jobs_due", "status", "next_attempt_at"),
+    )
+
+
+# -----------------------------------------
 # EXAM ASSIGNMENTS
 # -----------------------------------------
 
