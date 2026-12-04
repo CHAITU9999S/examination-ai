@@ -8,6 +8,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.database import SessionLocal
 from app.models import AIGradingJob
 from app.services.subjective_grading import generate_ai_grading_suggestion
+from app.services.subjective_grading import is_ai_grading_enabled
+import os
 
 
 def process_ai_grading_jobs(db=None, batch_size=5):
@@ -21,6 +23,11 @@ def process_ai_grading_jobs(db=None, batch_size=5):
         if SessionLocal is None:
             return {"processed": 0, "reason": "Database is unavailable."}
         db = SessionLocal()
+
+    if not is_ai_grading_enabled() or not (os.getenv("MENTORS_API_KEY") or "").strip():
+        if owns_session:
+            db.close()
+        return {"processed": 0, "reason": "AI grading is disabled or the provider key is unavailable."}
 
     processed = 0
     completed = 0
