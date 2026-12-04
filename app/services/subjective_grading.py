@@ -25,6 +25,20 @@ from app.services.exam_marks import get_question_maximum_marks
 
 DEFAULT_MODEL = "gpt-4o-mini"
 
+
+def is_ai_grading_enabled():
+    """Enable AI grading automatically when a provider key is configured.
+
+    AI_GRADING_ENABLED remains an explicit override: setting it to false
+    disables AI grading even when a provider key is present. If it is not
+    set, the presence of MENTORS_API_KEY opts the deployment into AI grading.
+    """
+    configured_value = os.getenv("AI_GRADING_ENABLED")
+    if configured_value is not None:
+        return configured_value.strip().lower() in {"1", "true", "yes", "on"}
+    return bool((os.getenv("MENTORS_API_KEY") or "").strip())
+
+
 SUPPORTED_QUESTION_TYPES = {
     "short_answer",
     "long_answer",
@@ -233,12 +247,7 @@ def generate_ai_grading_suggestion(
             detail="Question maximum marks are invalid.",
         )
 
-    ai_grading_enabled = os.getenv(
-        "AI_GRADING_ENABLED",
-        "false",
-    ).strip().lower() in {"1", "true", "yes", "on"}
-
-    if not ai_grading_enabled:
+    if not is_ai_grading_enabled():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="AI grading is disabled until it is explicitly enabled by the application administrator.",
@@ -431,12 +440,9 @@ def auto_generate_ai_suggestions(
 ):
     """Generate first-pass suggestions for submitted short/long answers when enabled."""
 
-    enabled = os.getenv(
-        "AI_GRADING_ENABLED",
-        "false",
-    ).strip().lower() in {"1", "true", "yes", "on"}
+    enabled = is_ai_grading_enabled()
 
-    if not enabled or not os.getenv("MENTORS_API_KEY"):
+    if not enabled or not (os.getenv("MENTORS_API_KEY") or "").strip():
         return {
             "generated": 0,
             "skipped": True,

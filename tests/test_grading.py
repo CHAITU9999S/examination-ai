@@ -7,6 +7,7 @@ import pytest
 
 from app.auth import create_access_token
 from app.models import Answer, Exam, ExamSession, Option, QuestionBank, Result, User
+from app.services.subjective_grading import is_ai_grading_enabled
 
 
 @pytest.fixture
@@ -226,6 +227,27 @@ def test_invalid_ai_approval_rubric_does_not_save_marks(
         Answer.id == data["answer"].id,
     ).first()
     assert saved_answer.awarded_marks is None
+
+def test_ai_grading_auto_enables_when_provider_key_is_configured(monkeypatch):
+    monkeypatch.delenv("AI_GRADING_ENABLED", raising=False)
+    monkeypatch.setenv("MENTORS_API_KEY", "configured-test-key")
+
+    assert is_ai_grading_enabled() is True
+
+
+def test_ai_grading_stays_disabled_without_provider_key(monkeypatch):
+    monkeypatch.delenv("AI_GRADING_ENABLED", raising=False)
+    monkeypatch.delenv("MENTORS_API_KEY", raising=False)
+
+    assert is_ai_grading_enabled() is False
+
+
+def test_explicit_ai_grading_false_overrides_configured_provider_key(monkeypatch):
+    monkeypatch.setenv("AI_GRADING_ENABLED", "false")
+    monkeypatch.setenv("MENTORS_API_KEY", "configured-test-key")
+
+    assert is_ai_grading_enabled() is False
+
 
 def test_ai_grading_is_disabled_without_explicit_opt_in(
     client,
