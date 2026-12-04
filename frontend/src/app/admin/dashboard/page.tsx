@@ -213,8 +213,8 @@ export default function AdminDashboardPage() {
 
       <div className="mx-auto max-w-7xl px-6 py-10">
         <section className="mb-10">
-          <p className="text-sm font-medium text-blue-400">ADMINISTRATION</p>
-          <h1 className="mt-2 text-3xl font-bold">
+          <p className="eg-eyebrow">ADMINISTRATION</p>
+          <h1 className="eg-page-title">
             Welcome, {user?.full_name || "Administrator"}
           </h1>
           <p className="mt-2 text-slate-400">
@@ -232,12 +232,12 @@ export default function AdminDashboardPage() {
         )}
 
         <section className="mb-12">
-          <h2 className="mb-5 text-xl font-bold">Platform Overview</h2>
+          <h2 className="mb-5 text-xl font-extrabold tracking-tight text-white">Platform Overview</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {statisticCards.map((card) => (
               <article
                 key={card.label}
-                className="rounded-xl border border-white/10 bg-slate-900 p-6"
+                className="eg-stat-card"
               >
                 <p className="text-sm text-slate-400">{card.label}</p>
                 <p className={`mt-3 text-3xl font-bold tabular-nums ${card.countColor}`}>
@@ -249,12 +249,12 @@ export default function AdminDashboardPage() {
         </section>
 
         <section>
-          <h2 className="mb-5 text-xl font-bold">Management</h2>
+          <h2 className="mb-5 text-xl font-extrabold tracking-tight text-white">Management</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             {navigationGroups.map((group) => (
               <article
                 key={group.slug}
-                className="group flex min-h-52 flex-col rounded-xl border border-white/10 bg-slate-900 p-6 transition hover:border-blue-400/50 hover:bg-slate-800"
+                className="eg-panel group flex min-h-52 flex-col p-6 transition duration-200 hover:-translate-y-1 hover:border-blue-400/40 hover:shadow-xl"
               >
                 <h3 className="text-xl font-bold transition group-hover:text-blue-400">{group.title}</h3>
                 <p className="mt-2 flex-1 text-sm leading-6 text-slate-400">{group.description}</p>
