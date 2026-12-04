@@ -227,7 +227,7 @@ def generate_ai_grading_suggestion(
     if question_type == "image_upload" and not (answer.answer_text or "").strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No readable OCR text was found for this image answer. Please review and grade the image manually.",
+            detail="Image answers without readable OCR text are sent directly to examiner review. Please review and grade the image manually.",
         )
 
     if not answer.answer_text or not answer.answer_text.strip():
