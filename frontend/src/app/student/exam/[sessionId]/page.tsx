@@ -153,6 +153,8 @@ export default function StudentExamPage() {
     setErrorState(message);
   }, [router]);
   const [message, setMessage] = useState("");
+  const [activityWarningCounts, setActivityWarningCounts] = useState<Record<string, { count: number; limit: number | null; details: string }>>({});
+  const [blockNotice, setBlockNotice] = useState<{ exam_title?: string; activity_type?: string; reason?: string; creator?: { name?: string; email?: string | null }; blocked?: boolean } | null>(null);
   const [showSubmitConfirmation, setShowSubmitConfirmation] =
     useState(false);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
@@ -303,13 +305,35 @@ export default function StudentExamPage() {
     }
     const submit = async () => {
       // Continuous proctoring sends derived signals only, never webcam frames.
-      await proctoringService.submitEvent(Number(sessionId), event);
+      const result = await proctoringService.submitEvent(Number(sessionId), event) as {
+        activity_count?: number; activity_limit?: number | null; blocked?: boolean;
+      };
+      if (typeof result?.activity_count === "number") {
+        setActivityWarningCounts((current) => ({
+          ...current,
+          [event.event_type]: {
+            count: result.activity_count as number,
+            limit: typeof result.activity_limit === "number" ? result.activity_limit : null,
+            details: event.description,
+          },
+        }));
+      }
+      if (result?.blocked && paper?.exam_id) {
+        const accountToken = localStorage.getItem("examguard_access_token");
+        const statusResponse = await fetch(API_URL + "/unblock-requests/student/" + paper.exam_id, {
+          headers: accountToken ? { Authorization: "Bearer " + accountToken } : {},
+          cache: "no-store",
+        });
+        const blockData = await statusResponse.json().catch(() => ({}));
+        setBlockNotice(blockData);
+        setIsPaused(true);
+      }
     };
 
     void submit().catch((requestError) => {
       setError(requestError instanceof Error ? requestError.message : "Unable to record a proctoring event.");
     });
-  }, [sessionId, setError]);
+  }, [paper?.exam_id, sessionId, setError]);
 
   const proctoring = useProctoring({
     enabled: Boolean(paper?.status === "in_progress"),
@@ -1728,6 +1752,31 @@ export default function StudentExamPage() {
             <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Camera</h2><button type="button" onClick={() => setShowCameraPreview((visible) => !visible)} className="text-xs text-blue-300">{showCameraPreview ? "Hide preview" : "Show preview"}</button></div>
             <WebcamPreview enabled showPreview={showCameraPreview} compact onStreamReady={handleCameraStream} onCameraStatusChange={handleCameraStatus} />
             <video ref={captureVideoRef} muted autoPlay playsInline className="hidden" />
+      {blockNotice?.blocked && (
+        <div role="alertdialog" aria-modal="true" className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/95 p-4">
+          <section className="w-full max-w-xl rounded-2xl border border-red-400/40 bg-slate-900 p-6 shadow-2xl">
+            <p className="text-sm font-bold uppercase tracking-wide text-red-300">Examination access blocked</p>
+            <h2 className="mt-2 text-2xl font-bold">{blockNotice.exam_title || paper.exam_title}</h2>
+            <p className="mt-4 text-sm text-slate-200">This examination has been paused because the configured limit was reached for <strong>{(blockNotice.activity_type || "").replaceAll("_", " ")}</strong>.</p>
+            <p className="mt-2 rounded-xl bg-slate-800 p-4 text-sm text-slate-300">{blockNotice.reason}</p>
+            <div className="mt-4 rounded-xl border border-white/10 p-4 text-sm">
+              <p className="font-semibold">Contact the examination creator to request access</p>
+              <p className="mt-1 text-slate-300">{blockNotice.creator?.name || "Examination creator"}</p>
+              {blockNotice.creator?.email && <a className="mt-1 inline-block text-cyan-300 underline" href={"mailto:" + blockNotice.creator.email}>{blockNotice.creator.email}</a>}
+            </div>
+            <p className="mt-4 text-xs text-slate-400">Your saved answers and remaining examination time are preserved while your request is reviewed.</p>
+          </section>
+        </div>
+      )}
+      {Object.keys(activityWarningCounts).length > 0 && !blockNotice?.blocked && (
+        <aside aria-live="polite" className="mx-auto mt-3 max-w-7xl space-y-2 px-4">
+          {Object.entries(activityWarningCounts).map(([type, item]) => (
+            <div key={type} className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-2 text-sm text-amber-100">
+              <strong>{type.replaceAll("_", " ")}</strong>: {item.count}{item.limit !== null ? " / " + item.limit : ""} recorded. {item.details}
+            </div>
+          ))}
+        </aside>
+      )}
             <FaceProctoring stream={cameraStream} enabled={!faceCaptured} sensitivity={paper.gaze_tracking_sensitivity ?? 0.5} onFaceMissing={proctoring.reportFaceNotDetected} onFaceVerified={handleFaceVerified} onMultipleFaces={proctoring.reportMultipleFaces} onGazeAway={proctoring.reportGazeAway} onSuspiciousMovement={proctoring.reportSuspiciousMovement} onDetectorError={proctoring.reportWebcamError} onMonitoringSample={handleMonitoringSample} />
             <p className="text-xs text-slate-400">Hiding the preview does not stop face detection during capture or the camera stream during the examination. Automated proctoring continues when enabled. Only derived face-presence and gaze signals are sent during monitoring; webcam frames are not uploaded.</p>
           </aside>
