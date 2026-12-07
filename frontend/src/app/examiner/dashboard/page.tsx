@@ -37,6 +37,11 @@ const navigation = [
     href: "/admin/performance?from=examinations",
   },
   {
+    title: "Proctoring Review",
+    description: "Review flagged sessions, proctoring events, and the separate pause and resume history.",
+    href: "/staff/proctoring",
+  },
+  {
     title: "Account Management",
     description: "Manage your personal details, password, and login activity.",
     href: "/account/management",
