@@ -89,8 +89,11 @@ async function analyzeFaceCaptureWithinDeadline(photo: Blob): Promise<FaceAnalys
   try {
     bitmap = await createImageBitmap(photo);
     const canvas = document.createElement("canvas");
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
+    // Face verification does not need full camera resolution. Downscaling cuts
+    // image-quality scanning and model inference time on lower-end phones.
+    const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d", { willReadFrequently: true });
     if (!context) return { ok: false, reason: "Unable to analyse the captured photo. Please retake it." };
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
@@ -143,6 +146,11 @@ async function analyzeFaceCaptureWithinDeadline(photo: Blob): Promise<FaceAnalys
   }
 }
 
+export function preloadFaceCaptureAnalyzer(): void {
+  // Start model and TensorFlow backend initialization while the camera preview is open.
+  void getFaceDetector().catch(() => undefined);
+}
+
 export async function analyzeFaceCapture(photo: Blob): Promise<FaceAnalysisResult> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const timeoutResult = new Promise<FaceAnalysisResult>((resolve) => {
@@ -151,11 +159,11 @@ export async function analyzeFaceCapture(photo: Blob): Promise<FaceAnalysisResul
         ok: false,
         reason: "Photo analysis took too long. Please try capturing the photo again.",
       });
-    }, 9000);
+    }, 15000);
   });
 
   try {
-    // The student gets the analysis result within nine seconds at most.
+    // The student gets the analysis result within fifteen seconds at most.
     return await Promise.race([
       analyzeFaceCaptureWithinDeadline(photo),
       timeoutResult,
