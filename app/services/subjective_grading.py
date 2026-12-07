@@ -492,12 +492,12 @@ Required JSON format:
             validated_result["missed_points"] = [
                 point for point in validated_result["missed_points"]
                 if not (
-                    re.search(r"cross term|2\\s*[ab]", point, re.IGNORECASE)
+                    re.search(r"cross term|2\s*[ab]", point, re.IGNORECASE)
                     and re.search(r"missing|omit|incorrect|wrong|absent", point, re.IGNORECASE)
                 )
             ]
             if re.search(
-                r"\\b(expand|expansion|formula|identity|simplify)\\b",
+                r"\b(expand|expansion|formula|identity|simplify)\b",
                 question.question_text or "",
                 re.IGNORECASE,
             ):
