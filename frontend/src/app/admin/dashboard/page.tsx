@@ -71,6 +71,7 @@ const navigationGroups: NavigationGroup[] = [
       { title: "Examinations", description: "View all examinations created by Admins and Examiners.", href: "/admin/exams" },
       { title: "Student Tracking", description: "View students and examinations assigned by your account.", href: "/admin/performance?from=examinations" },
       { title: "Proctoring Review", description: "Review flagged sessions, proctoring events, and the separate pause and resume history.", href: "/staff/proctoring" },
+      { title: "Unblock Examination", description: "Review blocked student attempts, examine their proctoring reports, and grant or deny access.", href: "/staff/unblock-exams" },
     ],
   },
   {
