@@ -1,5 +1,9 @@
 from datetime import datetime
 from typing import Literal
+import json
+import os
+
+from openai import OpenAI, OpenAIError
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -117,10 +121,7 @@ def list_unblock_requests(
             "decided_at": item.decided_at.isoformat() if item.decided_at else None,
             "unblock_grants_used": int(grants),
             "maximum_unblock_grants": 3,
-            "ai_suggestion": (
-                "Review the complete event timeline and available evidence before deciding. "
-                + ("The event count reached the configured threshold; consider granting one recovery only if the evidence supports an accidental event." if item.activity_type in ("webcam_error", "face_not_detected") else "The activity reached its configured threshold; verify the event details and evidence before granting access.")
-            ),
+            "ai_suggestion": (item.event_details or {}).get("ai_suggestion"),
             "events": [{
                 "event_type": event.event_type,
                 "description": event.description,
@@ -131,6 +132,92 @@ def list_unblock_requests(
         })
     db.commit()
     return {"requests": response}
+
+
+@router.post("/{request_id}/ai-suggestion")
+def generate_unblock_ai_suggestion(
+    request_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.role not in ("admin", "examiner"):
+        raise HTTPException(status_code=403, detail="Only Admins and Examiners can request an AI review.")
+    item = db.query(ExamBlockRequest).filter(ExamBlockRequest.id == request_id).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Unblock request not found.")
+    exam = db.query(Exam).filter(Exam.id == item.exam_id).first()
+    if exam is None or not _can_manage(exam, current_user):
+        raise HTTPException(status_code=403, detail="You cannot review this examination.")
+    details = dict(item.event_details or {})
+    if details.get("ai_suggestion"):
+        return details["ai_suggestion"]
+    api_key = (os.getenv("MENTORS_API_KEY") or "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="AI review is unavailable because the configured AI provider key is missing.")
+    model = (os.getenv("MENTORS_API_MODEL") or os.getenv("AI_GRADING_MODEL") or "gpt-4o-mini").strip()
+    options = {"api_key": api_key, "timeout": 25.0, "max_retries": 1}
+    provider_base_url = os.getenv("MENTORS_API_BASE_URL")
+    if provider_base_url:
+        options["base_url"] = provider_base_url
+    events = db.query(ProctorEvent).filter(
+        ProctorEvent.session_id == item.session_id,
+    ).order_by(ProctorEvent.created_at.asc(), ProctorEvent.id.asc()).all()
+    evidence = [{
+        "event_type": event.event_type,
+        "description": event.description,
+        "timestamp": event.created_at.isoformat() if event.created_at else None,
+        "suspicion_points": event.suspicion_points,
+    } for event in events]
+    prompt = {
+        "exam_title": exam.title,
+        "activity_type": item.activity_type,
+        "block_reason": item.reason,
+        "trigger_details": item.event_details or {},
+        "event_history": evidence,
+        "unblock_grants_used": db.query(func.count(ExamBlockRequest.id)).filter(
+            ExamBlockRequest.exam_id == item.exam_id,
+            ExamBlockRequest.student_id == item.student_id,
+            ExamBlockRequest.status == "access_given",
+        ).scalar() or 0,
+        "maximum_grants": 3,
+    }
+    try:
+        client = OpenAI(**options)
+        completion = client.chat.completions.create(
+            model=model,
+            temperature=0,
+            response_format={"type": "json_object"},
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You assist an examination creator reviewing a suspicious-activity block. "
+                        "Do not claim that an event proves cheating. Consider false positives, webcam/network conditions, "
+                        "event frequency, descriptions, and grant history. Recommend either grant or deny, but leave the "
+                        "final decision to the creator. Return JSON with recommendation (grant or deny), explanation, "
+                        "and evidence_considered (array of short strings)."
+                    ),
+                },
+                {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)},
+            ],
+        )
+        raw = completion.choices[0].message.content or ""
+        suggestion = json.loads(raw)
+        if suggestion.get("recommendation") not in ("grant", "deny") or not isinstance(suggestion.get("explanation"), str) or not isinstance(suggestion.get("evidence_considered"), list):
+            raise ValueError("AI returned an invalid review suggestion.")
+        suggestion = {
+            "recommendation": suggestion["recommendation"],
+            "explanation": suggestion["explanation"][:3000],
+            "evidence_considered": [str(value)[:500] for value in suggestion["evidence_considered"][:10]],
+            "model": model,
+            "generated_at": datetime.utcnow().isoformat(),
+        }
+    except (OpenAIError, ValueError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=502, detail="Unable to generate an AI review suggestion. You can still decide manually.") from error
+    details["ai_suggestion"] = suggestion
+    item.event_details = details
+    db.commit()
+    return suggestion
 
 
 @router.post("/{request_id}/decision")
