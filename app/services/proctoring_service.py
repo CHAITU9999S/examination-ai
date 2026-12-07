@@ -27,6 +27,7 @@ EVENT_SUSPICION_POINTS = {
     "face_not_detected": 5,
     "multiple_faces": 20,
     "gaze_away": 3,
+    "suspicious_movement": 2,
     "webcam_error": 2,
     "fullscreen_exit": 0,
     "heartbeat": 0,
