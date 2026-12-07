@@ -153,6 +153,9 @@ def generate_unblock_ai_suggestion(
     details = dict(item.event_details or {})
     if details.get("ai_suggestion"):
         return details["ai_suggestion"]
+    ai_enabled = os.getenv("AI_GRADING_ENABLED")
+    if ai_enabled is not None and ai_enabled.strip().lower() not in {"1", "true", "yes", "on"}:
+        raise HTTPException(status_code=503, detail="AI review is disabled by the application administrator.")
     api_key = (os.getenv("MENTORS_API_KEY") or "").strip()
     if not api_key:
         raise HTTPException(status_code=503, detail="AI review is unavailable because the configured AI provider key is missing.")
