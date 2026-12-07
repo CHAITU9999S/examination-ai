@@ -368,7 +368,7 @@ export default function ExaminerResultsPage() {
                     <tr key={pause.event_key} className="border-b border-white/5 last:border-0">
                       <td className="px-3 py-3 font-medium">{pause.exam_title}<span className="mt-1 block text-xs text-slate-500">Session #{pause.session_id}</span></td>
                       <td className="px-3 py-3">{pause.student_name}</td>
-                      <td className="px-3 py-3">{pause.reason === "network" ? "Network / server disconnection" : "Student manually paused"}</td>
+                      <td className="px-3 py-3">{pause.reason === "network" ? "Network / server disconnection" : pause.reason === "suspicious_activity_block" ? "Blocked due to suspicious activity" : "Student manually paused"}</td>
                       <td className="px-3 py-3 text-slate-300">{formatDate(pause.started_at)}</td>
                       <td className="px-3 py-3 text-slate-300">{pause.ended_at ? formatDate(pause.ended_at) : "Not resumed yet"}</td>
                       <td className="px-3 py-3 tabular-nums">{formatPauseDuration(pause.duration_seconds)}</td>
