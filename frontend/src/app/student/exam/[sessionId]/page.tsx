@@ -314,7 +314,7 @@ export default function StudentExamPage() {
           id: warningTimestamp + "-" + event.event_type + "-" + result.activity_count,
           type: event.event_type,
           count: result.activity_count as number,
-          limit: typeof result.activity_limit === "number" ? result.activity_limit : null,
+          limit: typeof result.activity_limit === "number" && result.activity_limit > 0 ? result.activity_limit : null,
           details: event.description,
           timestamp: warningTimestamp,
         }]);
