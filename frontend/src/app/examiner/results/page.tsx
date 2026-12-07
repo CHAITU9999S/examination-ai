@@ -214,6 +214,21 @@ export default function ExaminerResultsPage() {
       if (sortBy === "oldest") return String(a.submitted_at || "").localeCompare(String(b.submitted_at || ""));
       return String(b.submitted_at || "").localeCompare(String(a.submitted_at || ""));
     }), [sessions, searchTerm, sortBy]);
+  const pauseHistoryRecords = useMemo(() => sessions
+    .filter((session) => !searchTerm.trim() || [
+      session.exam_title, session.student_name, session.creator_name, session.assigned_by_name,
+    ].some((value) => String(value || "").toLowerCase().includes(searchTerm.trim().toLowerCase())))
+    .flatMap((session) => (session.pause_report?.history || []).map((pause, index) => ({
+      ...pause,
+      session_id: session.session_id,
+      exam_title: session.exam_title,
+      student_name: session.student_name,
+      session_status: session.session_status,
+      event_key: `${session.session_id}-${pause.started_at}-${index}`,
+    })))
+    .sort((a, b) => new Date(b.started_at).getTime() - new Date(a.started_at).getTime()),
+    [sessions, searchTerm]);
+  const currentlyPausedSessions = visibleSessions.filter((session) => session.pause_report?.is_currently_paused);
   const visibleHistory = useMemo(() => [...history]
     .filter((item) => !searchTerm.trim() || [
       item.exam_title, item.student_name, item.creator_name, item.assigned_by_name,
@@ -319,6 +334,53 @@ export default function ExaminerResultsPage() {
             </>;
           })()}
         </section>
+        <section aria-labelledby="pause-history-heading" className="mt-8 rounded-2xl border border-amber-400/20 bg-slate-900 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="pause-history-heading" className="text-xl font-bold">Pause History</h2>
+              <p className="mt-1 text-sm text-slate-400">Main report of student pauses and network/server interruptions across your examinations.</p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-sm">
+              <span className="rounded-full bg-slate-800 px-3 py-1.5 text-slate-200">{pauseHistoryRecords.length} pause event(s)</span>
+              <span className="rounded-full bg-amber-500/10 px-3 py-1.5 text-amber-300">{currentlyPausedSessions.length} currently paused</span>
+            </div>
+          </div>
+          {loading ? (
+            <p className="py-8 text-center text-slate-400">Loading pause history...</p>
+          ) : pauseHistoryRecords.length === 0 ? (
+            <p className="py-8 text-center text-slate-400">No pause events are recorded for the current report filters.</p>
+          ) : (
+            <div className="mt-5 overflow-x-auto">
+              <table className="w-full min-w-[850px] text-left text-sm">
+                <thead>
+                  <tr className="border-b border-white/10 text-slate-400">
+                    <th className="px-3 py-3">Examination</th>
+                    <th className="px-3 py-3">Student</th>
+                    <th className="px-3 py-3">Pause reason</th>
+                    <th className="px-3 py-3">Paused at</th>
+                    <th className="px-3 py-3">Resumed at</th>
+                    <th className="px-3 py-3">Duration</th>
+                    <th className="px-3 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pauseHistoryRecords.map((pause) => (
+                    <tr key={pause.event_key} className="border-b border-white/5 last:border-0">
+                      <td className="px-3 py-3 font-medium">{pause.exam_title}<span className="mt-1 block text-xs text-slate-500">Session #{pause.session_id}</span></td>
+                      <td className="px-3 py-3">{pause.student_name}</td>
+                      <td className="px-3 py-3">{pause.reason === "network" ? "Network / server disconnection" : "Student manually paused"}</td>
+                      <td className="px-3 py-3 text-slate-300">{formatDate(pause.started_at)}</td>
+                      <td className="px-3 py-3 text-slate-300">{pause.ended_at ? formatDate(pause.ended_at) : "Not resumed yet"}</td>
+                      <td className="px-3 py-3 tabular-nums">{formatPauseDuration(pause.duration_seconds)}</td>
+                      <td className="px-3 py-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${pause.status === "active" || !pause.ended_at ? "bg-amber-500/10 text-amber-300" : "bg-emerald-500/10 text-emerald-300"}`}>{pause.ended_at ? pause.status.replaceAll("_", " ") : "Still paused"}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
         {message && <div role="status" className="mt-6 rounded-xl border border-green-500/30 bg-green-500/10 px-5 py-4 text-sm text-green-300">{message}</div>}
 
         <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-6">
