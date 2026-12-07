@@ -440,7 +440,6 @@ def record_proctor_event(
                 "block_request_pending": True,
             })
             session.last_heartbeat_signals = metadata
-            session.exam_token_refresh_hash = None
 
         db.commit()
         db.refresh(event)
