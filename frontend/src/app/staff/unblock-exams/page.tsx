@@ -22,7 +22,7 @@ type RequestItem = {
   decided_at?: string | null;
   unblock_grants_used: number;
   maximum_unblock_grants: number;
-  ai_suggestion: string;
+  ai_suggestion?: { recommendation: "grant" | "deny"; explanation: string; evidence_considered: string[]; model?: string } | null;
   events: Array<{event_type: string; description?: string | null; created_at?: string | null; suspicion_points?: number; cumulative_suspicion_score?: number}>;
 };
 
@@ -69,6 +69,26 @@ export default function UnblockExamsPage() {
     if (tab === "closed") return item.status === "access_denied" || item.status === "exam_expired";
     return item.status === tab;
   }), [items, tab]);
+
+  async function generateSuggestion(item: RequestItem) {
+    const token = localStorage.getItem("examguard_access_token");
+    if (!token) return setError("Please sign in again.");
+    setBusyId(item.id);
+    setError("");
+    try {
+      const response = await fetch(`${API_URL}/unblock-requests/${item.id}/ai-suggestion`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Unable to generate the AI suggestion.");
+      setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, ai_suggestion: data } : entry));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to generate the AI suggestion.");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function decide(item: RequestItem, decision: "grant" | "deny") {
     const token = localStorage.getItem("examguard_access_token");
@@ -141,7 +161,12 @@ export default function UnblockExamsPage() {
                 </section>
                 <section className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
                   <h3 className="font-semibold text-cyan-200">AI review suggestion</h3>
-                  <p className="mt-2 text-sm text-slate-300">{item.ai_suggestion}</p>
+                  {item.ai_suggestion ? <>
+                    <p className="mt-2 text-sm font-semibold uppercase text-cyan-200">Recommendation: {item.ai_suggestion.recommendation}</p>
+                    <p className="mt-2 text-sm text-slate-300">{item.ai_suggestion.explanation}</p>
+                    {item.ai_suggestion.evidence_considered?.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-400">{item.ai_suggestion.evidence_considered.map((point, index) => <li key={index}>{point}</li>)}</ul>}
+                    <p className="mt-2 text-xs text-slate-500">Model: {item.ai_suggestion.model || "Configured AI model"}</p>
+                  </> : <button disabled={busyId === item.id} onClick={() => void generateSuggestion(item)} className="mt-3 rounded-lg border border-cyan-400/40 px-3 py-2 text-sm text-cyan-200 hover:bg-cyan-500/10 disabled:opacity-50">{busyId === item.id ? "Generating…" : "Generate AI suggestion"}</button>}
                   <p className="mt-2 text-xs text-slate-500">Advisory only. The examination creator makes the final decision.</p>
                 </section>
               </div>
