@@ -306,10 +306,10 @@ export default function StudentExamPage() {
     const submit = async () => {
       // Continuous proctoring sends derived signals only, never webcam frames.
       const result = await proctoringService.submitEvent(Number(sessionId), event) as {
-        activity_count?: number; activity_limit?: number | null; blocked?: boolean;
+        activity_count?: number; activity_limit?: number | null; blocked?: boolean; created_at?: string;
       };
       if (typeof result?.activity_count === "number") {
-        const warningTimestamp = new Date().toISOString();
+        const warningTimestamp = result.created_at || new Date().toISOString();
         setActivityWarnings((current) => [...current, {
           id: warningTimestamp + "-" + event.event_type + "-" + result.activity_count,
           type: event.event_type,
