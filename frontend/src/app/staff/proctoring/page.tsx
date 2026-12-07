@@ -187,13 +187,13 @@ export default function StaffProctoringReviewPage() {
       <div className="mx-auto max-w-7xl px-6 py-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold">Flagged Examination Sessions</h1>
+            <h1 className="text-3xl font-bold">Examination Sessions for Review</h1>
             <p className="mt-2 text-slate-400">
               Review server-recorded events, suspicion scores, and limited event-triggered evidence snapshots where available.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-          <input type="search" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Search student or examination" aria-label="Search flagged sessions" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white" />
+          <input type="search" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Search student or examination" aria-label="Search sessions for review" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white" />
           <select value={sortBy} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort flagged sessions" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="student">Student name</option><option value="score-high">Highest suspicion score</option><option value="score-low">Lowest suspicion score</option></select>
           <button
             type="button"
@@ -211,9 +211,9 @@ export default function StaffProctoringReviewPage() {
         <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
           <section className="space-y-3">
             {loading ? (
-              <p className="py-10 text-center text-slate-400">Loading flagged sessions...</p>
+              <p className="py-10 text-center text-slate-400">Loading sessions for review...</p>
             ) : visibleSessions.length === 0 ? (
-              <p className="rounded-xl border border-white/10 bg-slate-900 p-8 text-center text-slate-400">No flagged sessions found.</p>
+              <p className="rounded-xl border border-white/10 bg-slate-900 p-8 text-center text-slate-400">No sessions currently require review.</p>
             ) : visibleSessions.map((session) => (
               <button
                 type="button"
@@ -238,7 +238,7 @@ export default function StaffProctoringReviewPage() {
 
           <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
             {!selected ? (
-              <p className="py-10 text-center text-slate-400">Select a flagged session to review its events.</p>
+              <p className="py-10 text-center text-slate-400">Select a session to review its proctoring events.</p>
             ) : (
               <>
                 <h2 className="text-xl font-bold">{selected.exam_title}</h2>
