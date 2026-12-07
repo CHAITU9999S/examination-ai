@@ -8,6 +8,8 @@ import { useRouter } from "next/navigation";
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+type StudentBlockDetails = { blocked: boolean; exam_title?: string; activity_type?: string; reason?: string; creator?: { name?: string; email?: string | null } };
+
 interface Exam {
   id: number;
   title: string;
@@ -83,6 +85,7 @@ export default function StudentExamsPage() {
   const [startingExamId, setStartingExamId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [blockDetails, setBlockDetails] = useState<StudentBlockDetails | null>(null);
 
   const getHeaders = useCallback(() => {
     const token = localStorage.getItem("examguard_access_token");
@@ -163,6 +166,16 @@ export default function StudentExamsPage() {
       const headers = getHeaders();
       if (!headers) return;
 
+      const blockResponse = await fetch(API_URL + "/unblock-requests/student/" + exam.id, {
+        headers,
+        cache: "no-store",
+      });
+      const blockData = await blockResponse.json().catch(() => ({}));
+      if (blockResponse.ok && blockData.blocked) {
+        setBlockDetails(blockData);
+        return;
+      }
+
       const response = await fetch(
         `${API_URL}/exam-sessions/start/${exam.id}`,
         {
@@ -174,6 +187,16 @@ export default function StudentExamsPage() {
 
       const data = await response.json().catch(() => ({}));
 
+      if (response.status === 403 && data.detail?.code === "EXAM_ACCESS_BLOCKED") {
+        setBlockDetails({
+          blocked: true,
+          exam_title: data.detail.exam_title,
+          activity_type: data.detail.activity_type,
+          reason: data.detail.reason,
+          creator: { name: data.detail.creator_name, email: data.detail.creator_email },
+        });
+        return;
+      }
       if (response.status === 401 || response.status === 403) {
         router.replace("/login");
         return;
@@ -181,7 +204,7 @@ export default function StudentExamsPage() {
 
       if (!response.ok) {
         throw new Error(
-          data.detail || "Unable to start this examination."
+          typeof data.detail === "string" ? data.detail : "Unable to start this examination."
         );
       }
 
@@ -269,6 +292,22 @@ export default function StudentExamsPage() {
         </div>
       </header>
 
+      {blockDetails?.blocked && (
+        <div role="alertdialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4">
+          <section className="w-full max-w-lg rounded-2xl border border-red-400/40 bg-slate-900 p-6">
+            <p className="text-sm font-bold uppercase text-red-300">Examination access blocked</p>
+            <h2 className="mt-2 text-2xl font-bold">{blockDetails.exam_title || "Examination"}</h2>
+            <p className="mt-4 text-sm text-slate-200">Blocked due to: <strong>{(blockDetails.activity_type || "").replaceAll("_", " ")}</strong></p>
+            <p className="mt-2 rounded-xl bg-slate-800 p-4 text-sm text-slate-300">{blockDetails.reason}</p>
+            <div className="mt-4 rounded-xl border border-white/10 p-4 text-sm">
+              <p className="font-semibold">Contact the examination creator to request unblocking</p>
+              <p className="mt-1 text-slate-300">{blockDetails.creator?.name || "Examination creator"}</p>
+              {blockDetails.creator?.email && <a className="mt-1 inline-block text-cyan-300 underline" href={"mailto:" + blockDetails.creator.email}>{blockDetails.creator.email}</a>}
+            </div>
+            <button onClick={() => setBlockDetails(null)} className="mt-5 rounded-lg bg-slate-700 px-5 py-2 text-sm font-semibold hover:bg-slate-600">Close</button>
+          </section>
+        </div>
+      )}
       <div className="mx-auto max-w-7xl px-6 py-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
