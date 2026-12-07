@@ -70,6 +70,7 @@ const navigationGroups: NavigationGroup[] = [
       { title: "Manage Examinations", description: "Manage examinations created by the logged-in account.", href: "/staff/manage-exams" },
       { title: "Examinations", description: "View all examinations created by Admins and Examiners.", href: "/admin/exams" },
       { title: "Student Tracking", description: "View students and examinations assigned by your account.", href: "/admin/performance?from=examinations" },
+      { title: "Proctoring Review", description: "Review flagged sessions, proctoring events, and the separate pause and resume history.", href: "/staff/proctoring" },
     ],
   },
   {
