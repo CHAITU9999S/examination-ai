@@ -42,6 +42,11 @@ const navigation = [
     href: "/staff/proctoring",
   },
   {
+    title: "Unblock Examination",
+    description: "Review blocked student attempts, examine their proctoring reports, and grant or deny access.",
+    href: "/staff/unblock-exams",
+  },
+  {
     title: "Account Management",
     description: "Manage your personal details, password, and login activity.",
     href: "/account/management",
