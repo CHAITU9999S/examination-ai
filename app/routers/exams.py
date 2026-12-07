@@ -102,6 +102,7 @@ def create_exam(
         proctoring_enabled=data.proctoring_enabled,
         gaze_tracking_sensitivity=data.gaze_tracking_sensitivity,
         max_tab_switch_warnings=data.max_tab_switch_warnings,
+        suspicious_activity_limits=data.suspicious_activity_limits,
         created_by=current_user.id,
     )
 
