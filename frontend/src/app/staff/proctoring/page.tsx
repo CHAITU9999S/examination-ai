@@ -293,11 +293,11 @@ export default function StaffProctoringReviewPage() {
                   <p>Automatic tab-switch flag: {selected.auto_flagged ? "Yes" : "No"}</p>
                 </div>
                 <h3 className="mt-7 font-semibold">Recorded proctoring events</h3>
-                {selected.events.length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-400">No individual events were returned.</p>
+                {selected.events.filter((event) => !/(pause|resume|network[_ -]?(disconnect|reconnect|lost|restored)|server[_ -]?(disconnect|reconnect|lost|restored)|connection[_ -]?(lost|restored))/i.test(`${event.event_type} ${event.description || ""}`)).length === 0 ? (
+                  <p className="mt-3 text-sm text-slate-400">No individual proctoring events were returned. Exam pause and network/server interruption history is available in the separate Pause History report.</p>
                 ) : (
                   <div className="mt-3 space-y-3">
-                    {selected.events.map((event) => (
+                    {selected.events.filter((event) => !/(pause|resume|network[_ -]?(disconnect|reconnect|lost|restored)|server[_ -]?(disconnect|reconnect|lost|restored)|connection[_ -]?(lost|restored))/i.test(`${event.event_type} ${event.description || ""}`)).map((event) => (
                       <article key={event.event_id} className="rounded-lg bg-slate-800 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="font-semibold capitalize">{event.event_type.replaceAll("_", " ")}</p>
