@@ -26,6 +26,7 @@ from app.models import (
     Answer,
     Exam,
     ExamAssignment,
+    ExamBlockRequest,
     ExamQuestion,
     ExamSession,
     ProctorEvent,
@@ -212,6 +213,26 @@ def validate_proctoring_token(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Exam session not found.",
+        )
+
+    active_block = db.query(ExamBlockRequest).filter(
+        ExamBlockRequest.exam_id == exam_id,
+        ExamBlockRequest.student_id == student_id,
+        ExamBlockRequest.status.in_(("pending", "access_denied")),
+    ).order_by(ExamBlockRequest.created_at.desc()).first()
+    if active_block is not None:
+        exam = db.query(Exam).filter(Exam.id == exam_id).first()
+        creator = db.query(User).filter(User.id == exam.created_by).first() if exam else None
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "EXAM_ACCESS_BLOCKED",
+                "message": "This examination is blocked pending creator review.",
+                "activity_type": active_block.activity_type,
+                "reason": active_block.reason,
+                "creator_name": creator.full_name if creator else "Examination creator",
+                "creator_email": creator.email if creator else None,
+            },
         )
 
     return session
