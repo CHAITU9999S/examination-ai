@@ -34,6 +34,7 @@ const tabs = [
 
 export default function UnblockExamsPage() {
   const [items, setItems] = useState<RequestItem[]>([]);
+  const [dashboardHref, setDashboardHref] = useState("/examiner/dashboard");
   const [tab, setTab] = useState<(typeof tabs)[number]["key"]>("pending");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -49,6 +50,14 @@ export default function UnblockExamsPage() {
     }
     try {
       setError("");
+      const profileResponse = await fetch(`${API_URL}/users/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      if (profileResponse.ok) {
+        const profile = await profileResponse.json();
+        setDashboardHref(profile.role === "admin" ? "/admin/dashboard" : "/examiner/dashboard");
+      }
       const response = await fetch(`${API_URL}/unblock-requests`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
@@ -120,7 +129,7 @@ export default function UnblockExamsPage() {
       <div className="mx-auto max-w-7xl">
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <Link href="/examiner/dashboard" className="text-sm text-cyan-300 hover:underline">← Dashboard</Link>
+            <Link href={dashboardHref} className="text-sm text-cyan-300 hover:underline">← Dashboard</Link>
             <h1 className="mt-3 text-3xl font-bold">Unblock Examination</h1>
             <p className="mt-2 text-slate-400">Review blocked attempts, examine the event history, and decide whether the student can resume.</p>
           </div>
