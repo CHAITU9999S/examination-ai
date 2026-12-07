@@ -10,6 +10,7 @@ export type ProctoringEventType =
   | "face_not_detected"
   | "multiple_faces"
   | "gaze_away"
+  | "suspicious_movement"
   | "webcam_error"
   | "fullscreen_exit";
 
@@ -36,6 +37,7 @@ interface UseProctoringReturn {
   reportFaceNotDetected: () => void;
   reportMultipleFaces: () => void;
   reportGazeAway: (gazeData?: Record<string, unknown>) => void;
+  reportSuspiciousMovement: (movementData?: Record<string, unknown>) => void;
   reportWebcamError: (description?: string) => void;
   clearEvents: () => void;
 }
@@ -136,6 +138,17 @@ export function useProctoring({
     [reportEvent]
   );
 
+  const reportSuspiciousMovement = useCallback(
+    (movementData?: Record<string, unknown>) => {
+      reportEvent(
+        "suspicious_movement",
+        "Sustained head movement away from the initial neutral position was detected. This is an observation for human review, not proof of misconduct.",
+        movementData
+      );
+    },
+    [reportEvent]
+  );
+
   const reportWebcamError = useCallback(
     (description?: string) => {
       reportEvent(
@@ -217,6 +230,7 @@ export function useProctoring({
     reportFaceNotDetected,
     reportMultipleFaces,
     reportGazeAway,
+    reportSuspiciousMovement,
     reportWebcamError,
     clearEvents,
   };
