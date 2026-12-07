@@ -531,6 +531,43 @@ def test_event_history_is_available_to_examiner_or_admin(
     assert response.status_code == 200
 
 
+def test_suspicious_movement_session_is_listed_for_human_review(
+    client,
+    db_session,
+    proctoring_data,
+):
+    data = proctoring_data
+    submit_event(client, data, "suspicious_movement")
+
+    admin = User(
+        full_name="Movement Review Admin",
+        email="movementreviewadmin@example.com",
+        password_hash="test-password-hash",
+        role="admin",
+        is_active=True,
+    )
+    db_session.add(admin)
+    db_session.commit()
+    db_session.refresh(admin)
+
+    from app.auth import create_access_token
+
+    admin_token = create_access_token({"sub": str(admin.id)})
+    response = client.get(
+        "/exam-sessions/proctoring/flagged",
+        headers=proctoring_headers(admin_token),
+    )
+
+    assert response.status_code == 200
+    session = next(
+        item for item in response.json()["sessions"]
+        if item["session_id"] == data["session"].id
+    )
+    assert session["movement_review"] is True
+    assert session["auto_flagged"] is False
+    assert session["suspicion_score"] == pytest.approx(2)
+
+
 def test_student_cannot_access_own_proctoring_history(
     client,
     db_session,
