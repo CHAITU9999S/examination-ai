@@ -32,6 +32,7 @@ from app.models import (
     Answer,
     Exam,
     ExamAssignment,
+    ExamBlockRequest,
     ExamQuestion,
     ExamSession,
     Option,
@@ -268,6 +269,28 @@ def validate_exam_token(
             detail="Exam session not found.",
         )
 
+    active_block = db.query(ExamBlockRequest).filter(
+        ExamBlockRequest.exam_id == exam_id,
+        ExamBlockRequest.student_id == student_id,
+        ExamBlockRequest.status.in_(("pending", "access_denied")),
+    ).order_by(ExamBlockRequest.created_at.desc()).first()
+    if active_block is not None:
+        exam = db.query(Exam).filter(Exam.id == exam_id).first()
+        creator = db.query(User).filter(User.id == exam.created_by).first() if exam else None
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "EXAM_ACCESS_BLOCKED",
+                "message": "Access to this examination is blocked due to a suspicious activity. Contact the examination creator to request access.",
+                "exam_title": exam.title if exam else "Examination",
+                "activity_type": active_block.activity_type,
+                "reason": active_block.reason,
+                "creator_name": creator.full_name if creator else "Examination creator",
+                "creator_email": creator.email if creator else None,
+                "request_status": active_block.status,
+            },
+        )
+
     assignment = db.query(ExamAssignment.id).filter(
         ExamAssignment.exam_id == exam_id,
         ExamAssignment.student_id == student_id,
@@ -425,6 +448,27 @@ def start_exam(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Exam not found.",
+        )
+
+    active_block = db.query(ExamBlockRequest).filter(
+        ExamBlockRequest.exam_id == exam_id,
+        ExamBlockRequest.student_id == current_user.id,
+        ExamBlockRequest.status.in_(("pending", "access_denied")),
+    ).order_by(ExamBlockRequest.created_at.desc()).first()
+    if active_block is not None:
+        creator = db.query(User).filter(User.id == exam.created_by).first()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "EXAM_ACCESS_BLOCKED",
+                "message": "You are blocked from this examination due to the suspicious activity listed below. Contact the examination creator to request access.",
+                "exam_title": exam.title,
+                "activity_type": active_block.activity_type,
+                "reason": active_block.reason,
+                "creator_name": creator.full_name if creator else "Examination creator",
+                "creator_email": creator.email if creator else None,
+                "request_status": active_block.status,
+            },
         )
 
     assignment = db.query(ExamAssignment.id).filter(
