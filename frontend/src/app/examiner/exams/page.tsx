@@ -35,6 +35,11 @@ const suspiciousActivityTypes = [
   ["window_blur", "Window focus lost"],
   ["webcam_error", "Webcam issues"],
   ["fullscreen_exit", "Fullscreen exited"],
+  ["context_menu_attempt", "Right-click / context menu attempts"],
+  ["copy_attempt", "Copy attempts"],
+  ["cut_attempt", "Cut attempts"],
+  ["paste_attempt", "Paste attempts"],
+  ["text_selection_attempt", "Text selection attempts"],
 ] as const;
 const defaultSuspiciousLimits: Record<string, string> = Object.fromEntries(
   suspiciousActivityTypes.map(([key]) => [key, "3"])
