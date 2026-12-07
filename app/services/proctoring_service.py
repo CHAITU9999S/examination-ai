@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     Exam,
+    ExamBlockRequest,
     ExamSession,
     ProctorEvent,
     User,
@@ -394,9 +395,57 @@ def record_proctor_event(
 
         db.add(event)
         session.suspicion_score = cumulative_score
+        db.flush()
+
+        exam = db.query(Exam).filter(Exam.id == session.exam_id).first()
+        limits = exam.suspicious_activity_limits if exam and isinstance(exam.suspicious_activity_limits, dict) else {}
+        configured_limit = limits.get(event_type)
+        activity_count = db.query(func.count(ProctorEvent.id)).filter(
+            ProctorEvent.session_id == session_id,
+            ProctorEvent.event_type == event_type,
+        ).scalar() or 0
+        block_request = None
+        if isinstance(configured_limit, int) and not isinstance(configured_limit, bool) and configured_limit > 0 and activity_count >= configured_limit:
+            block_request = db.query(ExamBlockRequest).filter(
+                ExamBlockRequest.exam_id == session.exam_id,
+                ExamBlockRequest.student_id == session.student_id,
+                ExamBlockRequest.status == "pending",
+            ).with_for_update().first()
+            if block_request is None:
+                block_request = ExamBlockRequest(
+                    exam_id=session.exam_id,
+                    student_id=session.student_id,
+                    session_id=session.id,
+                    triggering_event_id=event.id,
+                    activity_type=event_type,
+                    reason=f"The configured limit of {configured_limit} occurrences for {event_type.replace('_', ' ')} was reached.",
+                    event_details={
+                        "activity_type": event_type,
+                        "count": int(activity_count),
+                        "limit": int(configured_limit),
+                        "triggered_at": now.isoformat(),
+                        "event_description": description,
+                    },
+                    status="pending",
+                    created_at=now,
+                )
+                db.add(block_request)
+            if not session.is_paused:
+                session.is_paused = True
+                session.paused_at = now
+            metadata = dict(session.last_heartbeat_signals or {})
+            metadata.update({
+                "pause_reason": "suspicious_activity_block",
+                "block_activity_type": event_type,
+                "block_request_pending": True,
+            })
+            session.last_heartbeat_signals = metadata
+            session.exam_token_refresh_hash = None
 
         db.commit()
         db.refresh(event)
+        if block_request is not None:
+            db.refresh(block_request)
 
         return {
             "message": "Proctoring event recorded successfully.",
@@ -407,6 +456,11 @@ def record_proctor_event(
             "suspicion_score": session.suspicion_score,
             "tab_switch_count": tab_switch_count,
             "snapshot_stored": bool(event.snapshot_data),
+            "activity_count": int(activity_count),
+            "activity_limit": configured_limit,
+            "blocked": block_request is not None,
+            "block_request_id": block_request.id if block_request is not None else None,
+            "block_reason": block_request.reason if block_request is not None else None,
         }
 
     except SQLAlchemyError:
