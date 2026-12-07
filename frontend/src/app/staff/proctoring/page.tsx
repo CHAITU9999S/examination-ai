@@ -152,7 +152,7 @@ export default function StaffProctoringReviewPage() {
     return () => { cancelled = true; };
   }, [selected?.exam_id]);
 
-  const pauseResumePattern = /(pause|resume|network[_ -]?(disconnect|reconnect|lost|restored)|server[_ -]?(disconnect|reconnect|lost|restored)|connection[_ -]?(lost|restored))/i;
+  const pauseResumePattern = /(pause|resume|suspicious_activity_block|network[_ -]?(disconnect|reconnect|lost|restored)|server[_ -]?(disconnect|reconnect|lost|restored)|connection[_ -]?(lost|restored))/i;
   const orderedEvents = [...(selected?.events || [])].sort((a, b) =>
     String(a.created_at || "").localeCompare(String(b.created_at || "")) || a.event_id - b.event_id
   );
@@ -172,14 +172,14 @@ export default function StaffProctoringReviewPage() {
   let openPause: ProctorEvent | null = null;
   for (const event of pauseResumeEvents) {
     const type = event.event_type.toLowerCase();
-    if (["manual_pause", "network_disconnect"].includes(type)) {
+    if (["manual_pause", "network_disconnect", "suspicious_activity_block"].includes(type)) {
       if (!openPause) openPause = event;
     } else if (["manual_resume", "network_reconnected", "pause_expired"].includes(type) && openPause) {
       const start = openPause.created_at || null;
       const end = event.created_at || null;
       const elapsed = start && end ? Math.max(0, Math.floor((new Date(end).getTime() - new Date(start).getTime()) / 1000)) : null;
       pauseReportRows.push({
-        reason: openPause.event_type === "network_disconnect" ? "Network/server interruption" : "Student-initiated pause",
+        reason: openPause.event_type === "network_disconnect" ? "Network/server interruption" : openPause.event_type === "suspicious_activity_block" ? "Blocked due to suspicious activity" : "Student-initiated pause",
         startedAt: start,
         endedAt: end,
         durationSeconds: elapsed,
