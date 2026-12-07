@@ -23,7 +23,7 @@ type RequestItem = {
   unblock_grants_used: number;
   maximum_unblock_grants: number;
   ai_suggestion?: { recommendation: "grant" | "deny"; explanation: string; evidence_considered: string[]; model?: string } | null;
-  events: Array<{event_type: string; description?: string | null; created_at?: string | null; suspicion_points?: number; cumulative_suspicion_score?: number}>;
+  events: Array<{event_type: string; description?: string | null; created_at?: string | null; suspicion_points?: number; cumulative_suspicion_score?: number; gaze_data?: Record<string, unknown> | null; snapshot_data?: string | null}>;
 };
 
 const tabs = [
@@ -186,6 +186,8 @@ export default function UnblockExamsPage() {
                     <p className="text-sm font-medium">{event.event_type.replaceAll("_", " ")}</p>
                     <p className="text-xs text-slate-400">{event.created_at ? new Date(event.created_at).toLocaleString() : "Time unavailable"} · Suspicion points: {event.suspicion_points ?? 0}</p>
                     {event.description && <p className="mt-1 text-sm text-slate-300">{event.description}</p>}
+                    {event.gaze_data && <pre className="mt-2 overflow-x-auto rounded bg-slate-950 p-2 text-xs text-slate-400">{JSON.stringify(event.gaze_data, null, 2)}</pre>}
+                    {event.snapshot_data && <img src={event.snapshot_data} alt="Recorded proctoring evidence" className="mt-2 max-h-48 rounded-lg border border-white/10" />}
                   </div>)}
                 </div>
               </details>
