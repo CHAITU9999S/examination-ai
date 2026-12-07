@@ -321,7 +321,7 @@ export default function ExaminerExamsPage() {
         negative_marking: negativeMarking,
         proctoring_enabled: proctoringEnabled,
         gaze_tracking_sensitivity: sensitivity,
-        max_tab_switch_warnings: tabWarnings,
+        max_tab_switch_warnings: parsedSuspiciousLimits.tab_switch ?? tabWarnings,
         suspicious_activity_limits: parsedSuspiciousLimits,
       };
 
