@@ -112,7 +112,6 @@ export default function StudentExamPage() {
   const [isPaused, setIsPaused] = useState(false);
   const [pauseBusy, setPauseBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setErrorState] = useState("");
 
@@ -860,7 +859,6 @@ export default function StudentExamPage() {
     if (!headers) return false;
 
     pendingAnswerWritesRef.current[questionId] = answerText;
-    setSaving(true);
 
     try {
       const clearingAnswer = answerText.trim().length === 0;
@@ -893,7 +891,6 @@ export default function StudentExamPage() {
         ? current.filter((id) => id !== questionId)
         : current.includes(questionId) ? current : [...current, questionId]
       );
-      setMessage("Answer saved.");
       setError("");
       return true;
     } catch (err) {
@@ -904,7 +901,6 @@ export default function StudentExamPage() {
       );
       throw err;
     } finally {
-      setSaving(false);
     }
   }, [getHeaders, sessionId]);
 
@@ -1789,7 +1785,7 @@ export default function StudentExamPage() {
             <button
               type="button"
               onClick={() => setShowSubmitConfirmation(true)}
-              disabled={submitting || saving || imageUploading || !faceVerified}
+              disabled={submitting || imageUploading || !faceVerified}
               className="rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold hover:bg-green-500 disabled:opacity-50"
             >
               Submit Examination
@@ -1910,7 +1906,7 @@ export default function StudentExamPage() {
                   <button
                     type="button"
                     onClick={() => void handleQuestionNavigation(currentIndex - 1)}
-                    disabled={isPaused || submitting || saving || imageUploading}
+                    disabled={isPaused || submitting || imageUploading}
                     className="rounded-lg border border-white/20 px-5 py-3 text-sm disabled:opacity-40"
                   >
                     Previous
@@ -1921,7 +1917,7 @@ export default function StudentExamPage() {
                   <button
                     type="button"
                     onClick={() => void handleQuestionNavigation(currentIndex + 1)}
-                    disabled={isPaused || submitting || saving || imageUploading}
+                    disabled={isPaused || submitting || imageUploading}
                     className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500 disabled:opacity-40"
                   >
                     Save &amp; Next
@@ -1930,7 +1926,7 @@ export default function StudentExamPage() {
                   <button
                     type="button"
                     onClick={() => void saveCurrentQuestion()}
-                    disabled={submitting || isPaused || saving || imageUploading}
+                    disabled={submitting || isPaused || imageUploading}
                     className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50"
                   >
                     Save
@@ -2037,19 +2033,11 @@ export default function StudentExamPage() {
           </div>
 
           <div className="mt-6 border-t border-white/10 pt-5">
-            <p className="text-sm text-slate-400">
-              Answer saving
-            </p>
-
-            <p className="mt-1 text-sm">
-              {saving ? "Saving..." : "Automatic saving enabled"}
-            </p>
-
             <button
               type="button"
               onClick={() => setShowSubmitConfirmation(true)}
-              disabled={submitting || saving || imageUploading || !faceVerified}
-              className="mt-5 w-full rounded-lg bg-green-600 px-4 py-3 text-sm font-semibold hover:bg-green-500 disabled:opacity-50"
+              disabled={submitting || imageUploading || !faceVerified}
+              className="w-full rounded-lg bg-green-600 px-4 py-3 text-sm font-semibold hover:bg-green-500 disabled:opacity-50"
             >
               Submit Examination
             </button>
