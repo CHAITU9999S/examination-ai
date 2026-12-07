@@ -633,9 +633,12 @@ def list_flagged_proctoring_sessions(
             and tab_switch_count >= threshold
         )
         score = float(session.suspicion_score or 0)
-        flagged = auto_flagged or score >= 50
+        # A low-weight movement indicator makes a session reviewable without
+        # automatically classifying the student or increasing the flag score.
+        movement_review = event_counts.get("suspicious_movement", 0) > 0
+        reviewable = auto_flagged or score >= 50 or movement_review
 
-        if not flagged:
+        if not reviewable:
             continue
 
         events = db.query(ProctorEvent).filter(
@@ -657,6 +660,7 @@ def list_flagged_proctoring_sessions(
             "submitted_at": session.submitted_at,
             "suspicion_score": score,
             "auto_flagged": auto_flagged,
+            "movement_review": movement_review,
             "tab_switch_count": tab_switch_count,
             "tab_switch_threshold": threshold,
             "event_counts": event_counts,
