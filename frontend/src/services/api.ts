@@ -77,14 +77,49 @@ export function installAccountTokenRefreshInterceptor(): void {
   const originalFetch = window.fetch.bind(window);
   const backendOrigin = new URL(API_BASE_URL, window.location.origin).origin;
   const fetchWithNetworkRetry = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const requestUrl = new URL(
+      input instanceof Request ? input.url : input.toString(),
+      window.location.href
+    );
     const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
-    const canRetry = method === "GET" || method === "HEAD" || method === "OPTIONS";
+
+    // Retry safe reads and idempotent exam writes only. Never automatically
+    // replay token rotation, pause/resume, exam start, or other one-time actions.
+    const idempotentExamWrite =
+      (method === "PUT" || method === "DELETE") ||
+      (method === "POST" && /^\\/answers\\/\\d+(?:\\/upload)?$/.test(requestUrl.pathname));
+    const canRetry =
+      method === "GET" || method === "HEAD" || method === "OPTIONS" || idempotentExamWrite;
+    const retryDelays = [800, 1600, 3200, 5000, 7000];
+
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await originalFetch(input instanceof Request ? input.clone() : input, init);
+        const response = await originalFetch(
+          input instanceof Request ? input.clone() : input,
+          init
+        );
+
+        if (
+          canRetry &&
+          [502, 503, 504].includes(response.status) &&
+          attempt < retryDelays.length
+        ) {
+          try { await response.body?.cancel(); } catch { /* response already closed */ }
+          await new Promise((resolve) => window.setTimeout(resolve, retryDelays[attempt]));
+          continue;
+        }
+
+        return response;
       } catch (error) {
-        if (!canRetry || attempt >= 2) throw error;
-        await new Promise((resolve) => window.setTimeout(resolve, 400 * (attempt + 1)));
+        const requestWasAborted =
+          Boolean(init?.signal?.aborted) ||
+          (input instanceof Request && input.signal.aborted) ||
+          (error instanceof DOMException && error.name === "AbortError");
+        if (!canRetry || requestWasAborted || attempt >= retryDelays.length) throw error;
+
+        // Render's free instance can briefly restart or wake from idle.
+        // Bounded backoff lets the same safe request recover without a manual reload.
+        await new Promise((resolve) => window.setTimeout(resolve, retryDelays[attempt]));
       }
     }
   };
