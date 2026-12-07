@@ -206,6 +206,33 @@ def test_gaze_away_event_is_recorded(
     assert event is not None
 
 
+def test_suspicious_movement_event_is_recorded_with_low_weight(
+    client,
+    db_session,
+    proctoring_data,
+):
+    data = proctoring_data
+
+    response = submit_event(
+        client,
+        data,
+        "suspicious_movement",
+        "Sustained head movement indicator recorded for human review.",
+    )
+
+    assert response.status_code in (200, 201)
+    assert response.json()["suspicion_points"] == pytest.approx(2)
+
+    db_session.refresh(data["session"])
+    assert data["session"].suspicion_score == pytest.approx(2)
+
+    event = db_session.query(ProctorEvent).filter_by(
+        session_id=data["session"].id,
+        event_type="suspicious_movement",
+    ).one()
+    assert "human review" in event.description.lower()
+
+
 def test_face_not_detected_event_is_recorded(
     client,
     db_session,
