@@ -290,7 +290,7 @@ export default function StudentExamPage() {
   }, [examRefreshTokenKey, examTokenKey, sessionId, setError]);
 
   const handleProctoringEvent = useCallback((event: {
-    event_type: "tab_switch" | "window_blur" | "window_focus" | "face_not_detected" | "multiple_faces" | "gaze_away" | "webcam_error" | "fullscreen_exit";
+    event_type: "tab_switch" | "window_blur" | "window_focus" | "face_not_detected" | "multiple_faces" | "gaze_away" | "suspicious_movement" | "webcam_error" | "fullscreen_exit";
     description: string;
     gaze_data?: Record<string, unknown> | null;
   }) => {
@@ -1728,7 +1728,7 @@ export default function StudentExamPage() {
             <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Camera</h2><button type="button" onClick={() => setShowCameraPreview((visible) => !visible)} className="text-xs text-blue-300">{showCameraPreview ? "Hide preview" : "Show preview"}</button></div>
             <WebcamPreview enabled showPreview={showCameraPreview} compact onStreamReady={handleCameraStream} onCameraStatusChange={handleCameraStatus} />
             <video ref={captureVideoRef} muted autoPlay playsInline className="hidden" />
-            <FaceProctoring stream={cameraStream} enabled={!faceCaptured} sensitivity={paper.gaze_tracking_sensitivity ?? 0.5} onFaceMissing={proctoring.reportFaceNotDetected} onFaceVerified={handleFaceVerified} onMultipleFaces={proctoring.reportMultipleFaces} onGazeAway={proctoring.reportGazeAway} onDetectorError={proctoring.reportWebcamError} onMonitoringSample={handleMonitoringSample} />
+            <FaceProctoring stream={cameraStream} enabled={!faceCaptured} sensitivity={paper.gaze_tracking_sensitivity ?? 0.5} onFaceMissing={proctoring.reportFaceNotDetected} onFaceVerified={handleFaceVerified} onMultipleFaces={proctoring.reportMultipleFaces} onGazeAway={proctoring.reportGazeAway} onSuspiciousMovement={proctoring.reportSuspiciousMovement} onDetectorError={proctoring.reportWebcamError} onMonitoringSample={handleMonitoringSample} />
             <p className="text-xs text-slate-400">Hiding the preview does not stop face detection during capture or the camera stream during the examination. Automated proctoring continues when enabled. Only derived face-presence and gaze signals are sent during monitoring; webcam frames are not uploaded.</p>
           </aside>
         </div>
@@ -2021,6 +2021,7 @@ export default function StudentExamPage() {
                   onFaceVerified={handleFaceVerified}
                   onMultipleFaces={proctoring.reportMultipleFaces}
                   onGazeAway={proctoring.reportGazeAway}
+                  onSuspiciousMovement={proctoring.reportSuspiciousMovement}
                   onDetectorError={proctoring.reportWebcamError}
                   onMonitoringSample={handleMonitoringSample}
                 />
