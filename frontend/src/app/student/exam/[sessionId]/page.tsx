@@ -153,7 +153,7 @@ export default function StudentExamPage() {
     setErrorState(message);
   }, [router]);
   const [message, setMessage] = useState("");
-  const [activityWarningCounts, setActivityWarningCounts] = useState<Record<string, { count: number; limit: number | null; details: string }>>({});
+  const [activityWarnings, setActivityWarnings] = useState<Array<{ id: string; type: string; count: number; limit: number | null; details: string; timestamp: string }>>([]);
   const [blockNotice, setBlockNotice] = useState<{ exam_title?: string; activity_type?: string; reason?: string; creator?: { name?: string; email?: string | null }; blocked?: boolean } | null>(null);
   const [showSubmitConfirmation, setShowSubmitConfirmation] =
     useState(false);
@@ -309,14 +309,14 @@ export default function StudentExamPage() {
         activity_count?: number; activity_limit?: number | null; blocked?: boolean;
       };
       if (typeof result?.activity_count === "number") {
-        setActivityWarningCounts((current) => ({
-          ...current,
-          [event.event_type]: {
-            count: result.activity_count as number,
-            limit: typeof result.activity_limit === "number" ? result.activity_limit : null,
-            details: event.description,
-          },
-        }));
+        setActivityWarnings((current) => [...current, {
+          id: event.timestamp + "-" + event.event_type + "-" + result.activity_count,
+          type: event.event_type,
+          count: result.activity_count as number,
+          limit: typeof result.activity_limit === "number" ? result.activity_limit : null,
+          details: event.description,
+          timestamp: event.timestamp,
+        }]);
       }
       if (result?.blocked && paper?.exam_id) {
         const accountToken = localStorage.getItem("examguard_access_token");
@@ -1768,11 +1768,11 @@ export default function StudentExamPage() {
           </section>
         </div>
       )}
-      {Object.keys(activityWarningCounts).length > 0 && !blockNotice?.blocked && (
+      {activityWarnings.length > 0 && !blockNotice?.blocked && (
         <aside aria-live="polite" className="mx-auto mt-3 max-w-7xl space-y-2 px-4">
-          {Object.entries(activityWarningCounts).map(([type, item]) => (
-            <div key={type} className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-2 text-sm text-amber-100">
-              <strong>{type.replaceAll("_", " ")}</strong>: {item.count}{item.limit !== null ? " / " + item.limit : ""} recorded. {item.details}
+          {activityWarnings.map((item) => (
+            <div key={item.id} className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-4 py-2 text-sm text-amber-100">
+              <strong>{item.type.replaceAll("_", " ")}</strong>: {item.count}{item.limit !== null ? " / " + item.limit : ""} recorded · {new Date(item.timestamp).toLocaleTimeString()}. {item.details}
             </div>
           ))}
         </aside>
