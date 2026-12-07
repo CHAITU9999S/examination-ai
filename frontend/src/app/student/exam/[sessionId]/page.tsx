@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import WebcamPreview from "@/components/WebcamPreview";
-import { analyzeFaceCapture } from "@/lib/analyzeFaceCapture";
+import { analyzeFaceCapture, preloadFaceCaptureAnalyzer } from "@/lib/analyzeFaceCapture";
 import FaceProctoring from "@/components/FaceProctoring";
 import ImageUpload from "@/components/ImageUpload";
 import { useProctoring } from "@/hooks/useProctoring";
@@ -323,6 +323,12 @@ export default function StudentExamPage() {
     setCameraStream(stream);
     if (!stream) setFaceVerified(false);
   }, []);
+  useEffect(() => {
+    if (cameraStream && prestartStage === "face_capture" && !faceCaptured) {
+      preloadFaceCaptureAnalyzer();
+    }
+  }, [cameraStream, prestartStage, faceCaptured]);
+
   useEffect(() => {
     if (captureVideoRef.current && cameraStream) {
       captureVideoRef.current.srcObject = cameraStream;
