@@ -336,7 +336,7 @@ def record_proctor_event(
 
     now = datetime.utcnow()
 
-    if session.expires_at <= now:
+    if session.expires_at is not None and session.expires_at <= now:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="The examination session has expired.",
