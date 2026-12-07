@@ -309,13 +309,14 @@ export default function StudentExamPage() {
         activity_count?: number; activity_limit?: number | null; blocked?: boolean;
       };
       if (typeof result?.activity_count === "number") {
+        const warningTimestamp = new Date().toISOString();
         setActivityWarnings((current) => [...current, {
-          id: event.timestamp + "-" + event.event_type + "-" + result.activity_count,
+          id: warningTimestamp + "-" + event.event_type + "-" + result.activity_count,
           type: event.event_type,
           count: result.activity_count as number,
           limit: typeof result.activity_limit === "number" ? result.activity_limit : null,
           details: event.description,
-          timestamp: event.timestamp,
+          timestamp: warningTimestamp,
         }]);
       }
       if (result?.blocked && paper?.exam_id) {
