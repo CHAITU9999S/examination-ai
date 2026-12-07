@@ -174,7 +174,7 @@ export default function StaffProctoringReviewPage() {
             <Link href={dashboardHref} className="text-2xl font-bold">
               ExamGuard <span className="text-blue-400">AI</span>
             </Link>
-            <p className="mt-1 text-sm text-slate-400">Staff / Proctoring Review</p>
+            <p className="mt-1 text-sm text-slate-400">{dashboardHref === "/admin/dashboard" ? "Admin" : "Examiner"} / Proctoring Review</p>
           </div>
           <AdminSectionNavigation
             previousHref={requestedReturnTo && (requestedReturnTo.startsWith("/admin/exams/") || requestedReturnTo.startsWith("/staff/manage-exams/")) ? requestedReturnTo : dashboardHref === "/admin/dashboard" ? "/admin/sections/examinations" : "/examiner/dashboard"}
