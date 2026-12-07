@@ -86,6 +86,7 @@ export default function StudentExamsPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [blockDetails, setBlockDetails] = useState<StudentBlockDetails | null>(null);
+  const [blockedExams, setBlockedExams] = useState<Record<number, StudentBlockDetails>>({});
 
   const getHeaders = useCallback(() => {
     const token = localStorage.getItem("examguard_access_token");
@@ -136,6 +137,20 @@ export default function StudentExamsPage() {
       }
 
       setExams(examList);
+      const blockResults = await Promise.all(examList.map(async (exam: Exam) => {
+        try {
+          const response = await fetch(API_URL + "/unblock-requests/student/" + exam.id, {
+            headers,
+            cache: "no-store",
+          });
+          if (!response.ok) return null;
+          const block = await response.json();
+          return block.blocked ? [exam.id, block] as const : null;
+        } catch {
+          return null;
+        }
+      }));
+      setBlockedExams(Object.fromEntries(blockResults.filter((entry): entry is readonly [number, StudentBlockDetails] => entry !== null)));
     } catch (err) {
       setError(
         err instanceof Error
@@ -155,11 +170,6 @@ export default function StudentExamsPage() {
     setError("");
     setMessage("");
 
-    if (getExamStatus(exam) !== "Available") {
-      setError("This examination is not currently available.");
-      return;
-    }
-
     setStartingExamId(exam.id);
 
     try {
@@ -173,6 +183,10 @@ export default function StudentExamsPage() {
       const blockData = await blockResponse.json().catch(() => ({}));
       if (blockResponse.ok && blockData.blocked) {
         setBlockDetails(blockData);
+        return;
+      }
+      if (getExamStatus(exam) !== "Available") {
+        setError("This examination is not currently available.");
         return;
       }
 
@@ -405,6 +419,7 @@ export default function StudentExamsPage() {
                     </span>
                   </div>
 
+                  {blockedExams[exam.id] && <p className="mb-3 rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-xs font-semibold text-red-200">Access blocked: {(blockedExams[exam.id].activity_type || "").replaceAll("_", " ")}</p>}
                   <div className="mt-6 space-y-3 text-sm text-slate-300">
                     <div className="flex justify-between gap-4">
                       <span className="text-slate-400">Created by</span>
@@ -467,10 +482,12 @@ export default function StudentExamsPage() {
                   <button
                     type="button"
                     onClick={() => startExam(exam)}
-                    disabled={status !== "Available" || startingExamId !== null}
+                    disabled={(!blockedExams[exam.id] && status !== "Available") || startingExamId !== null}
                     className="mt-7 w-full rounded-lg bg-blue-600 px-5 py-3 font-semibold transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
                   >
-                    {isStarting
+                    {blockedExams[exam.id]
+                      ? "View Block Details"
+                      : isStarting
                       ? "Starting Examination..."
                       : status === "Available"
                         ? "Start Examination"
