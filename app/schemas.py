@@ -317,6 +317,18 @@ class ExamCreate(BaseModel):
             raise ValueError(
                 "Enter both examination schedule times, or leave both empty."
             )
+        allowed_suspicious_types = {
+            "face_not_detected", "multiple_faces", "gaze_away",
+            "suspicious_movement", "tab_switch", "window_blur",
+            "webcam_error", "fullscreen_exit",
+        }
+        if set(self.suspicious_activity_limits) - allowed_suspicious_types:
+            raise ValueError("Suspicious-activity limits contain an unsupported event type.")
+        if any(
+            isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 100
+            for value in self.suspicious_activity_limits.values()
+        ):
+            raise ValueError("Suspicious-activity limits must be whole numbers from 0 to 100.")
         return self
 
 
