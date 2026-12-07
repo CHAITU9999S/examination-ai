@@ -1959,7 +1959,7 @@ export default function StudentExamPage() {
                   key={question.id}
                   type="button"
                   onClick={() => void handleQuestionNavigation(index)}
-                  disabled={isPaused || submitting || saving || imageUploading}
+                  disabled={isPaused || submitting || imageUploading}
                   aria-label={"Go to question " + (index + 1) + (currentIndex === index ? ", current" : "") + (flaggedQuestionIds.includes(question.id) ? ", flagged for review" : "") + (answered ? ", answered and saved" : visited ? ", visited but unanswered" : ", not answered")}
                   className={"relative rounded-lg py-3 text-sm font-semibold " + (
                     currentIndex === index
