@@ -5,7 +5,7 @@ import sqlalchemy as sa
 
 
 revision = "0036_suspicious_activity_unblock"
-down_revision = "0035_final_exam_face_capture"
+down_revision = ("0035_final_exam_face_capture", "0020_durable_ai_grading_jobs")
 branch_labels = None
 depends_on = None
 
