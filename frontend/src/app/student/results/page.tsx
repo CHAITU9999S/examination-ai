@@ -38,21 +38,70 @@ export default function StudentResultsPage() {
     const token = localStorage.getItem("examguard_access_token");
     if (!token) { router.replace("/login"); return; }
     try {
-      const response = await fetch(API_URL + "/exams/student-overview", {
-        headers: { Authorization: "Bearer " + token }, cache: "no-store",
-      });
-      if (response.status === 401 || response.status === 403) { router.replace("/login"); return; }
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.detail || "Unable to load your examination history.");
+      const headers = { Authorization: "Bearer " + token };
+      const [overviewResponse, publishedResponse] = await Promise.all([
+        fetch(API_URL + "/exams/student-overview", { headers, cache: "no-store" }),
+        fetch(API_URL + "/results/me", { headers, cache: "no-store" }),
+      ]);
+      if ([overviewResponse.status, publishedResponse.status].some((status) => status === 401 || status === 403)) {
+        router.replace("/login");
+        return;
       }
-      const data = await response.json();
-      if (!Array.isArray(data.examinations)) throw new Error("Unexpected examination data returned by the server.");
+      const [overviewData, publishedData] = await Promise.all([
+        overviewResponse.json().catch(() => ({})),
+        publishedResponse.json().catch(() => ({})),
+      ]);
+      if (!overviewResponse.ok && !publishedResponse.ok) {
+        throw new Error(overviewData.detail || publishedData.detail || "Unable to load your examination results.");
+      }
+      const overviewItems: ExamResultItem[] = Array.isArray(overviewData.examinations)
+        ? overviewData.examinations
+        : [];
+      const publishedItems = Array.isArray(publishedData.results) ? publishedData.results : [];
       const now = Date.now();
-      setItems(data.examinations.filter((exam: ExamResultItem) =>
-        exam.end_time && new Date(exam.end_time).getTime() <= now
-      ).sort((a: ExamResultItem, b: ExamResultItem) =>
-        new Date(b.end_time || 0).getTime() - new Date(a.end_time || 0).getTime()
+      const visibleBySession = new Map<number, ExamResultItem>();
+      for (const exam of overviewItems) {
+        if (exam.result_published || (exam.end_time && new Date(exam.end_time).getTime() <= now)) {
+          if (exam.session_id) visibleBySession.set(Number(exam.session_id), exam);
+        }
+      }
+      // /results/me is the authoritative published-results feed. Merge it into
+      // the overview so a published result is never hidden by a future/missing
+      // schedule end time or a stale overview response.
+      for (const published of publishedItems) {
+        const sessionId = Number(published.session_id);
+        if (!sessionId) continue;
+        const existing = visibleBySession.get(sessionId);
+        visibleBySession.set(sessionId, {
+          ...(existing || {
+            id: Number(published.exam_id),
+            title: published.exam_title || "Examination",
+            subject: published.subject || null,
+            creator_name: "Unknown",
+            duration_minutes: 0,
+            total_questions: 0,
+            question_breakdown: [],
+            maximum_marks: Number(published.total_marks || 0),
+            negative_marking: false,
+            total_possible_negative_marks: 0,
+            randomize_questions: false,
+            proctoring_enabled: false,
+            instructions: [],
+            category: "completed",
+            session_id: sessionId,
+          }),
+          obtained_marks: published.obtained_marks,
+          result_total_marks: published.total_marks,
+          percentage: published.percentage,
+          grade: published.grade,
+          result_published: true,
+          submitted_at: published.submitted_at || existing?.submitted_at || null,
+          published_at: published.published_at,
+        });
+      }
+      setItems([...visibleBySession.values()].sort((a, b) =>
+        new Date(b.published_at || b.end_time || b.submitted_at || 0).getTime() -
+        new Date(a.published_at || a.end_time || a.submitted_at || 0).getTime()
       ));
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to load results."); }
     finally { setLoading(false); }
