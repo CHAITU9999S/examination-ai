@@ -482,6 +482,37 @@ Required JSON format:
                 validated_result["missed_points"]
                 + [f"Include the correct cross term {required_term} in the expansion."]
             ))
+        elif expansion_check is True:
+            # If the expression is present and correct, do not let an AI
+            # hallucination report that its cross term was omitted.
+            validated_result["matched_points"] = list(dict.fromkeys(
+                validated_result["matched_points"]
+                + ["The submitted expansion contains the correct binomial cross term."]
+            ))
+            validated_result["missed_points"] = [
+                point for point in validated_result["missed_points"]
+                if not (
+                    re.search(r"cross term|2\\s*[ab]", point, re.IGNORECASE)
+                    and re.search(r"missing|omit|incorrect|wrong|absent", point, re.IGNORECASE)
+                )
+            ]
+            if re.search(
+                r"\\b(expand|expansion|formula|identity|simplify)\\b",
+                question.question_text or "",
+                re.IGNORECASE,
+            ):
+                validated_result["suggested_marks"] = maximum_marks
+                validated_result["justification"] = (
+                    "The submitted binomial expansion was independently checked. "
+                    "It contains both squared terms and the correct cross term, "
+                    "so the mathematical expression is correct."
+                )
+            else:
+                validated_result["justification"] = (
+                    validated_result["justification"].rstrip()
+                    + " Mathematical consistency check: the submitted expansion "
+                    "contains the correct cross term; it must not be described as omitted."
+                )
 
         answer.ai_suggested_marks = validated_result["suggested_marks"]
         answer.ai_justification = validated_result["justification"]
