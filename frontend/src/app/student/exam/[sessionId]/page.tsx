@@ -184,6 +184,7 @@ export default function StudentExamPage() {
   const [startWindowSecondsRemaining, setStartWindowSecondsRemaining] = useState<number | null>(null);
   const [showCameraPreview, setShowCameraPreview] = useState(true);
   const captureVideoRef = useRef<HTMLVideoElement | null>(null);
+  const examRootRef = useRef<HTMLElement | null>(null);
   const monitoringMetricsRef = useRef({
     monitoring_seconds: 0,
     face_present_seconds: 0,
@@ -335,6 +336,22 @@ export default function StudentExamPage() {
       setError(requestError instanceof Error ? requestError.message : "Unable to record a proctoring event.");
     });
   }, [paper?.exam_id, sessionId, setError]);
+
+  useEffect(() => {
+    const root = examRootRef.current;
+    if (!root) return;
+    const handleSelectionStart = (event: Event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, [contenteditable='true']")) return;
+      event.preventDefault();
+      handleProctoringEvent({
+        event_type: "text_selection_attempt",
+        description: "Text selection attempt was blocked during the examination.",
+      });
+    };
+    root.addEventListener("selectstart", handleSelectionStart);
+    return () => root.removeEventListener("selectstart", handleSelectionStart);
+  }, [handleProctoringEvent]);
 
   const proctoring = useProctoring({
     enabled: Boolean(paper?.status === "in_progress"),
@@ -1792,6 +1809,7 @@ export default function StudentExamPage() {
 
   return (
     <main
+      ref={examRootRef}
       className="min-h-screen select-none bg-slate-950 text-white"
       onContextMenu={(event) => {
         event.preventDefault();
@@ -1809,12 +1827,7 @@ export default function StudentExamPage() {
         event.preventDefault();
         handleProctoringEvent({ event_type: "paste_attempt", description: "Paste attempt was blocked during the examination." });
       }}
-      onSelect={(event) => {
-        const target = event.target as HTMLElement;
-        if (target.closest("input, textarea, [contenteditable='true']")) return;
-        event.preventDefault();
-        handleProctoringEvent({ event_type: "text_selection_attempt", description: "Text selection attempt was blocked during the examination." });
-      }}
+
     >
       <video ref={captureVideoRef} muted autoPlay playsInline className="hidden" />
       <header className="sticky top-0 z-20 border-b border-white/10 bg-slate-900">
