@@ -320,7 +320,8 @@ class ExamCreate(BaseModel):
         allowed_suspicious_types = {
             "face_not_detected", "multiple_faces", "gaze_away",
             "suspicious_movement", "tab_switch", "window_blur",
-            "webcam_error", "fullscreen_exit",
+            "webcam_error", "fullscreen_exit", "context_menu_attempt",
+            "copy_attempt", "cut_attempt", "paste_attempt", "text_selection_attempt",
         }
         if set(self.suspicious_activity_limits) - allowed_suspicious_types:
             raise ValueError("Suspicious-activity limits contain an unsupported event type.")
