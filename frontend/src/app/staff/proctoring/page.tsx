@@ -152,6 +152,10 @@ export default function StaffProctoringReviewPage() {
     return () => { cancelled = true; };
   }, [selected?.exam_id]);
 
+  const pauseResumePattern = /(pause|resume|network[_ -]?(disconnect|reconnect|lost|restored)|server[_ -]?(disconnect|reconnect|lost|restored)|connection[_ -]?(lost|restored))/i;
+  const pauseResumeEvents = (selected?.events || []).filter((event) => pauseResumePattern.test(`${event.event_type} ${event.description || ""}`));
+  const proctoringEvents = (selected?.events || []).filter((event) => !pauseResumePattern.test(`${event.event_type} ${event.description || ""}`));
+
   const visibleSessions = [...sessions]
     .filter((session) => !searchTerm.trim() || [session.exam_title, session.student_name, session.session_id].some((value) => String(value || "").toLowerCase().includes(searchTerm.trim().toLowerCase())))
     .sort((a, b) => {
@@ -292,12 +296,39 @@ export default function StaffProctoringReviewPage() {
                   <p>Submitted: {formatDate(selected.submitted_at)}</p>
                   <p>Automatic tab-switch flag: {selected.auto_flagged ? "Yes" : "No"}</p>
                 </div>
+                <section aria-labelledby="proctoring-pause-history-heading" className="mt-7 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 id="proctoring-pause-history-heading" className="font-semibold text-amber-100">Pause &amp; Resume History</h3>
+                      <p className="mt-1 text-xs text-slate-400">Separate record of manual pauses and network/server interruptions for this session.</p>
+                    </div>
+                    <span className="rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-200">{pauseResumeEvents.length} event(s)</span>
+                  </div>
+                  {pauseResumeEvents.length === 0 ? (
+                    <p className="mt-3 text-sm text-slate-400">No pause or resume events were recorded for this session.</p>
+                  ) : (
+                    <div className="mt-3 overflow-x-auto">
+                      <table className="w-full min-w-[520px] text-left text-sm">
+                        <thead><tr className="border-b border-white/10 text-xs text-slate-400"><th className="px-3 py-2">Event</th><th className="px-3 py-2">Time</th><th className="px-3 py-2">Details / reason</th></tr></thead>
+                        <tbody>
+                          {pauseResumeEvents.map((event) => (
+                            <tr key={event.event_id} className="border-b border-white/5 last:border-0">
+                              <td className="px-3 py-3 font-medium capitalize">{event.event_type.replaceAll("_", " ")}</td>
+                              <td className="px-3 py-3 whitespace-nowrap text-slate-300">{formatDate(event.created_at)}</td>
+                              <td className="px-3 py-3 text-slate-300">{event.description || (/(network|server|connection)/i.test(event.event_type) ? "Network/server interruption" : "Student pause or resume")}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
                 <h3 className="mt-7 font-semibold">Recorded proctoring events</h3>
-                {selected.events.filter((event) => !/(pause|resume|network[_ -]?(disconnect|reconnect|lost|restored)|server[_ -]?(disconnect|reconnect|lost|restored)|connection[_ -]?(lost|restored))/i.test(`${event.event_type} ${event.description || ""}`)).length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-400">No individual proctoring events were returned. Exam pause and network/server interruption history is available in the separate Pause History report.</p>
+                {proctoringEvents.length === 0 ? (
+                  <p className="mt-3 text-sm text-slate-400">No individual proctoring events were returned.</p>
                 ) : (
                   <div className="mt-3 space-y-3">
-                    {selected.events.filter((event) => !/(pause|resume|network[_ -]?(disconnect|reconnect|lost|restored)|server[_ -]?(disconnect|reconnect|lost|restored)|connection[_ -]?(lost|restored))/i.test(`${event.event_type} ${event.description || ""}`)).map((event) => (
+                    {proctoringEvents.map((event) => (
                       <article key={event.event_id} className="rounded-lg bg-slate-800 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="font-semibold capitalize">{event.event_type.replaceAll("_", " ")}</p>
