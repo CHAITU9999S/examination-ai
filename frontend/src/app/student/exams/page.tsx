@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-type StudentBlockDetails = { blocked: boolean; exam_title?: string; activity_type?: string; reason?: string; creator?: { name?: string; email?: string | null } };
+type StudentBlockDetails = { blocked: boolean; exam_title?: string; activity_type?: string; reason?: string; event_details?: { count?: number; limit?: number; event_description?: string }; creator?: { name?: string; email?: string | null } };
 
 interface Exam {
   id: number;
@@ -313,6 +313,10 @@ export default function StudentExamsPage() {
             <h2 className="mt-2 text-2xl font-bold">{blockDetails.exam_title || "Examination"}</h2>
             <p className="mt-4 text-sm text-slate-200">Blocked due to: <strong>{(blockDetails.activity_type || "").replaceAll("_", " ")}</strong></p>
             <p className="mt-2 rounded-xl bg-slate-800 p-4 text-sm text-slate-300">{blockDetails.reason}</p>
+            {blockDetails.event_details && <div className="mt-3 rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-amber-100">
+              <p>Recorded count: {blockDetails.event_details.count ?? "—"} / {blockDetails.event_details.limit ?? "—"}</p>
+              {blockDetails.event_details.event_description && <p className="mt-1 text-slate-300">Latest event details: {blockDetails.event_details.event_description}</p>}
+            </div>}
             <div className="mt-4 rounded-xl border border-white/10 p-4 text-sm">
               <p className="font-semibold">Contact the examination creator to request unblocking</p>
               <p className="mt-1 text-slate-300">{blockDetails.creator?.name || "Examination creator"}</p>
