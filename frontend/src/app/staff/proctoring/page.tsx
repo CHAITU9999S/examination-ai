@@ -165,6 +165,11 @@ export default function StaffProctoringReviewPage() {
     { title: "Suspicious Head Movement", types: ["suspicious_movement", "head_turn", "head_nod_or_tilt", "head_tilt"] },
     { title: "Tab Switching & Window Focus", types: ["tab_switch", "window_blur", "window_focus", "fullscreen_exit"] },
     { title: "Webcam Issues", types: ["webcam_error"] },
+    { title: "Right-click / Context Menu Attempts", types: ["context_menu_attempt"] },
+    { title: "Copy Attempts", types: ["copy_attempt"] },
+    { title: "Cut Attempts", types: ["cut_attempt"] },
+    { title: "Paste Attempts", types: ["paste_attempt"] },
+    { title: "Text Selection Attempts", types: ["text_selection_attempt"] },
   ];
   const knownTypes = new Set(eventSections.flatMap((section) => section.types));
   const otherEvents = proctoringEvents.filter((event) => !knownTypes.has(event.event_type));
