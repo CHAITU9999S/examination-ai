@@ -351,7 +351,7 @@ export default function StudentExamPage() {
     };
     root.addEventListener("selectstart", handleSelectionStart);
     return () => root.removeEventListener("selectstart", handleSelectionStart);
-  }, [handleProctoringEvent]);
+  }, [handleProctoringEvent, paper?.status, prestartStage]);
 
   const proctoring = useProctoring({
     enabled: Boolean(paper?.status === "in_progress"),
