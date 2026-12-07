@@ -26,6 +26,19 @@ const defaultGroupMarks: Record<string, string> = Object.fromEntries(
     questionTypes.map((type) => [`${difficulty}|${type}`, ""])
   )
 );
+const suspiciousActivityTypes = [
+  ["face_not_detected", "Face not detected"],
+  ["multiple_faces", "Multiple faces detected"],
+  ["gaze_away", "Gaze away from screen"],
+  ["suspicious_movement", "Suspicious head movement"],
+  ["tab_switch", "Tab switching"],
+  ["window_blur", "Window focus lost"],
+  ["webcam_error", "Webcam issues"],
+  ["fullscreen_exit", "Fullscreen exited"],
+] as const;
+const defaultSuspiciousLimits: Record<string, string> = Object.fromEntries(
+  suspiciousActivityTypes.map(([key]) => [key, "3"])
+);
 
 function istDateTimeToIso(value: string) {
   const withSeconds = value.length === 16 ? `${value}:00` : value;
@@ -56,6 +69,7 @@ export default function ExaminerExamsPage() {
   const [proctoringEnabled, setProctoringEnabled] = useState(true);
   const [gazeSensitivity, setGazeSensitivity] = useState("0.5");
   const [maxTabWarnings, setMaxTabWarnings] = useState("3");
+  const [suspiciousLimits, setSuspiciousLimits] = useState<Record<string, string>>(defaultSuspiciousLimits);
   const [randomizeQuestions, setRandomizeQuestions] = useState(true);
   const [useGroupCounts, setUseGroupCounts] = useState(false);
   const [groupCounts, setGroupCounts] = useState<Record<string, string>>(defaultGroupCounts);
@@ -127,6 +141,7 @@ export default function ExaminerExamsPage() {
     setProctoringEnabled(true);
     setGazeSensitivity("0.5");
     setMaxTabWarnings("3");
+    setSuspiciousLimits(defaultSuspiciousLimits);
     setRandomizeQuestions(true);
     setUseGroupCounts(false);
     setGroupCounts(defaultGroupCounts);
@@ -155,6 +170,13 @@ export default function ExaminerExamsPage() {
     ) as Record<string, number> : {};
     const sensitivity = Number(gazeSensitivity);
     const tabWarnings = Number(maxTabWarnings);
+    const parsedSuspiciousLimits = Object.fromEntries(
+      Object.entries(suspiciousLimits).map(([key, value]) => [key, Number(value || 0)])
+    ) as Record<string, number>;
+    if (Object.values(parsedSuspiciousLimits).some((value) => !Number.isInteger(value) || value < 0 || value > 100)) {
+      setError("Each suspicious-activity limit must be a whole number from 0 to 100. Use 0 to disable automatic blocking for that activity.");
+      return;
+    }
 
     if (!title.trim() || !subject.trim()) {
       setError("Enter the examination title and subject.");
@@ -300,6 +322,7 @@ export default function ExaminerExamsPage() {
         proctoring_enabled: proctoringEnabled,
         gaze_tracking_sensitivity: sensitivity,
         max_tab_switch_warnings: tabWarnings,
+        suspicious_activity_limits: parsedSuspiciousLimits,
       };
 
       const response = await fetch(`${API_URL}/exams`, {
@@ -702,6 +725,28 @@ export default function ExaminerExamsPage() {
               </div>
             )}
             </div>
+            <section className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-5">
+              <h3 className="text-lg font-semibold text-amber-200">Suspicious Activity Limits</h3>
+              <p className="mt-2 text-sm text-slate-300">Set an independent maximum for each recorded activity. Reaching a limit pauses and blocks the student's attempt and sends an unblock request to the examination creator. Set 0 to disable automatic blocking for an activity.</p>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {suspiciousActivityTypes.map(([key, label]) => (
+                  <label key={key} className="block text-sm">
+                    <span className="mb-2 block text-slate-200">{label}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="1"
+                      value={suspiciousLimits[key] ?? "3"}
+                      onChange={(event) => setSuspiciousLimits((current) => ({ ...current, [key]: event.target.value }))}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      aria-label={`Maximum ${label} occurrences`}
+                    />
+                  </label>
+                ))}
+              </div>
+              <p className="mt-3 text-xs text-slate-400">Only recorded proctoring events count. Network interruptions and manual pauses do not count as suspicious activity.</p>
+            </section>
             <button
               type="submit"
               disabled={creating}
