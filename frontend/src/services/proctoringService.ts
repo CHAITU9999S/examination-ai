@@ -11,7 +11,12 @@ export type ProctoringEventType =
   | "suspicious_movement"
   | "webcam_error"
   | "fullscreen_exit"
-  | "heartbeat";
+  | "heartbeat"
+  | "context_menu_attempt"
+  | "copy_attempt"
+  | "cut_attempt"
+  | "paste_attempt"
+  | "text_selection_attempt";
 
 export interface ProctoringEventSubmission {
   event_type: ProctoringEventType;
