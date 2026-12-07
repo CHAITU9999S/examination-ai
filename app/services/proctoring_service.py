@@ -32,6 +32,11 @@ EVENT_SUSPICION_POINTS = {
     "webcam_error": 2,
     "fullscreen_exit": 0,
     "heartbeat": 0,
+    "context_menu_attempt": 1,
+    "copy_attempt": 1,
+    "cut_attempt": 1,
+    "paste_attempt": 1,
+    "text_selection_attempt": 1,
 }
 
 MAX_SUSPICION_SCORE = 100
