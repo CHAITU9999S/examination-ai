@@ -12,6 +12,7 @@ from app.models import (
     Exam,
     ExamSession,
     ExamAssignment,
+    ExamBlockRequest,
     ExamQuestion,
     Question,
     Answer,
@@ -1195,3 +1196,63 @@ def test_pause_report_includes_an_active_network_pause():
     assert report["is_currently_paused"] is True
     assert report["current_pause_reason"] == "network"
     assert report["history"][0]["status"] == "paused"
+
+
+def test_configured_activity_limit_blocks_and_pauses_question_timed_session(
+    client,
+    db_session,
+    proctoring_data,
+):
+    data = proctoring_data
+    data["exam"].suspicious_activity_limits = {"tab_switch": 2}
+    # Question-timed examinations may have no overall expires_at deadline.
+    data["session"].expires_at = None
+    db_session.commit()
+
+    first = submit_event(client, data, "tab_switch", "First tab switch.")
+    assert first.status_code == 201
+    assert first.json()["activity_count"] == 1
+    assert first.json()["activity_limit"] == 2
+    assert first.json()["blocked"] is False
+
+    second = submit_event(client, data, "tab_switch", "Second tab switch.")
+    assert second.status_code == 201
+    payload = second.json()
+    assert payload["activity_count"] == 2
+    assert payload["activity_limit"] == 2
+    assert payload["blocked"] is True
+    assert payload["block_request_id"] is not None
+
+    db_session.refresh(data["session"])
+    assert data["session"].is_paused is True
+    assert data["session"].paused_at is not None
+
+    block = db_session.query(ExamBlockRequest).filter_by(
+        exam_id=data["exam"].id,
+        student_id=data["student"].id,
+        status="pending",
+    ).one()
+    assert block.activity_type == "tab_switch"
+    assert block.triggering_event_id is not None
+
+    block_pause_event = db_session.query(ProctorEvent).filter_by(
+        session_id=data["session"].id,
+        event_type="suspicious_activity_block",
+    ).one()
+    assert "tab switch" in block_pause_event.description.lower()
+
+
+def test_zero_activity_limit_does_not_automatically_block(
+    client,
+    db_session,
+    proctoring_data,
+):
+    data = proctoring_data
+    data["exam"].suspicious_activity_limits = {"tab_switch": 0}
+    db_session.commit()
+
+    response = submit_event(client, data, "tab_switch")
+    assert response.status_code == 201
+    assert response.json()["blocked"] is False
+    assert response.json()["activity_limit"] == 0
+    assert db_session.query(ExamBlockRequest).count() == 0
