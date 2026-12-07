@@ -10,6 +10,7 @@ interface FaceProctoringProps {
   onFaceVerified: () => void;
   onMultipleFaces: () => void;
   onGazeAway: (data: Record<string, unknown>) => void;
+  onSuspiciousMovement: (data: Record<string, unknown>) => void;
   onDetectorError: (message: string) => void;
   onMonitoringSample?: (sample: { face_present: boolean; multiple_faces: boolean; gaze_measured: boolean; gaze_on_screen: boolean }) => void;
 }
@@ -131,6 +132,7 @@ export default function FaceProctoring({
   onFaceVerified,
   onMultipleFaces,
   onGazeAway,
+  onSuspiciousMovement,
   onDetectorError,
   onMonitoringSample,
 }: FaceProctoringProps) {
@@ -143,6 +145,9 @@ export default function FaceProctoring({
   const faceVerifiedRef = useRef(false);
   const gazeAwaySinceRef = useRef<number | null>(null);
   const gazeSamplesRef = useRef<GazeEstimate[]>([]);
+  const movementBaselineSamplesRef = useRef<Array<{ yaw: number; pitch: number; roll: number }>>([]);
+  const movementBaselineRef = useRef<{ yaw: number; pitch: number; roll: number } | null>(null);
+  const movementSinceRef = useRef<number | null>(null);
   const lastReportedRef = useRef<Record<string, number>>({});
   const [status, setStatus] = useState<DetectorStatus>("idle");
   const [alertMessage, setAlertMessage] = useState("");
@@ -250,6 +255,63 @@ export default function FaceProctoring({
         x: keypoint.x / width,
         y: keypoint.y / height,
       }));
+
+      // Calibrate a short on-device neutral head-pose baseline, then flag only
+      // sustained deviations. This is an observation for review, not identity
+      // recognition or proof of cheating.
+      const nose = normalizedLandmarks[1];
+      const leftEye = normalizedLandmarks[33];
+      const rightEye = normalizedLandmarks[263];
+      const forehead = normalizedLandmarks[10];
+      const chin = normalizedLandmarks[152];
+      if (nose && leftEye && rightEye && forehead && chin) {
+        const eyeWidth = Math.abs(rightEye.x - leftEye.x);
+        const faceHeight = Math.abs(chin.y - forehead.y);
+        if (eyeWidth > 0.01 && faceHeight > 0.02) {
+          const pose = {
+            yaw: (nose.x - (leftEye.x + rightEye.x) / 2) / eyeWidth,
+            pitch: (nose.y - (leftEye.y + rightEye.y) / 2) / faceHeight,
+            roll: Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x),
+          };
+          if (!movementBaselineRef.current) {
+            movementBaselineSamplesRef.current = [...movementBaselineSamplesRef.current.slice(-19), pose];
+            if (movementBaselineSamplesRef.current.length >= 12) {
+              const samples = movementBaselineSamplesRef.current;
+              movementBaselineRef.current = {
+                yaw: samples.reduce((sum, item) => sum + item.yaw, 0) / samples.length,
+                pitch: samples.reduce((sum, item) => sum + item.pitch, 0) / samples.length,
+                roll: samples.reduce((sum, item) => sum + item.roll, 0) / samples.length,
+              };
+            }
+          } else {
+            const baseline = movementBaselineRef.current;
+            const yawDelta = Math.abs(pose.yaw - baseline.yaw);
+            const pitchDelta = Math.abs(pose.pitch - baseline.pitch);
+            const rollDelta = Math.abs(pose.roll - baseline.roll);
+            const movementDetected = yawDelta > 0.18 || pitchDelta > 0.10 || rollDelta > 0.18;
+            if (movementDetected) {
+              if (movementSinceRef.current === null) movementSinceRef.current = now;
+              if (now - movementSinceRef.current >= 1500) {
+                const movement = yawDelta >= pitchDelta && yawDelta >= rollDelta
+                  ? "head_turn"
+                  : pitchDelta >= rollDelta ? "head_nod_or_tilt" : "head_tilt";
+                reportWithCooldown("suspicious-movement", () => onSuspiciousMovement({
+                  movement,
+                  yaw_deviation: Number(yawDelta.toFixed(3)),
+                  pitch_deviation: Number(pitchDelta.toFixed(3)),
+                  roll_deviation: Number(rollDelta.toFixed(3)),
+                  sustained_duration_ms: now - movementSinceRef.current!,
+                  detector: "mediapipe_face_mesh_tensorflow_js",
+                  baseline_samples: movementBaselineSamplesRef.current.length,
+                  note: "Automated movement indicator only; requires human review.",
+                }), 15000);
+              }
+            } else {
+              movementSinceRef.current = null;
+            }
+          }
+        }
+      }
 
       const estimate = estimateGaze(normalizedLandmarks);
       if (!estimate) {
@@ -362,6 +424,9 @@ export default function FaceProctoring({
       setLiveSample(null);
       gazeSamplesRef.current = [];
       gazeAwaySinceRef.current = null;
+      movementBaselineSamplesRef.current = [];
+      movementBaselineRef.current = null;
+      movementSinceRef.current = null;
       missingSinceRef.current = null;
       facePresentSinceRef.current = null;
       faceVerifiedRef.current = false;
@@ -456,6 +521,7 @@ export default function FaceProctoring({
     onFaceVerified,
     onMultipleFaces,
     onGazeAway,
+    onSuspiciousMovement,
     onDetectorError,
     onMonitoringSample,
   ]);
