@@ -3,6 +3,7 @@ import base64
 import json
 import math
 import os
+import re
 from datetime import datetime
 
 from fastapi import HTTPException, status
@@ -181,6 +182,53 @@ def _validate_ai_response(
         "matched_points": matched_points,
         "missed_points": missed_points,
     }
+
+
+def _binomial_square_identity(question_text: str, reference_answer: str):
+    """Detect a simple two-variable squared-binomial identity for a deterministic check."""
+    source = f"{question_text or ''} {reference_answer or ''}".lower()
+    source = source.replace("²", "^2").replace("−", "-")
+    match = re.search(
+        r"\(\s*([a-z])\s*([+-])\s*([a-z])\s*\)\s*(?:\^\s*2|\*\*\s*2)",
+        source,
+    )
+    if not match:
+        return None
+    first, sign, second = match.groups()
+    if first == second:
+        return None
+    return first, sign, second
+
+
+def _has_complete_binomial_square_expansion(
+    student_answer: str,
+    identity,
+):
+    """Return None when no expanded form is present; otherwise verify its key terms."""
+    if not identity:
+        return None
+    first, sign, second = identity
+    normalized = (student_answer or "").lower()
+    normalized = (
+        normalized.replace("²", "^2")
+        .replace("−", "-")
+        .replace("×", "")
+        .replace("*", "")
+    )
+    normalized = re.sub(r"\s+", "", normalized)
+
+    # Only apply this guard when the student actually attempted an expanded
+    # polynomial. Factored equivalents such as (a+b)^2 remain for the AI to assess.
+    if not re.search(rf"{re.escape(first)}\^2", normalized) or not re.search(
+        rf"{re.escape(second)}\^2", normalized
+    ):
+        return None
+
+    cross_terms = (
+        f"{sign}2{first}{second}",
+        f"{sign}2{second}{first}",
+    )
+    return any(term in normalized for term in cross_terms)
 
 
 # ==========================================
@@ -402,6 +450,38 @@ Required JSON format:
             ai_result,
             maximum_marks,
         )
+
+        # Deterministically catch a common algebra grading failure: a squared
+        # binomial expansion that omits or changes its required cross term.
+        # The AI still assesses all other content and factored equivalent forms.
+        identity = _binomial_square_identity(
+            question.question_text or "",
+            reference_answer,
+        )
+        expansion_check = _has_complete_binomial_square_expansion(
+            answer.answer_text or "",
+            identity,
+        )
+        if expansion_check is False:
+            required_term = (
+                f"+2{identity[0]}{identity[2]}"
+                if identity[1] == "+"
+                else f"-2{identity[0]}{identity[2]}"
+            )
+            validated_result["suggested_marks"] = min(
+                validated_result["suggested_marks"],
+                round(maximum_marks * 0.5, 2),
+            )
+            validated_result["justification"] = (
+                validated_result["justification"].rstrip()
+                + f" Mathematical consistency check: the expanded squared-binomial "
+                f"answer is missing or changes the required cross term ({required_term}). "
+                "The response cannot receive full marks for this incomplete expansion."
+            )
+            validated_result["missed_points"] = list(dict.fromkeys(
+                validated_result["missed_points"]
+                + [f"Include the correct cross term {required_term} in the expansion."]
+            ))
 
         answer.ai_suggested_marks = validated_result["suggested_marks"]
         answer.ai_justification = validated_result["justification"]
