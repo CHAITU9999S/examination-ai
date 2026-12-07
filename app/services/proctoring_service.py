@@ -459,6 +459,7 @@ def record_proctor_event(
             "message": "Proctoring event recorded successfully.",
             "event_id": event.id,
             "event_type": event.event_type,
+            "created_at": event.created_at.isoformat() if event.created_at else now.isoformat(),
             "suspicion_points": event.suspicion_points,
             "cumulative_suspicion_score": event.cumulative_suspicion_score,
             "suspicion_score": session.suspicion_score,
