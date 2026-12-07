@@ -69,6 +69,11 @@ EVENT_SUSPICION_POINTS = {
     "manual_pause": 0,
     "manual_resume": 0,
     "pause_expired": 0,
+    "context_menu_attempt": 1,
+    "copy_attempt": 1,
+    "cut_attempt": 1,
+    "paste_attempt": 1,
+    "text_selection_attempt": 1,
 }
 
 MAX_SNAPSHOT_LENGTH = 100000
