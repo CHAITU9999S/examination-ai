@@ -128,6 +128,8 @@ def list_unblock_requests(
                 "created_at": event.created_at.isoformat() if event.created_at else None,
                 "suspicion_points": event.suspicion_points,
                 "cumulative_suspicion_score": event.cumulative_suspicion_score,
+                "gaze_data": event.gaze_data,
+                "snapshot_data": event.snapshot_data,
             } for event in events],
         })
     db.commit()
@@ -239,6 +241,8 @@ def decide_unblock_request(
         raise HTTPException(status_code=403, detail="You cannot manage this examination.")
     if item.status != "pending":
         raise HTTPException(status_code=409, detail="This unblock request has already been decided or expired.")
+    if submission.decision == "deny" and not (submission.reason or "").strip():
+        raise HTTPException(status_code=422, detail="Enter a reason when denying examination access.")
     now = datetime.utcnow()
     exam_end = normalize_to_naive_utc(exam.end_time)
     if exam_end is not None and now >= exam_end:
