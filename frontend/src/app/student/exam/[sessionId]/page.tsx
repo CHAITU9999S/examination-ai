@@ -292,7 +292,7 @@ export default function StudentExamPage() {
   }, [examRefreshTokenKey, examTokenKey, sessionId, setError]);
 
   const handleProctoringEvent = useCallback((event: {
-    event_type: "tab_switch" | "window_blur" | "window_focus" | "face_not_detected" | "multiple_faces" | "gaze_away" | "suspicious_movement" | "webcam_error" | "fullscreen_exit";
+    event_type: "tab_switch" | "window_blur" | "window_focus" | "face_not_detected" | "multiple_faces" | "gaze_away" | "suspicious_movement" | "webcam_error" | "fullscreen_exit" | "context_menu_attempt" | "copy_attempt" | "cut_attempt" | "paste_attempt" | "text_selection_attempt";
     description: string;
     gaze_data?: Record<string, unknown> | null;
   }) => {
@@ -1793,10 +1793,26 @@ export default function StudentExamPage() {
   return (
     <main
       className="min-h-screen select-none bg-slate-950 text-white"
-      onContextMenu={(event) => event.preventDefault()}
-      onCopy={(event) => event.preventDefault()}
-      onCut={(event) => event.preventDefault()}
-      onPaste={(event) => event.preventDefault()}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        handleProctoringEvent({ event_type: "context_menu_attempt", description: "Right-click/context menu attempt was blocked during the examination." });
+      }}
+      onCopy={(event) => {
+        event.preventDefault();
+        handleProctoringEvent({ event_type: "copy_attempt", description: "Copy attempt was blocked during the examination." });
+      }}
+      onCut={(event) => {
+        event.preventDefault();
+        handleProctoringEvent({ event_type: "cut_attempt", description: "Cut attempt was blocked during the examination." });
+      }}
+      onPaste={(event) => {
+        event.preventDefault();
+        handleProctoringEvent({ event_type: "paste_attempt", description: "Paste attempt was blocked during the examination." });
+      }}
+      onSelectStart={(event) => {
+        event.preventDefault();
+        handleProctoringEvent({ event_type: "text_selection_attempt", description: "Text selection attempt was blocked during the examination." });
+      }}
     >
       <video ref={captureVideoRef} muted autoPlay playsInline className="hidden" />
       <header className="sticky top-0 z-20 border-b border-white/10 bg-slate-900">
