@@ -324,6 +324,9 @@ class Exam(Base):
 
     max_tab_switch_warnings = Column(Integer, nullable=True)
 
+    # Per-event thresholds that trigger a reviewable examination block.
+    suspicious_activity_limits = Column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
+
     created_by = Column(
         Integer,
         ForeignKey("users.id"),
@@ -879,4 +882,36 @@ class LoginHistory(Base):
 
     __table_args__ = (
         Index("ix_login_history_user_logged_in_at", "user_id", "logged_in_at"),
+    )
+
+
+# -----------------------------------------
+# SUSPICIOUS-ACTIVITY EXAM BLOCK REQUESTS
+# -----------------------------------------
+
+class ExamBlockRequest(Base):
+    __tablename__ = "exam_block_requests"
+
+    id = Column(Integer, primary_key=True, index=True)
+    exam_id = Column(Integer, ForeignKey("exams.id"), nullable=False, index=True)
+    student_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    session_id = Column(Integer, ForeignKey("exam_sessions.id"), nullable=False, index=True)
+    triggering_event_id = Column(Integer, ForeignKey("proctor_events.id"), nullable=True)
+    activity_type = Column(String(100), nullable=False)
+    reason = Column(Text, nullable=False)
+    event_details = Column(JSON, nullable=True)
+    status = Column(String(30), nullable=False, default="pending", server_default="pending", index=True)
+    decision_reason = Column(Text, nullable=True)
+    decided_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(), nullable=False, default=utc_now_naive, server_default=text("CURRENT_TIMESTAMP"))
+    decided_at = Column(DateTime(), nullable=True)
+
+    exam = relationship("Exam")
+    student = relationship("User", foreign_keys=[student_id])
+    session = relationship("ExamSession")
+    triggering_event = relationship("ProctorEvent")
+    decider = relationship("User", foreign_keys=[decided_by])
+
+    __table_args__ = (
+        Index("ix_exam_block_requests_exam_student_status", "exam_id", "student_id", "status"),
     )
