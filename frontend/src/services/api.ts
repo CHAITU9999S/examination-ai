@@ -87,7 +87,7 @@ export function installAccountTokenRefreshInterceptor(): void {
     // replay token rotation, pause/resume, exam start, or other one-time actions.
     const idempotentExamWrite =
       (method === "PUT" || method === "DELETE") ||
-      (method === "POST" && /^\\/answers\\/\\d+(?:\\/upload)?$/.test(requestUrl.pathname));
+      (method === "POST" && /^\/answers\/\d+(?:\/upload)?$/.test(requestUrl.pathname));
     const canRetry =
       method === "GET" || method === "HEAD" || method === "OPTIONS" || idempotentExamWrite;
     const retryDelays = [800, 1600, 3200, 5000, 7000];
