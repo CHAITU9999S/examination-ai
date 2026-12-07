@@ -56,8 +56,9 @@ PAUSE_EVENT_TYPES = (
     "network_disconnect",
     "network_reconnected",
     "pause_expired",
+    "suspicious_activity_block",
 )
-_PAUSE_START_TYPES = {"manual_pause", "network_disconnect"}
+_PAUSE_START_TYPES = {"manual_pause", "network_disconnect", "suspicious_activity_block"}
 _PAUSE_END_TYPES = {"manual_resume", "network_reconnected", "pause_expired"}
 
 
@@ -88,7 +89,7 @@ def build_pause_report(session, events, now=None):
             ended_at = _pause_time_utc(event.created_at)
             if started_at is not None and ended_at is not None:
                 history.append({
-                    "reason": "network" if open_event.event_type == "network_disconnect" else "manual",
+                    "reason": ("network" if open_event.event_type == "network_disconnect" else "suspicious_activity_block" if open_event.event_type == "suspicious_activity_block" else "manual"),
                     "started_at": started_at.isoformat(),
                     "ended_at": ended_at.isoformat(),
                     "duration_seconds": max(0, int((ended_at - started_at).total_seconds())),
@@ -102,7 +103,7 @@ def build_pause_report(session, events, now=None):
         started_at = _pause_time_utc(open_event.created_at)
         if started_at is not None:
             history.append({
-                "reason": "network" if open_event.event_type == "network_disconnect" else "manual",
+                "reason": ("network" if open_event.event_type == "network_disconnect" else "suspicious_activity_block" if open_event.event_type == "suspicious_activity_block" else "manual"),
                 "started_at": started_at.isoformat(),
                 "ended_at": None,
                 "duration_seconds": max(0, int((current_time - started_at).total_seconds())),
@@ -440,6 +441,14 @@ def record_proctor_event(
                 "block_request_pending": True,
             })
             session.last_heartbeat_signals = metadata
+            db.add(ProctorEvent(
+                session_id=session.id,
+                event_type="suspicious_activity_block",
+                description=block_request.reason,
+                suspicion_points=0,
+                cumulative_suspicion_score=cumulative_score,
+                created_at=now,
+            ))
 
         db.commit()
         db.refresh(event)
