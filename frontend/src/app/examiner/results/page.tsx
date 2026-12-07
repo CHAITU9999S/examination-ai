@@ -114,7 +114,7 @@ export default function ExaminerResultsPage() {
         fetch(`${API_URL}/grading/sessions`, { headers, cache: "no-store" }),
         fetch(`${API_URL}/results/staff/history`, { headers, cache: "no-store" }),
         fetch(`${API_URL}/users/me`, { headers, cache: "no-store" }),
-        fetch(`${API_URL}/exams?mine=true`, { headers, cache: "no-store" }),
+        fetch(`${API_URL}/exams`, { headers, cache: "no-store" }),
       ]);
       if ([sessionsResponse, historyResponse, profileResponse, examsResponse].some((response) => response.status === 401 || response.status === 403)) {
         router.replace("/login");
@@ -132,7 +132,7 @@ export default function ExaminerResultsPage() {
       setStaffRole(profile.role === "admin" ? "admin" : "examiner");
       setSessions(Array.isArray(sessionData.sessions) ? sessionData.sessions : []);
       const exams = Array.isArray(examsData) ? examsData : Array.isArray(examsData?.exams) ? examsData.exams : [];
-      setOwnedExams(exams.filter((exam: OwnedExam) => Number(exam.created_by) === Number(profile.id)));
+      setOwnedExams(profile.role === "admin" ? exams : exams.filter((exam: OwnedExam) => Number(exam.created_by) === Number(profile.id)));
       setHistory(Array.isArray(historyData.results) ? historyData.results : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load sessions.");
@@ -262,7 +262,7 @@ export default function ExaminerResultsPage() {
           <div>
             <h1 className="text-3xl font-bold">Result Review & Publication</h1>
             <p className="mt-2 text-slate-400">
-              Review and publish results for examinations you created. Grade all subjective answers before publishing.
+              Review examination sessions, pause history, and result publication. Admins can review all examinations; Examiners can review examinations they created.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
