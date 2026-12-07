@@ -272,6 +272,8 @@ class ExamCreate(BaseModel):
         ge=0
     )
 
+    suspicious_activity_limits: dict[str, int] = Field(default_factory=dict)
+
     @model_validator(mode="after")
     def check_schedule_times(self):
         selection_rules = self.selection_rules or {}
