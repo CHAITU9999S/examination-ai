@@ -951,6 +951,29 @@ def resume_exam_session(
         if session.paused_at is not None
         else 0.0
     )
+    # Restart only the active question's timer; time spent blocked or paused is not charged.
+    selected_ids = session.selected_question_ids or []
+    question_index = int(session.current_question_index or 0)
+    if 0 <= question_index < len(selected_ids):
+        active_question_id = selected_ids[question_index]
+        question_assignment = db.query(ExamQuestion).filter(
+            ExamQuestion.exam_id == session.exam_id,
+            ExamQuestion.question_id == active_question_id,
+        ).first()
+        if question_assignment and question_assignment.question_time_limit_seconds is not None:
+            active_answer = db.query(Answer).filter(
+                Answer.session_id == session.id,
+                Answer.question_id == active_question_id,
+            ).with_for_update().first()
+            if active_answer is not None and not active_answer.is_locked:
+                question_limit = int(question_assignment.question_time_limit_seconds)
+                elapsed_question_seconds = max(0, int(active_answer.question_elapsed_seconds or 0))
+                if elapsed_question_seconds >= question_limit:
+                    active_answer.question_elapsed_seconds = question_limit
+                    active_answer.question_started_at = None
+                    active_answer.is_locked = True
+                else:
+                    active_answer.question_started_at = now
     session.is_paused = False
     session.paused_at = None
     db.add(ProctorEvent(
