@@ -153,8 +153,61 @@ export default function StaffProctoringReviewPage() {
   }, [selected?.exam_id]);
 
   const pauseResumePattern = /(pause|resume|network[_ -]?(disconnect|reconnect|lost|restored)|server[_ -]?(disconnect|reconnect|lost|restored)|connection[_ -]?(lost|restored))/i;
-  const pauseResumeEvents = (selected?.events || []).filter((event) => pauseResumePattern.test(`${event.event_type} ${event.description || ""}`));
-  const proctoringEvents = (selected?.events || []).filter((event) => !pauseResumePattern.test(`${event.event_type} ${event.description || ""}`));
+  const orderedEvents = [...(selected?.events || [])].sort((a, b) =>
+    String(a.created_at || "").localeCompare(String(b.created_at || "")) || a.event_id - b.event_id
+  );
+  const pauseResumeEvents = orderedEvents.filter((event) => pauseResumePattern.test(`${event.event_type} ${event.description || ""}`));
+  const proctoringEvents = orderedEvents.filter((event) => !pauseResumePattern.test(`${event.event_type} ${event.description || ""}`));
+  const eventSections = [
+    { title: "Face Not Detected", types: ["face_not_detected"] },
+    { title: "Multiple Faces Detected", types: ["multiple_faces"] },
+    { title: "Gaze Away from Screen", types: ["gaze_away"] },
+    { title: "Suspicious Head Movement", types: ["suspicious_movement", "head_turn", "head_nod_or_tilt", "head_tilt"] },
+    { title: "Tab Switching & Window Focus", types: ["tab_switch", "window_blur", "window_focus", "fullscreen_exit"] },
+    { title: "Webcam Issues", types: ["webcam_error"] },
+  ];
+  const knownTypes = new Set(eventSections.flatMap((section) => section.types));
+  const otherEvents = proctoringEvents.filter((event) => !knownTypes.has(event.event_type));
+  const pauseReportRows: Array<{ reason: string; startedAt: string | null; endedAt: string | null; durationSeconds: number | null; status: string; detail: string }> = [];
+  let openPause: ProctorEvent | null = null;
+  for (const event of pauseResumeEvents) {
+    const type = event.event_type.toLowerCase();
+    if (["manual_pause", "network_disconnect"].includes(type)) {
+      if (!openPause) openPause = event;
+    } else if (["manual_resume", "network_reconnected", "pause_expired"].includes(type) && openPause) {
+      const start = openPause.created_at || null;
+      const end = event.created_at || null;
+      const elapsed = start && end ? Math.max(0, Math.floor((new Date(end).getTime() - new Date(start).getTime()) / 1000)) : null;
+      pauseReportRows.push({
+        reason: openPause.event_type === "network_disconnect" ? "Network/server interruption" : "Student-initiated pause",
+        startedAt: start,
+        endedAt: end,
+        durationSeconds: elapsed,
+        status: type === "pause_expired" ? "Expired" : "Resumed",
+        detail: openPause.description || event.description || "No additional reason recorded.",
+      });
+      openPause = null;
+    } else {
+      pauseReportRows.push({
+        reason: /network|server|connection/i.test(type) ? "Network/server event" : "Pause/resume event",
+        startedAt: event.created_at || null,
+        endedAt: null,
+        durationSeconds: null,
+        status: "Event recorded",
+        detail: event.description || "No additional reason recorded.",
+      });
+    }
+  }
+  if (openPause) {
+    pauseReportRows.push({
+      reason: openPause.event_type === "network_disconnect" ? "Network/server interruption" : "Student-initiated pause",
+      startedAt: openPause.created_at || null,
+      endedAt: null,
+      durationSeconds: null,
+      status: "No matching resume event recorded",
+      detail: openPause.description || "No additional reason recorded.",
+    });
+  }
 
   const visibleSessions = [...sessions]
     .filter((session) => !searchTerm.trim() || [session.exam_title, session.student_name, session.session_id].some((value) => String(value || "").toLowerCase().includes(searchTerm.trim().toLowerCase())))
@@ -218,7 +271,22 @@ export default function StaffProctoringReviewPage() {
               <button
                 type="button"
                 key={session.session_id}
-                onClick={() => setSelected(session)}
+                onClick={async () => {
+                  setSelected(session);
+                  const token = localStorage.getItem("examguard_access_token");
+                  if (!token) return;
+                  try {
+                    const detailResponse = await fetch(`${API_URL}/exam-sessions/${session.session_id}/proctoring/history`, {
+                      headers: { Authorization: `Bearer ${token}` },
+                      cache: "no-store",
+                    });
+                    const detail = await detailResponse.json().catch(() => ({}));
+                    if (!detailResponse.ok) throw new Error(detail.detail || "Unable to load the complete proctoring history.");
+                    setSelected(detail as FlaggedSession);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Unable to load the complete proctoring history.");
+                  }
+                }}
                 className={`w-full rounded-xl border p-5 text-left transition ${selected?.session_id === session.session_id ? "border-blue-400 bg-slate-800" : "border-white/10 bg-slate-900 hover:border-white/30"}`}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -300,54 +368,110 @@ export default function StaffProctoringReviewPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 id="proctoring-pause-history-heading" className="font-semibold text-amber-100">Pause &amp; Resume History</h3>
-                      <p className="mt-1 text-xs text-slate-400">Separate record of manual pauses and network/server interruptions for this session.</p>
+                      <p className="mt-1 text-xs text-slate-400">Pause reason, pause/resume timestamps, duration and current recorded status.</p>
                     </div>
-                    <span className="rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-200">{pauseResumeEvents.length} event(s)</span>
+                    <span className="rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-200">{pauseReportRows.length} pause period(s)</span>
                   </div>
-                  {pauseResumeEvents.length === 0 ? (
-                    <p className="mt-3 text-sm text-slate-400">No pause or resume events were recorded for this session.</p>
+                  {pauseReportRows.length === 0 ? (
+                    <p className="mt-3 text-sm text-slate-400">No pause or resume periods were recorded for this session.</p>
                   ) : (
                     <div className="mt-3 overflow-x-auto">
-                      <table className="w-full min-w-[520px] text-left text-sm">
-                        <thead><tr className="border-b border-white/10 text-xs text-slate-400"><th className="px-3 py-2">Event</th><th className="px-3 py-2">Time</th><th className="px-3 py-2">Details / reason</th></tr></thead>
+                      <table className="w-full min-w-[680px] text-left text-sm">
+                        <thead><tr className="border-b border-white/10 text-xs text-slate-400"><th className="px-3 py-2">Reason</th><th className="px-3 py-2">Paused at</th><th className="px-3 py-2">Resumed at</th><th className="px-3 py-2">Duration</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Details</th></tr></thead>
                         <tbody>
-                          {pauseResumeEvents.map((event) => (
-                            <tr key={event.event_id} className="border-b border-white/5 last:border-0">
-                              <td className="px-3 py-3 font-medium capitalize">{event.event_type.replaceAll("_", " ")}</td>
-                              <td className="px-3 py-3 whitespace-nowrap text-slate-300">{formatDate(event.created_at)}</td>
-                              <td className="px-3 py-3 text-slate-300">{event.description || (/(network|server|connection)/i.test(event.event_type) ? "Network/server interruption" : "Student pause or resume")}</td>
+                          {pauseReportRows.map((row, index) => (
+                            <tr key={`${row.startedAt || "pause"}-${index}`} className="border-b border-white/5 last:border-0 align-top">
+                              <td className="px-3 py-3 font-medium">{row.reason}</td>
+                              <td className="px-3 py-3 whitespace-nowrap text-slate-300">{formatDate(row.startedAt)}</td>
+                              <td className="px-3 py-3 whitespace-nowrap text-slate-300">{formatDate(row.endedAt)}</td>
+                              <td className="px-3 py-3 whitespace-nowrap text-slate-300">{row.durationSeconds == null ? "—" : `${Math.floor(row.durationSeconds / 60)}m ${row.durationSeconds % 60}s`}</td>
+                              <td className="px-3 py-3 text-slate-300">{row.status}</td>
+                              <td className="px-3 py-3 text-slate-300">{row.detail}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
                   )}
-                </section>
-                <h3 className="mt-7 font-semibold">Recorded proctoring events</h3>
-                {proctoringEvents.length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-400">No individual proctoring events were returned.</p>
-                ) : (
-                  <div className="mt-3 space-y-3">
-                    {proctoringEvents.map((event) => (
-                      <article key={event.event_id} className="rounded-lg bg-slate-800 p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="font-semibold capitalize">{event.event_type.replaceAll("_", " ")}</p>
-                          <p className="text-xs text-slate-500">{formatDate(event.created_at)}</p>
-                        </div>
-                        <p className="mt-2 text-sm text-slate-300">{event.description || "No additional description."}</p>
-                        <p className="mt-2 text-xs text-slate-500">
-                          Points: {event.suspicion_points ?? 0} · Cumulative: {event.cumulative_suspicion_score ?? 0}
-                        </p>
-                        {event.snapshot_data && (
-                          <div className="mt-3">
-                            <p className="mb-2 text-xs font-semibold text-amber-200">Event-triggered evidence snapshot</p>
-                            <Image src={event.snapshot_data} alt={`Evidence snapshot for ${event.event_type.replaceAll("_", " ")}`} width={320} height={240} unoptimized className="max-h-60 w-auto rounded-lg border border-white/10 object-contain" />
+                  <h4 className="mt-5 text-sm font-semibold text-amber-100">Pause / resume event timeline</h4>
+                  {pauseResumeEvents.length === 0 ? (
+                    <p className="mt-2 text-sm text-slate-400">No individual pause or resume events recorded.</p>
+                  ) : (
+                    <ol className="mt-2 space-y-2">
+                      {pauseResumeEvents.map((event) => (
+                        <li key={event.event_id} className="rounded-lg bg-slate-900/70 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-medium capitalize">{event.event_type.replaceAll("_", " ")}</span>
+                            <time className="text-xs text-slate-400">{formatDate(event.created_at)}</time>
                           </div>
-                        )}
-                      </article>
-                    ))}
+                          <p className="mt-1 text-sm text-slate-300">{event.description || "No additional reason recorded."}</p>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+                <section aria-labelledby="proctoring-events-heading" className="mt-7 space-y-4">
+                  <div>
+                    <h3 id="proctoring-events-heading" className="text-lg font-semibold">Suspicious Activity Details</h3>
+                    <p className="mt-1 text-xs text-slate-400">Each activity type is separated below. Events are ordered oldest to newest within each section.</p>
                   </div>
-                )}
+                  {eventSections.map((section) => {
+                    const events = proctoringEvents.filter((event) => section.types.includes(event.event_type));
+                    return (
+                      <section key={section.title} className="rounded-xl border border-white/10 bg-slate-800/70 p-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <h4 className="font-semibold">{section.title}</h4>
+                          <span className="rounded-full bg-slate-900 px-3 py-1 text-xs text-slate-300">{events.length} event(s)</span>
+                        </div>
+                        {events.length === 0 ? (
+                          <p className="mt-2 text-sm text-slate-500">No events recorded.</p>
+                        ) : (
+                          <ol className="mt-3 space-y-3">
+                            {events.map((event) => (
+                              <li key={event.event_id} className="rounded-lg border border-white/5 bg-slate-900/70 p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-medium capitalize">{event.event_type.replaceAll("_", " ")}</span>
+                                  <time className="text-xs text-slate-400">{formatDate(event.created_at)}</time>
+                                </div>
+                                <p className="mt-2 text-sm text-slate-300"><span className="font-medium text-slate-200">Reason/details:</span> {event.description || "No additional description was recorded."}</p>
+                                <p className="mt-2 text-xs text-slate-500">Suspicion points: {event.suspicion_points ?? 0} · Cumulative score: {event.cumulative_suspicion_score ?? 0}</p>
+                                {event.snapshot_data && (
+                                  <div className="mt-3">
+                                    <p className="mb-2 text-xs font-semibold text-amber-200">Event-triggered evidence snapshot</p>
+                                    <Image src={event.snapshot_data} alt={`Evidence snapshot for ${event.event_type.replaceAll("_", " ")}`} width={320} height={240} unoptimized className="max-h-60 w-auto rounded-lg border border-white/10 object-contain" />
+                                  </div>
+                                )}
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </section>
+                    );
+                  })}
+                  <section className="rounded-xl border border-white/10 bg-slate-800/70 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <h4 className="font-semibold">Other Suspicious Activities</h4>
+                      <span className="rounded-full bg-slate-900 px-3 py-1 text-xs text-slate-300">{otherEvents.length} event(s)</span>
+                    </div>
+                    {otherEvents.length === 0 ? (
+                      <p className="mt-2 text-sm text-slate-500">No other recorded proctoring events.</p>
+                    ) : (
+                      <ol className="mt-3 space-y-3">
+                        {otherEvents.map((event) => (
+                          <li key={event.event_id} className="rounded-lg border border-white/5 bg-slate-900/70 p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-medium capitalize">{event.event_type.replaceAll("_", " ")}</span>
+                              <time className="text-xs text-slate-400">{formatDate(event.created_at)}</time>
+                            </div>
+                            <p className="mt-2 text-sm text-slate-300"><span className="font-medium text-slate-200">Reason/details:</span> {event.description || "No additional description was recorded."}</p>
+                            <p className="mt-2 text-xs text-slate-500">Suspicion points: {event.suspicion_points ?? 0} · Cumulative score: {event.cumulative_suspicion_score ?? 0}</p>
+                            {event.snapshot_data && <Image src={event.snapshot_data} alt={`Evidence snapshot for ${event.event_type.replaceAll("_", " ")}`} width={320} height={240} unoptimized className="mt-3 max-h-60 w-auto rounded-lg border border-white/10 object-contain" />}
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </section>
+                </section>
                 <p className="mt-6 rounded-lg border border-blue-400/20 bg-blue-500/5 p-4 text-xs text-slate-400">
                   Privacy: continuous video is never uploaded. Up to eight low-resolution snapshots may be stored per session for multiple-face or gaze-away events and are visible only to the Admin and examination creator.
                 </p>
