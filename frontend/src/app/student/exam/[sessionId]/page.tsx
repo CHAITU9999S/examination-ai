@@ -1810,6 +1810,8 @@ export default function StudentExamPage() {
         handleProctoringEvent({ event_type: "paste_attempt", description: "Paste attempt was blocked during the examination." });
       }}
       onSelect={(event) => {
+        const target = event.target as HTMLElement;
+        if (target.closest("input, textarea, [contenteditable='true']")) return;
         event.preventDefault();
         handleProctoringEvent({ event_type: "text_selection_attempt", description: "Text selection attempt was blocked during the examination." });
       }}
