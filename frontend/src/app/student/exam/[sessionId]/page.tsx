@@ -154,7 +154,7 @@ export default function StudentExamPage() {
   }, [router]);
   const [message, setMessage] = useState("");
   const [activityWarnings, setActivityWarnings] = useState<Array<{ id: string; type: string; count: number; limit: number | null; details: string; timestamp: string }>>([]);
-  const [blockNotice, setBlockNotice] = useState<{ exam_title?: string; activity_type?: string; reason?: string; creator?: { name?: string; email?: string | null }; blocked?: boolean } | null>(null);
+  const [blockNotice, setBlockNotice] = useState<{ exam_title?: string; activity_type?: string; reason?: string; creator?: { name?: string; email?: string | null }; event_details?: { count?: number; limit?: number; event_description?: string }; blocked?: boolean } | null>(null);
   const [showSubmitConfirmation, setShowSubmitConfirmation] =
     useState(false);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
@@ -1760,6 +1760,10 @@ export default function StudentExamPage() {
             <h2 className="mt-2 text-2xl font-bold">{blockNotice.exam_title || paper.exam_title}</h2>
             <p className="mt-4 text-sm text-slate-200">This examination has been paused because the configured limit was reached for <strong>{(blockNotice.activity_type || "").replaceAll("_", " ")}</strong>.</p>
             <p className="mt-2 rounded-xl bg-slate-800 p-4 text-sm text-slate-300">{blockNotice.reason}</p>
+            {blockNotice.event_details && <div className="mt-3 rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-amber-100">
+              <p>Recorded count: {blockNotice.event_details.count ?? "—"} / {blockNotice.event_details.limit ?? "—"}</p>
+              {blockNotice.event_details.event_description && <p className="mt-1 text-slate-300">Latest event details: {blockNotice.event_details.event_description}</p>}
+            </div>}
             <div className="mt-4 rounded-xl border border-white/10 p-4 text-sm">
               <p className="font-semibold">Contact the examination creator to request access</p>
               <p className="mt-1 text-slate-300">{blockNotice.creator?.name || "Examination creator"}</p>
