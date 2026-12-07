@@ -8,6 +8,7 @@ export type ProctoringEventType =
   | "face_not_detected"
   | "multiple_faces"
   | "gaze_away"
+  | "suspicious_movement"
   | "webcam_error"
   | "fullscreen_exit"
   | "heartbeat";
