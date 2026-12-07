@@ -1,0 +1,179 @@
+from datetime import datetime
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.dependencies import get_current_user
+from app.models import Exam, ExamBlockRequest, ExamSession, ProctorEvent, User
+from app.services.exam_config import normalize_to_naive_utc
+
+router = APIRouter(prefix="/unblock-requests", tags=["Exam Unblocking"])
+
+
+class BlockDecision(BaseModel):
+    decision: Literal["grant", "deny"]
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+def _can_manage(exam: Exam, user: User) -> bool:
+    return user.role == "admin" or (user.role == "examiner" and exam.created_by == user.id)
+
+
+def _student_block_payload(request: ExamBlockRequest, exam: Exam, creator: User):
+    return {
+        "blocked": request.status in ("pending", "access_denied", "exam_expired"),
+        "request_id": request.id,
+        "status": request.status,
+        "exam_id": exam.id,
+        "exam_title": exam.title,
+        "activity_type": request.activity_type,
+        "reason": request.reason,
+        "event_details": request.event_details or {},
+        "creator": {
+            "name": creator.full_name if creator else "Examination creator",
+            "email": creator.email if creator else None,
+        },
+        "unblock_grants_used": None,
+        "maximum_unblock_grants": 3,
+    }
+
+
+@router.get("/student/{exam_id}")
+def get_student_block_status(
+    exam_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.role != "student":
+        raise HTTPException(status_code=403, detail="Only students can check their examination block status.")
+    exam = db.query(Exam).filter(Exam.id == exam_id).first()
+    if exam is None:
+        raise HTTPException(status_code=404, detail="Examination not found.")
+    request = db.query(ExamBlockRequest).filter(
+        ExamBlockRequest.exam_id == exam_id,
+        ExamBlockRequest.student_id == current_user.id,
+        ExamBlockRequest.status.in_(("pending", "access_denied", "exam_expired")),
+    ).order_by(ExamBlockRequest.created_at.desc(), ExamBlockRequest.id.desc()).first()
+    if request is None:
+        return {"blocked": False, "exam_id": exam_id}
+    creator = db.query(User).filter(User.id == exam.created_by).first()
+    result = _student_block_payload(request, exam, creator)
+    grants = db.query(func.count(ExamBlockRequest.id)).filter(
+        ExamBlockRequest.exam_id == exam_id,
+        ExamBlockRequest.student_id == current_user.id,
+        ExamBlockRequest.status == "access_given",
+    ).scalar() or 0
+    result["unblock_grants_used"] = int(grants)
+    return result
+
+
+@router.get("")
+def list_unblock_requests(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.role not in ("admin", "examiner"):
+        raise HTTPException(status_code=403, detail="Only Admins and Examiners can review unblock requests.")
+    query = db.query(ExamBlockRequest).join(Exam, Exam.id == ExamBlockRequest.exam_id)
+    if current_user.role == "examiner":
+        query = query.filter(Exam.created_by == current_user.id)
+    requests = query.order_by(ExamBlockRequest.created_at.desc(), ExamBlockRequest.id.desc()).all()
+    now = datetime.utcnow()
+    response = []
+    for item in requests:
+        exam = item.exam
+        student = item.student
+        creator = exam.examiner
+        if item.status == "pending" and normalize_to_naive_utc(exam.end_time) and now >= normalize_to_naive_utc(exam.end_time):
+            item.status = "exam_expired"
+            item.decided_at = now
+        grants = db.query(func.count(ExamBlockRequest.id)).filter(
+            ExamBlockRequest.exam_id == item.exam_id,
+            ExamBlockRequest.student_id == item.student_id,
+            ExamBlockRequest.status == "access_given",
+        ).scalar() or 0
+        events = db.query(ProctorEvent).filter(
+            ProctorEvent.session_id == item.session_id,
+        ).order_by(ProctorEvent.created_at.asc(), ProctorEvent.id.asc()).all()
+        response.append({
+            "id": item.id,
+            "exam_id": exam.id,
+            "exam_title": exam.title,
+            "student_id": student.id,
+            "student_name": student.full_name,
+            "student_email": student.email,
+            "creator_name": creator.full_name if creator else None,
+            "creator_email": creator.email if creator else None,
+            "activity_type": item.activity_type,
+            "reason": item.reason,
+            "event_details": item.event_details or {},
+            "status": item.status,
+            "decision_reason": item.decision_reason,
+            "created_at": item.created_at.isoformat() if item.created_at else None,
+            "decided_at": item.decided_at.isoformat() if item.decided_at else None,
+            "unblock_grants_used": int(grants),
+            "maximum_unblock_grants": 3,
+            "ai_suggestion": (
+                "Review the complete event timeline and available evidence before deciding. "
+                + ("The event count reached the configured threshold; consider granting one recovery only if the evidence supports an accidental event." if item.activity_type in ("webcam_error", "face_not_detected") else "The activity reached its configured threshold; verify the event details and evidence before granting access.")
+            ),
+            "events": [{
+                "event_type": event.event_type,
+                "description": event.description,
+                "created_at": event.created_at.isoformat() if event.created_at else None,
+                "suspicion_points": event.suspicion_points,
+                "cumulative_suspicion_score": event.cumulative_suspicion_score,
+            } for event in events],
+        })
+    db.commit()
+    return {"requests": response}
+
+
+@router.post("/{request_id}/decision")
+def decide_unblock_request(
+    request_id: int,
+    submission: BlockDecision,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if current_user.role not in ("admin", "examiner"):
+        raise HTTPException(status_code=403, detail="Only Admins and Examiners can decide unblock requests.")
+    item = db.query(ExamBlockRequest).filter(
+        ExamBlockRequest.id == request_id,
+    ).with_for_update().first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Unblock request not found.")
+    exam = db.query(Exam).filter(Exam.id == item.exam_id).first()
+    if exam is None or not _can_manage(exam, current_user):
+        raise HTTPException(status_code=403, detail="You cannot manage this examination.")
+    if item.status != "pending":
+        raise HTTPException(status_code=409, detail="This unblock request has already been decided or expired.")
+    now = datetime.utcnow()
+    exam_end = normalize_to_naive_utc(exam.end_time)
+    if exam_end is not None and now >= exam_end:
+        item.status = "exam_expired"
+        item.decided_at = now
+        db.commit()
+        raise HTTPException(status_code=409, detail="The examination has expired. Access cannot be granted.")
+    grants = db.query(func.count(ExamBlockRequest.id)).filter(
+        ExamBlockRequest.exam_id == item.exam_id,
+        ExamBlockRequest.student_id == item.student_id,
+        ExamBlockRequest.status == "access_given",
+    ).scalar() or 0
+    if submission.decision == "grant" and grants >= 3:
+        raise HTTPException(status_code=409, detail="The maximum of three unblock grants has already been used for this student and examination.")
+    item.status = "access_given" if submission.decision == "grant" else "access_denied"
+    item.decision_reason = (submission.reason or "").strip() or None
+    item.decided_by = current_user.id
+    item.decided_at = now
+    db.commit()
+    return {
+        "request_id": item.id,
+        "status": item.status,
+        "unblock_grants_used": int(grants + (1 if submission.decision == "grant" else 0)),
+        "message": "Access granted. The student can resume the saved examination." if submission.decision == "grant" else "Access denied. The student remains blocked from this examination.",
+    }
