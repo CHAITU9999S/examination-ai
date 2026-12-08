@@ -429,3 +429,23 @@ body {
   .eg-proctoring-counter-bar { gap: .45rem; }
   .eg-proctoring-counter { font-size: .7rem; padding: .34rem .62rem; }
 }
+
+
+/* Keep the institutional examination identity consistent on legacy section routes too. */
+main.min-h-screen.bg-slate-950:not(.eg-exam-hall):not(.eg-home) {
+  background:
+    radial-gradient(ellipse at 88% 0%, rgba(40,125,153,.10), transparent 34rem),
+    linear-gradient(180deg,#091421 0%,#0a1420 58%,#08111c 100%);
+}
+main.min-h-screen.bg-slate-950 > .mx-auto > header,
+main.min-h-screen.bg-slate-950 > .mx-auto > section {
+  color: var(--eg-text);
+}
+main.min-h-screen.bg-slate-950 [class*="rounded-2xl"][class*="bg-slate-900"],
+main.min-h-screen.bg-slate-950 [class*="rounded-xl"][class*="bg-slate-900"] {
+  border-color: rgba(148,170,190,.16);
+  background: linear-gradient(145deg,rgba(22,39,57,.97),rgba(13,26,40,.99));
+}
+main.min-h-screen.bg-slate-950 h1,
+main.min-h-screen.bg-slate-950 h2,
+main.min-h-screen.bg-slate-950 h3 { color: #edf3f8; }
