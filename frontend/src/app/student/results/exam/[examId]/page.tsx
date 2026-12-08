@@ -2,6 +2,7 @@
 import type { CSSProperties } from "react";
 
 import { useEffect, useState } from "react";
+import { getExactScoreStyle } from "@/lib/report-visuals";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import StudentReportImage from "@/components/StudentReportImage";
