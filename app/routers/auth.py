@@ -246,7 +246,7 @@ def login(
         # the current session remains valid until the user explicitly confirms.
         latest_login = db.query(LoginHistory).filter(
             LoginHistory.user_id == user.id,
-        ).order_by(LoginHistory.created_at.desc(), LoginHistory.id.desc()).first()
+        ).order_by(LoginHistory.logged_in_at.desc(), LoginHistory.id.desc()).first()
         takeover_payload = {
             "sub": str(user.id),
             "active_session_id": user.active_session_id,
@@ -264,7 +264,7 @@ def login(
                 "message": "This account is already signed in on another device.",
                 "device": user_agent or "Previously signed-in device",
                 "ip_address": client_ip,
-                "logged_in_at": latest_login.created_at.isoformat() if latest_login and latest_login.created_at else None,
+                "logged_in_at": latest_login.logged_in_at.isoformat() if latest_login and latest_login.logged_in_at else None,
                 "takeover_token": takeover_token,
             },
         )
