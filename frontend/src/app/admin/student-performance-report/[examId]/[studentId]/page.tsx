@@ -1,4 +1,5 @@
 "use client";
+import type { CSSProperties } from "react";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -7,7 +8,7 @@ import AdminSectionNavigation from "../../../components/AdminSectionNavigation";
 import ProctoringReportPanel from "@/components/ProctoringReportPanel";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-function getAnswerScoreStyle(awarded:number|null|undefined,maximum:number,negative:number|null|undefined):React.CSSProperties{
+function getAnswerScoreStyle(awarded:number|null|undefined,maximum:number,negative:number|null|undefined):CSSProperties{
  if(awarded===null||awarded===undefined)return {backgroundColor:"#1b2938",borderColor:"#526273",color:"#edf3f7"};
  const minimum=-Math.abs(Number(negative??0));
  const range=Math.max(0.0001,Number(maximum)-minimum);
@@ -260,7 +261,7 @@ export default function AdminStudentPerformanceReportPage() {
                   {question.options?.length ? <div className="mt-4 space-y-2"><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Answer options</p>{question.options.map((option, index) => {const correct=question.correct_options?.includes(option)??false;const selected=question.student_selected_options?.includes(option)??false;const state=correct?"border-emerald-500/70 bg-emerald-900/65 text-emerald-50":selected?"border-rose-500/70 bg-rose-950/75 text-rose-50":"border-white/10 bg-slate-900 text-slate-300";const label=correct?(selected?"Correct · Selected":"Correct answer"):selected?"Wrong selection":"";return <div key={index} className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${state}`}><span>{option}</span>{label&&<span className="rounded-full bg-black/20 px-2.5 py-1 text-xs font-bold">{label}</span>}</div>})}</div> : null}
                   <div className="mt-5 grid gap-4 md:grid-cols-2">
                     <div className="rounded-lg border border-slate-500/35 bg-slate-800/85 p-4"><p className="text-xs font-semibold text-slate-300">Expected answer</p><p className="mt-2 whitespace-pre-wrap text-sm text-slate-200">{question.correct_answer || (question.correct_options?.length ? question.correct_options.join(", ") : "No expected answer configured.")}</p>{expectedAnswerImage && <img src={expectedAnswerImage} alt="Expected answer" className="mt-3 max-h-72 rounded-lg object-contain" />}</div>
-                    <div className="rounded-lg border p-4" style={["short_answer","long_answer"].includes(question.question_type)?getAnswerScoreStyle(question.awarded_marks,question.maximum_marks,question.negative_marks):undefined}><p className="text-xs font-semibold">Submitted answer</p><p className="mt-2 whitespace-pre-wrap text-sm text-slate-200">{question.student_selected_options?.length ? question.student_selected_options.join(", ") : question.student_answer || "Not attempted"}</p>{studentAnswerImage && <img src={studentAnswerImage} alt="Student submitted answer" className="mt-3 max-h-72 rounded-lg object-contain" />}</div>
+                    <div className="rounded-lg border p-4" style={["short_answer","long_answer"].includes(question.question_type)&&question.student_answer?.trim()?getAnswerScoreStyle(question.awarded_marks,question.maximum_marks,question.negative_marks):undefined}><p className="text-xs font-semibold">Submitted answer</p><p className="mt-2 whitespace-pre-wrap text-sm text-slate-200">{question.student_selected_options?.length ? question.student_selected_options.join(", ") : question.student_answer || "Not attempted"}</p>{studentAnswerImage && <img src={studentAnswerImage} alt="Student submitted answer" className="mt-3 max-h-72 rounded-lg object-contain" />}</div>
                   </div>
                   <div className="mt-4 rounded-lg border border-emerald-400/20 bg-emerald-500/5 p-4"><p className="text-xs text-emerald-200">Final marks awarded / Maximum marks · Negative marks: {question.negative_marks ?? "Not available"}</p><p className="mt-1 text-xl font-bold text-emerald-300 tabular-nums">{question.awarded_marks ?? "Not finalised"} / {question.maximum_marks}</p></div>
                 </article>
