@@ -1,4 +1,5 @@
 "use client";
+import type { CSSProperties } from "react";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -7,7 +8,7 @@ import StudentReportImage from "@/components/StudentReportImage";
 
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-function getAnswerScoreStyle(awarded:number|null|undefined,maximum:number,negative:number|null|undefined):React.CSSProperties{
+function getAnswerScoreStyle(awarded:number|null|undefined,maximum:number,negative:number|null|undefined):CSSProperties{
  if(awarded===null||awarded===undefined)return {backgroundColor:"#1b2938",borderColor:"#526273",color:"#edf3f7"};
  const minimum=-Math.abs(Number(negative??0));
  const range=Math.max(0.0001,Number(maximum)-minimum);
@@ -378,7 +379,7 @@ export default function StudentResultDetailPage() {
                     </div>
                   ) : null}
                   <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-lg border p-4" style={["short_answer","long_answer"].includes(currentQuestion.question_type||"")?getAnswerScoreStyle(currentQuestion.awarded_marks,currentQuestion.maximum_marks,currentQuestion.negative_marks):undefined}>
+                    <div className="rounded-lg border p-4" style={["short_answer","long_answer"].includes(currentQuestion.question_type||"")&&currentQuestion.student_answer?.trim()?getAnswerScoreStyle(currentQuestion.awarded_marks,currentQuestion.maximum_marks,currentQuestion.negative_marks):undefined}>
                       <p className="text-xs font-semibold">Your submitted answer</p>
                       {currentQuestion.student_selected_options !== undefined ? (
                         currentQuestion.student_selected_options.length > 0 ? (
