@@ -30,8 +30,8 @@ export default function HomePage() {
             <h1 className="mt-4 max-w-3xl text-4xl font-extrabold leading-[1.12] tracking-tight text-white sm:text-5xl lg:text-6xl">A secure environment for <span className="text-blue-400">examination integrity.</span></h1>
             <p className="mt-6 max-w-2xl text-base leading-8 text-slate-300 sm:text-lg">Conduct scheduled examinations, manage assessment operations, monitor candidate activity, and review reliable performance records from one controlled platform.</p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/login" className="eg-primary-action px-6 py-3">Access your account <span aria-hidden="true">→</span></Link>
-              <Link href="/register" className="eg-secondary-action px-6 py-3">Create student account</Link>
+              <Link href="/login" className="eg-primary-action px-6 py-3">Sign in to your workspace <span aria-hidden="true">→</span></Link>
+              <Link href="/register" className="eg-secondary-action px-6 py-3">Student registration</Link>
             </div>
             <div className="mt-9 flex flex-wrap gap-x-7 gap-y-3 text-xs font-semibold text-slate-400">
               <span>✓ Role-based workspaces</span><span>✓ Timed assessments</span><span>✓ Performance reporting</span>
@@ -41,7 +41,7 @@ export default function HomePage() {
             <div className="absolute -inset-5 rounded-full bg-blue-500/10 blur-3xl" />
             <div className="relative rounded-2xl border border-blue-300/15 bg-slate-950/65 p-5 shadow-2xl shadow-black/30">
               <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                <div><p className="text-sm font-bold text-white">Assessment overview</p><p className="mt-1 text-xs text-slate-500">Secure assessment operations</p></div>
+                <div><p className="text-sm font-bold text-white">Examination operations</p><p className="mt-1 text-xs text-slate-500">Secure assessment operations</p></div>
                 <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300">Ready</span>
               </div>
               <div className="mt-5 space-y-3">
