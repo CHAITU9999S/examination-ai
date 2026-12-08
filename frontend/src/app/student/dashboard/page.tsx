@@ -188,9 +188,9 @@ export default function StudentDashboardPage() {
     </section>
   );
   return (
-    <main className="min-h-screen bg-slate-950 text-white">
+    <main className="eg-workspace eg-student-workspace min-h-screen bg-slate-950 text-white">
       <header className="eg-workspace-header sticky top-0 z-30"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
-        <div><Link href="/student/dashboard" className="flex items-center gap-3 text-2xl font-bold"><span className="eg-role-mark">EG</span><span>ExamGuard <span className="text-teal-300">AI</span><span className="mt-1 block text-xs font-semibold uppercase tracking-[.16em] text-slate-500">Candidate Portal</span></span></Link></div>
+        <div><Link href="/student/dashboard" className="flex items-center gap-3 text-2xl font-bold"><span className="eg-role-mark">EG</span><span>ExamGuard <span className="text-teal-300">AI</span><span className="mt-1 block text-xs font-semibold uppercase tracking-[.16em] text-slate-500">Candidate Examination Portal</span></span></Link></div>
         <div className="flex flex-wrap items-center gap-3"><Link href="/student/results" className="rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-4 py-2 text-sm font-semibold text-cyan-200 transition hover:border-cyan-300/60 hover:bg-cyan-500/20 focus:outline-none focus:ring-2 focus:ring-cyan-300">Results</Link>
           <Link href="/account/management" className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10">Account Management</Link>
           <button type="button" onClick={logout} className="rounded-lg border border-red-400/30 px-4 py-2 text-sm text-red-300 hover:bg-red-500/10">Logout</button></div>
