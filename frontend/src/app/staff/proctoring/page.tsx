@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { formatISTDateTime } from "@/lib/utils";
-import { getExactScoreStyle, getReviewTone, getReviewToneClass } from "@/lib/report-visuals";
+import { getRiskScoreStyle, getReviewTone, getReviewToneClass } from "@/lib/report-visuals";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -358,7 +358,7 @@ export default function StaffProctoringReviewPage() {
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   <div className="rounded-lg bg-slate-800 p-4">
                     <p className="text-xs text-slate-400">Suspicion score</p>
-                    <p className="mt-1 inline-block rounded-md px-2 py-1 text-2xl font-bold" style={getExactScoreStyle(selected.suspicion_score, 100)}>{selected.suspicion_score.toFixed(0)} / 100</p>
+                    <p className="mt-1 inline-block rounded-md px-2 py-1 text-2xl font-bold" style={getRiskScoreStyle(selected.suspicion_score, 100)}>{selected.suspicion_score.toFixed(0)} / 100</p>
                   </div>
                   <div className="rounded-lg bg-slate-800 p-4">
                     <p className="text-xs text-slate-400">Tab switches</p>
