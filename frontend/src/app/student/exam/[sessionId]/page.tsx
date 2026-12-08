@@ -1696,10 +1696,10 @@ export default function StudentExamPage() {
     const summary = paper.exam_summary;
     const instructions = Array.isArray(summary?.instructions) ? summary.instructions : summary?.instructions ? [summary.instructions] : [];
     return (
-      <main className="min-h-screen bg-slate-950 px-4 py-8 text-white">
+      <main className="eg-exam-hall min-h-screen px-4 py-8">
         <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[1fr_300px]">
-          <section className="rounded-2xl border border-white/10 bg-slate-900 p-6 sm:p-8">
-            <p className="text-sm font-semibold uppercase tracking-wide text-blue-300">Examination entry</p>
+          <section className="eg-exam-panel p-6 sm:p-8">
+            <p className="text-sm font-semibold uppercase tracking-wide text-blue-300">Candidate verification & examination entry</p>
             <h1 className="mt-2 text-2xl font-bold">{paper.exam_title || "Online Examination"}</h1>
             {prestartStage === "face_capture" && (
               <div className="mt-8 space-y-4">
@@ -1766,7 +1766,7 @@ export default function StudentExamPage() {
             {error && <p role="alert" className="mt-5 rounded-lg bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
             {message && <p role="status" className="mt-5 text-sm text-green-300">{message}</p>}
           </section>
-          <aside className="h-fit space-y-3 rounded-2xl border border-white/10 bg-slate-900 p-4">
+          <aside className="eg-exam-panel h-fit space-y-3 p-4">
             <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Camera</h2><button type="button" onClick={() => setShowCameraPreview((visible) => !visible)} className="text-xs text-blue-300">{showCameraPreview ? "Hide preview" : "Show preview"}</button></div>
             <WebcamPreview enabled showPreview={showCameraPreview} compact onStreamReady={handleCameraStream} onCameraStatusChange={handleCameraStatus} />
             <video ref={captureVideoRef} muted autoPlay playsInline className="hidden" />
@@ -1810,7 +1810,7 @@ export default function StudentExamPage() {
   return (
     <main
       ref={examRootRef}
-      className="min-h-screen select-none bg-slate-950 text-white"
+      className="eg-exam-hall min-h-screen select-none"
       onContextMenu={(event) => {
         event.preventDefault();
         handleProctoringEvent({ event_type: "context_menu_attempt", description: "Right-click/context menu attempt was blocked during the examination." });
@@ -1830,7 +1830,7 @@ export default function StudentExamPage() {
 
     >
       <video ref={captureVideoRef} muted autoPlay playsInline className="hidden" />
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-slate-900">
+      <header className="eg-exam-topbar sticky top-0 z-20">
         <div className="mx-auto flex w-full max-w-none flex-wrap items-center justify-between gap-4 px-3 py-4 sm:px-5">
           <div>
             <h1 className="text-lg font-bold">
@@ -1888,7 +1888,7 @@ export default function StudentExamPage() {
       )}
 
       <div className="mx-auto grid w-full max-w-none gap-4 px-3 py-4 sm:px-5 sm:py-6 lg:grid-cols-[minmax(0,1fr)_minmax(220px,17vw)]">
-        <section className="relative rounded-2xl border border-white/10 bg-slate-900 p-6">
+        <section className="eg-exam-question relative p-5 sm:p-7">
           {!faceVerified && (
             <div
               role="status"
