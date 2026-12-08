@@ -51,12 +51,11 @@ export type ReviewTone = "positive" | "negative" | "neutral";
 export function getReviewTone(...values: Array<string | null | undefined>): ReviewTone {
   const text = values.filter(Boolean).join(" ").toLowerCase().replaceAll("_", " ");
 
-  // Network interruptions and manual pauses are operational events, not misconduct by themselves.
-  if (/network|server|connection|manual pause|student initiated pause/.test(text) &&
-      !/suspicious|blocked|disqualif|failed|not resumed|still paused/.test(text)) return "neutral";
+  if (/suspicious|disqualif|blocked|failed|failure|not resumed|still paused|face not detected|multiple faces|gaze away|tab switch|window blur|context menu attempt|copy attempt|cut attempt|paste attempt|text selection attempt|critical|rejected|denied|exceeded|limit reached|violation|unresolved/.test(text)) return "negative";
+  if (/resumed|reconnected|restored|successful|success|passed|approved|verified|cleared|healthy|normal operation|no issue|within limits|no suspicious/.test(text)) return "positive";
 
-  if (/resumed|reconnected|restored|successful|success|passed|approved|verified|cleared|healthy|normal operation|no issue/.test(text)) return "positive";
-  if (/suspicious|disqualif|blocked|failed|failure|not resumed|still paused|face not detected|multiple faces|gaze away|tab switch|window blur|context menu attempt|copy attempt|cut attempt|paste attempt|text selection attempt|critical|rejected|denied/.test(text)) return "negative";
+  // Network interruptions and manual pauses are operational events, not misconduct by themselves.
+  if (/network|server|connection|manual pause|student initiated pause|paused|pause/.test(text)) return "neutral";
   return "neutral";
 }
 
