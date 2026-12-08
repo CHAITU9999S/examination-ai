@@ -1520,7 +1520,7 @@ export default function StudentExamPage() {
           {(question.options || []).map((option) => (
             <label
               key={option.id}
-              className="flex cursor-pointer items-center gap-3 rounded-lg border border-white/10 bg-slate-800 p-4 transition hover:border-blue-500"
+              className={`flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition ${selectedMcqOption === String(option.id) ? "border-emerald-500 bg-emerald-900/75 text-white ring-1 ring-emerald-400/60 shadow-[0_0_0_1px_rgba(16,185,129,0.15)]" : "border-white/10 bg-slate-800 text-slate-200 hover:border-emerald-500/50"}`}
             >
               <input
                 type="radio"
@@ -1555,7 +1555,7 @@ export default function StudentExamPage() {
           {(question.options || []).map((option) => (
             <label
               key={option.id}
-              className="flex cursor-pointer items-center gap-3 rounded-lg border border-white/10 bg-slate-800 p-4 transition hover:border-blue-500"
+              className={`flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition ${selectedIds.includes(option.id) ? "border-emerald-500 bg-emerald-900/75 text-white ring-1 ring-emerald-400/60 shadow-[0_0_0_1px_rgba(16,185,129,0.15)]" : "border-white/10 bg-slate-800 text-slate-200 hover:border-emerald-500/50"}`}
             >
               <input
                 type="checkbox"
