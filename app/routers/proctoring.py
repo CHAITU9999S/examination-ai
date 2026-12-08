@@ -721,55 +721,10 @@ def list_flagged_proctoring_sessions(
 )
 def get_proctoring_summary(
     session_id: int,
-    credentials: HTTPAuthorizationCredentials = Depends(user_token_scheme),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Return proctoring history to an authorized examiner or administrator."""
-
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Staff authentication is required.",
-        )
-
-    payload = verify_token(credentials.credentials)
-
-    if not payload:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired authentication token.",
-        )
-
-    if payload.get("token_type") == "exam":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Proctoring history is available to authorized staff only.",
-        )
-
-    if payload.get("token_type") != "access":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Unsupported authentication token type.",
-        )
-
-    try:
-        user_id = int(payload.get("sub"))
-    except (TypeError, ValueError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication token.",
-        )
-
-    current_user = db.query(User).filter(
-        User.id == user_id,
-    ).first()
-
-    if current_user is None or not current_user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User account not found or inactive.",
-        )
-
+    """Return account-scoped proctoring history to an authorized staff user."""
     return get_staff_proctoring_summary(
         db=db,
         session_id=session_id,
