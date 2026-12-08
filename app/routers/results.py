@@ -831,7 +831,7 @@ def get_my_result_details(
                 (question.expected_answer or question.model_answer_text)
                 if question else None
             ),
-            "correct_options": [item[0] for item in correct_options],
+            "correct_options": correct_options,
             "question_image_url": f"/results/sessions/{session.id}/questions/{question.id}/image/question" if question and question.question_image_data else None,
             "expected_answer_image_url": f"/results/sessions/{session.id}/questions/{question.id}/image/expected" if question and question.expected_answer_image_data else None,
             "student_answer_image_url": f"/results/sessions/{session.id}/questions/{question.id}/image/student" if answer and answer.image_data else None,
