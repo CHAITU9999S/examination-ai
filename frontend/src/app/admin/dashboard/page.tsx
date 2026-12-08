@@ -193,7 +193,7 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white">
+    <main className="eg-workspace eg-admin-workspace min-h-screen bg-slate-950 text-white">
       <header className="eg-workspace-header sticky top-0 z-30">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
           <div>
