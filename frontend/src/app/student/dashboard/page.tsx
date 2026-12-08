@@ -44,7 +44,7 @@ function sortByDate(items: Exam[], field: "start_time" | "end_time" | "submitted
 }
 function ExamCard({ exam, action }: { exam: Exam; action: ReactNode }) {
   return (
-    <article className="rounded-2xl border border-white/10 bg-slate-900 p-6">
+    <article className="eg-dashboard-card p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h3 className="text-lg font-bold">{exam.title}</h3><p className="mt-1 text-sm text-slate-400">{exam.subject || "Subject not specified"}</p></div>
         <div className="flex flex-wrap gap-2">
@@ -189,8 +189,8 @@ export default function StudentDashboardPage() {
   );
   return (
     <main className="min-h-screen bg-slate-950 text-white">
-      <header className="border-b border-white/10 bg-slate-900"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
-        <div><Link href="/student/dashboard" className="text-2xl font-bold">ExamGuard <span className="text-blue-400">AI</span></Link><p className="mt-1 text-sm text-slate-400">Student Dashboard</p></div>
+      <header className="eg-workspace-header sticky top-0 z-30"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
+        <div><Link href="/student/dashboard" className="flex items-center gap-3 text-2xl font-bold"><span className="eg-role-mark">EG</span><span>ExamGuard <span className="text-teal-300">AI</span><span className="mt-1 block text-xs font-semibold uppercase tracking-[.16em] text-slate-500">Candidate Portal</span></span></Link></div>
         <div className="flex flex-wrap items-center gap-3"><Link href="/student/results" className="rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-4 py-2 text-sm font-semibold text-cyan-200 transition hover:border-cyan-300/60 hover:bg-cyan-500/20 focus:outline-none focus:ring-2 focus:ring-cyan-300">Results</Link>
           <Link href="/account/management" className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10">Account Management</Link>
           <button type="button" onClick={logout} className="rounded-lg border border-red-400/30 px-4 py-2 text-sm text-red-300 hover:bg-red-500/10">Logout</button></div>
@@ -199,11 +199,11 @@ export default function StudentDashboardPage() {
         {loading ? <p className="py-16 text-center text-slate-400">Loading your dashboard...</p> : <>
           <section><h1 className="text-3xl font-bold">Welcome, {student?.full_name || "Student"}</h1>
             <p className="mt-2 text-slate-400">View your assigned examinations, schedules, progress, and published results.</p>
-            {student && <div className="mt-5 rounded-xl border border-white/10 bg-slate-900 p-5"><p className="font-semibold">{student.full_name}</p><p className="mt-1 text-sm text-slate-400">{student.email}</p><p className="mt-1 text-xs capitalize text-blue-400">{student.role}</p></div>}
+            {student && <div className="mt-5 rounded-xl border border-white/10 bg-slate-900/65 p-5"><p className="font-semibold">{student.full_name}</p><p className="mt-1 text-sm text-slate-400">{student.email}</p><p className="mt-1 text-xs capitalize text-blue-400">{student.role}</p></div>}
           </section>
           {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">{error}</div>}
           <section className="mt-8">
-            <h2 className="mb-4 text-xl font-bold">Examination Sections</h2>
+            <h2 className="eg-section-heading mb-4 mt-8">My Examination Schedule</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               {section("Available Examinations", available.length, "Scheduled examinations you can start or resume.", "available", "text-emerald-300")}
               {section("Upcoming Examinations", upcoming.length, "Assigned examinations that are not yet scheduled to start.", "upcoming", "text-sky-300")}
