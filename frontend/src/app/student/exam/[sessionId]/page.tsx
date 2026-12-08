@@ -1838,7 +1838,7 @@ export default function StudentExamPage() {
             </h1>
 
             <p className="text-xs text-slate-400">
-              Session #{sessionId}
+              SECURE EXAM SESSION · #{sessionId}
             </p>
             <p className="mt-1 text-xs text-slate-400">
               Created by: {paper.creator_name || "Not available"} · Assigned by: {paper.assigned_by_name || "Not available"}
