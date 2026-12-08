@@ -804,8 +804,8 @@ def record_integrity_decision(
     exam = db.query(Exam).filter(Exam.id == session.exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Examination not found.")
-    if role == "examiner" and exam.created_by != current_user.id:
-        raise HTTPException(status_code=403, detail="You can only decide integrity for your own examinations.")
+    if exam.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only decide integrity for examinations you created.")
     if submission.decision == "disqualify" and not (submission.reason or "").strip():
         raise HTTPException(status_code=422, detail="A reason is required when disqualifying a session.")
 
