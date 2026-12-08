@@ -149,11 +149,11 @@ export default function LoginPage() {
           </Link>
 
           <h1 className="mt-8 text-3xl font-bold lg:text-4xl">
-            Welcome back
+            Secure access to your workspace
           </h1>
 
           <p className="mt-2 text-slate-400">
-            Sign in to your secure examination workspace.
+            Authenticate to open the examination workspace assigned to your role.
           </p>
           <p className="mt-3 text-sm text-blue-300">
             For account security, signing in here will sign out any other device using this account.
