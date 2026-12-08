@@ -194,11 +194,11 @@ export default function AdminDashboardPage() {
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
-      <header className="border-b border-white/10 bg-slate-900">
+      <header className="eg-workspace-header sticky top-0 z-30">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
           <div>
-            <Link href="/" className="text-2xl font-bold">
-              ExamGuard <span className="text-blue-400">AI</span>
+            <Link href="/" className="flex items-center gap-3 text-2xl font-bold">
+              <span className="eg-role-mark">EG</span><span>ExamGuard <span className="text-teal-300">AI</span></span>
             </Link>
             <p className="mt-1 text-sm text-slate-400">
               Administrator Dashboard
@@ -220,7 +220,7 @@ export default function AdminDashboardPage() {
             Welcome, {user?.full_name || "Administrator"}
           </h1>
           <p className="mt-2 text-slate-400">
-            Manage users, examinations, and platform access.
+            Oversee institutional accounts, examination operations, security controls, and platform-wide activity.
           </p>
         </section>
 
@@ -234,7 +234,7 @@ export default function AdminDashboardPage() {
         )}
 
         <section className="mb-12">
-          <h2 className="mb-5 text-xl font-extrabold tracking-tight text-white">Platform Overview</h2>
+          <h2 className="mb-5 text-xl font-extrabold tracking-tight text-white">Institutional Overview</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {statisticCards.map((card) => (
               <article
@@ -251,12 +251,12 @@ export default function AdminDashboardPage() {
         </section>
 
         <section>
-          <h2 className="mb-5 text-xl font-extrabold tracking-tight text-white">Management</h2>
+          <h2 className="mb-5 text-xl font-extrabold tracking-tight text-white">Control & Operations</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             {navigationGroups.map((group) => (
               <article
                 key={group.slug}
-                className="eg-panel group flex min-h-52 flex-col p-6 transition duration-200 hover:-translate-y-1 hover:border-blue-400/40 hover:shadow-xl"
+                className="eg-dashboard-card group flex min-h-52 flex-col p-6 transition duration-200 hover:-translate-y-1 hover:shadow-xl"
               >
                 <h3 className="text-xl font-bold transition group-hover:text-blue-400">{group.title}</h3>
                 <p className="mt-2 flex-1 text-sm leading-6 text-slate-400">{group.description}</p>
