@@ -55,6 +55,8 @@ interface ExamPaper {
   proctoring_enabled?: boolean;
   gaze_tracking_sensitivity?: number | null;
   max_tab_switch_warnings?: number | null;
+  suspicious_activity_limits?: Record<string, number>;
+  proctoring_activity_counts?: Record<string, number>;
   is_paused?: boolean;
   current_question_index?: number;
   visited_question_ids?: number[];
@@ -72,6 +74,7 @@ interface ExamPaper {
     proctoring_enabled: boolean; randomize_questions: boolean;
     scheduled_start?: string | null; scheduled_end?: string | null;
     max_tab_switch_warnings?: number | null; gaze_tracking_sensitivity?: number | null;
+    suspicious_activity_limits?: Record<string, number>;
     instructions?: string[] | string;
   };
 }
@@ -1878,6 +1881,40 @@ export default function StudentExamPage() {
           </div>
         </div>
       </header>
+
+      {paper.proctoring_enabled && (
+        <section aria-label="Proctoring activity limits" className="eg-proctoring-counter-bar mx-auto flex w-full max-w-none flex-wrap items-center gap-2 px-3 py-3 sm:px-5">
+          {[
+            { key: "gaze_away", label: "Gaze", events: ["gaze_away"] },
+            { key: "tab_switch", label: "Tab", events: ["tab_switch", "window_blur", "fullscreen_exit"] },
+            { key: "face_not_detected", label: "No Face", events: ["face_not_detected"] },
+            { key: "multiple_faces", label: "Multi-Face", events: ["multiple_faces"] },
+            { key: "suspicious_movement", label: "Head Movement", events: ["suspicious_movement"] },
+            { key: "webcam_error", label: "Webcam", events: ["webcam_error"] },
+            { key: "context_menu_attempt", label: "Right Click", events: ["context_menu_attempt"] },
+            { key: "copy_attempt", label: "Copy", events: ["copy_attempt"] },
+            { key: "cut_attempt", label: "Cut", events: ["cut_attempt"] },
+            { key: "paste_attempt", label: "Paste", events: ["paste_attempt"] },
+            { key: "text_selection_attempt", label: "Text Selection", events: ["text_selection_attempt"] },
+          ].filter((item) => {
+            const limits = paper.suspicious_activity_limits || {};
+            return Number(limits[item.key] ?? (item.key === "tab_switch" ? paper.max_tab_switch_warnings : 0)) > 0;
+          }).map((item) => {
+            const limits = paper.suspicious_activity_limits || {};
+            const limit = Number(limits[item.key] ?? (item.key === "tab_switch" ? paper.max_tab_switch_warnings : 0));
+            const persisted = item.events.reduce((total, eventType) => total + Number(paper.proctoring_activity_counts?.[eventType] || 0), 0);
+            const latest = activityWarnings.filter((warning) => item.events.includes(warning.type)).reduce((count, warning) => Math.max(count, warning.count), 0);
+            const count = Math.max(persisted, latest);
+            return (
+              <span key={item.key} className="eg-proctoring-counter" aria-label={item.label + ": " + count + " of " + limit}>
+                <span className="eg-proctoring-counter-dot" aria-hidden="true" />
+                <span>{item.label}</span>
+                <strong className="tabular-nums">{count} / {limit}</strong>
+              </span>
+            );
+          })}
+        </section>
+      )}
 
       {paper.status === "in_progress" && websocketStatus !== "connected" && (
         <div role="status" aria-live="polite" className="mx-3 mt-3 rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 sm:mx-5">
