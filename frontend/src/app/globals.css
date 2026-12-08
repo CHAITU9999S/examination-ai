@@ -222,3 +222,16 @@ body {
 @media(max-width:640px) {
   .eg-workspace-hero { border-radius:15px; }
 }
+
+
+/* Map legacy utility surfaces to the new slate-and-teal identity site-wide. */
+[class~="bg-slate-950"] { background-color: #08111d; }
+[class~="bg-slate-900"] { background-color: #101d2b; }
+[class~="bg-slate-800"] { background-color: #182a3b; }
+[class~="bg-slate-700"] { background-color: #26394b; }
+[class~="text-blue-400"], [class~="text-blue-300"] { color: #8fd1d0; }
+[class~="text-cyan-300"], [class~="text-cyan-200"] { color: #8fd1d0; }
+[class~="bg-blue-600"], [class~="bg-cyan-600"] { background-color: #247e91; }
+[class~="hover:bg-blue-500"]:hover, [class~="hover:bg-cyan-500"]:hover { background-color: #2c91a4; }
+[class~="border-blue-400"], [class~="border-cyan-400"] { border-color: rgba(94,196,201,.45); }
+[class~="ring-blue-300"] { --tw-ring-color: rgba(94,196,201,.7); }
