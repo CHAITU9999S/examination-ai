@@ -231,10 +231,8 @@ function StudentExaminationsPageContent() {
                           <span className="text-xs text-slate-400">
                             {dateText(attempt.exam_start_time)} – {dateText(attempt.exam_end_time)}
                           </span>
-                          <span className="text-sm font-semibold text-cyan-300">
-                            {attempt.result_published && attempt.obtained_marks !== null && attempt.obtained_marks !== undefined
-                              ? attempt.obtained_marks
-                              : "—"} / {attempt.total_marks ?? "—"} marks
+                          <span className="text-sm font-semibold">
+                            <span className="rounded-md px-1.5 py-0.5" style={getExactScoreStyle(attempt.result_published ? attempt.obtained_marks : null, attempt.total_marks)}>{attempt.result_published && attempt.obtained_marks !== null && attempt.obtained_marks !== undefined ? attempt.obtained_marks : "—"}</span> / {attempt.total_marks ?? "—"} marks
                           </span>
                         </div>
                       );
