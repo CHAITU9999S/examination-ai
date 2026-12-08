@@ -153,13 +153,13 @@ export default function ExaminerDashboardPage() {
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
-      <header className="border-b border-white/10 bg-slate-900">
+      <header className="eg-workspace-header sticky top-0 z-30">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
           <div>
-            <Link href="/" className="text-2xl font-bold">
-              ExamGuard <span className="text-blue-400">AI</span>
+            <Link href="/" className="flex items-center gap-3 text-2xl font-bold">
+              <span className="eg-role-mark">EG</span><span>ExamGuard <span className="text-teal-300">AI</span></span>
             </Link>
-            <p className="mt-1 text-sm text-slate-400">Examiner Dashboard</p>
+            <p className="mt-1 text-xs font-semibold uppercase tracking-[.16em] text-slate-500">Assessment Operations Console</p>
           </div>
           <button
             type="button"
@@ -181,7 +181,7 @@ export default function ExaminerDashboardPage() {
               { label: "Examinations Created", value: overview.myExaminations, countColor: "text-violet-300" },
               { label: "Evaluations Completed", value: overview.evaluationCompleted, countColor: "text-amber-300" },
             ].map((item) => (
-              <article key={item.label} className="rounded-xl border border-white/10 bg-slate-900 p-6">
+              <article key={item.label} className="eg-stat-card">
                 <p className="text-sm text-slate-400">{item.label}</p>
                 <p className={`mt-3 text-3xl font-bold tabular-nums ${item.countColor}`}>{item.value.toLocaleString()}</p>
               </article>
@@ -209,12 +209,12 @@ export default function ExaminerDashboardPage() {
         )}
 
         <section aria-label="Available sections">
-          <h2 className="mb-5 text-xl font-bold">Management</h2>
+          <h2 className="eg-section-heading mb-5">Assessment Tools & Reviews</h2>
           <div className="grid gap-5 sm:grid-cols-2">
             {navigation.map((item) => (
               <article
                 key={item.href}
-                className="group flex min-h-52 flex-col rounded-xl border border-white/10 bg-slate-900 p-6 transition hover:border-blue-400/50 hover:bg-slate-800"
+                className="eg-dashboard-card group flex min-h-52 flex-col p-6 transition"
               >
                 <h2 className="text-lg font-bold transition group-hover:text-blue-400">
                   {item.title}
