@@ -201,7 +201,7 @@ export default function AdminDashboardPage() {
               <span className="eg-role-mark">EG</span><span>ExamGuard <span className="text-teal-300">AI</span></span>
             </Link>
             <p className="mt-1 text-sm text-slate-400">
-              Administrator Dashboard
+              Institutional Control Centre
             </p>
           </div>
           <button
@@ -217,7 +217,7 @@ export default function AdminDashboardPage() {
         <section className="mb-10">
           <p className="eg-eyebrow">ADMINISTRATION</p>
           <h1 className="eg-page-title">
-            Welcome, {user?.full_name || "Administrator"}
+            Platform oversight, {user?.full_name || "Administrator"}
           </h1>
           <p className="mt-2 text-slate-400">
             Oversee institutional accounts, examination operations, security controls, and platform-wide activity.
