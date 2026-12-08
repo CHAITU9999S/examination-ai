@@ -449,3 +449,144 @@ main.min-h-screen.bg-slate-950 [class*="rounded-xl"][class*="bg-slate-900"] {
 main.min-h-screen.bg-slate-950 h1,
 main.min-h-screen.bg-slate-950 h2,
 main.min-h-screen.bg-slate-950 h3 { color: #edf3f8; }
+
+
+/* ExamGuard UI system v2 — semantic actions, accessible controls and consistent data surfaces. */
+:root {
+  --eg-canvas: #08131f;
+  --eg-surface-1: #101e2d;
+  --eg-surface-2: #152638;
+  --eg-surface-3: #1b3043;
+  --eg-line: rgba(159, 180, 197, .19);
+  --eg-ink: #edf3f7;
+  --eg-ink-muted: #a7b7c5;
+  --eg-accent: #62aeb3;
+  --eg-accent-strong: #287f89;
+  --eg-success: #39b879;
+  --eg-warning: #e6aa43;
+  --eg-danger: #e36b70;
+  --eg-info: #68a8d8;
+  --eg-ai: #a58ad9;
+  --eg-security: #55b9ad;
+  --eg-control-radius: 11px;
+}
+body { color: var(--eg-ink); }
+button, a, input, select, textarea { transition-duration: .18s; }
+button, [role="button"], a[class*="bg-"] { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid #83cbd0;
+  outline-offset: 3px;
+}
+button:not(:disabled) { font-weight: 650; }
+button[class*="bg-blue-"], a[class*="bg-blue-"] {
+  border-color: rgba(104,168,216,.42);
+}
+button[class*="bg-green-"], button[class*="bg-emerald-"],
+a[class*="bg-green-"], a[class*="bg-emerald-"] {
+  border-color: rgba(57,184,121,.42);
+}
+button[class*="bg-amber-"], button[class*="bg-yellow-"],
+a[class*="bg-amber-"], a[class*="bg-yellow-"] {
+  border-color: rgba(230,170,67,.45);
+}
+button[class*="bg-red-"], button[class*="bg-rose-"],
+a[class*="bg-red-"], a[class*="bg-rose-"] {
+  border-color: rgba(227,107,112,.48);
+}
+button[class*="bg-violet-"], button[class*="bg-purple-"],
+a[class*="bg-violet-"], a[class*="bg-purple-"] {
+  border-color: rgba(165,138,217,.45);
+}
+button[class*="border-slate-"], button[class*="border-gray-"] {
+  background-color: rgba(38,57,75,.72);
+  color: #d8e3eb;
+}
+button[class*="text-red-"]:not([class*="bg-"]),
+a[class*="text-red-"]:not([class*="bg-"]) { color: #f19a9d; }
+button[class*="text-green-"]:not([class*="bg-"]),
+button[class*="text-emerald-"]:not([class*="bg-"]) { color: #83ddb0; }
+button[class*="text-amber-"]:not([class*="bg-"]),
+button[class*="text-yellow-"]:not([class*="bg-"]) { color: #f1c777; }
+
+/* Form controls: clear labels, consistent height, visible validation and disabled states. */
+input:not([type="checkbox"]):not([type="radio"]),
+select, textarea {
+  border-radius: var(--eg-control-radius);
+  border-color: var(--eg-line);
+  background-color: #0d1a28;
+  color: var(--eg-ink);
+}
+input:not([type="checkbox"]):not([type="radio"]):hover,
+select:hover, textarea:hover { border-color: rgba(126,170,190,.42); }
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"],
+input.border-red-500, select.border-red-500, textarea.border-red-500 {
+  border-color: var(--eg-danger) !important;
+  box-shadow: 0 0 0 3px rgba(227,107,112,.1);
+}
+input:disabled, select:disabled, textarea:disabled {
+  background: #111d29;
+  color: #8394a4;
+  cursor: not-allowed;
+}
+input[type="checkbox"], input[type="radio"] { accent-color: var(--eg-accent-strong); }
+label { color: #dce6ed; }
+fieldset { min-width: 0; border-color: var(--eg-line); }
+::placeholder { color: #8295a7; opacity: 1; }
+
+/* Data-heavy pages: reports, audit trails, question banks and examination tables. */
+table { border-color: var(--eg-line); }
+thead th { background: #1a2c3e; color: #c6d5df; }
+tbody tr:nth-child(even) { background: rgba(148,170,190,.025); }
+tbody tr:hover { background: rgba(98,174,179,.075); }
+td, th { border-bottom-color: rgba(159,180,197,.14); }
+caption { color: var(--eg-ink-muted); }
+[role="alert"], .text-red-300, .text-red-400 { --eg-status-tone: var(--eg-danger); }
+[role="status"] { color: var(--eg-ink-muted); }
+.eg-panel, .eg-dashboard-card, .eg-stat-card, .eg-shared-panel, .eg-exam-panel, .eg-exam-question {
+  border-color: var(--eg-line);
+}
+.eg-panel, .eg-dashboard-card, .eg-shared-panel {
+  box-shadow: 0 12px 30px rgba(0,0,0,.16);
+}
+.eg-panel:hover, .eg-dashboard-card:hover {
+  box-shadow: 0 16px 34px rgba(0,0,0,.2);
+}
+.eg-primary-action {
+  min-height: 44px;
+  border-radius: var(--eg-control-radius);
+  background: linear-gradient(135deg,#328b94,#236d7b);
+  color: #fff;
+}
+.eg-secondary-action {
+  min-height: 42px;
+  border-radius: var(--eg-control-radius);
+  border-color: var(--eg-line);
+  background: #1a2b3c;
+}
+.eg-danger-action {
+  min-height: 42px;
+  border-radius: var(--eg-control-radius);
+  border-color: rgba(227,107,112,.48);
+  background: rgba(132,45,52,.24);
+  color: #ffb1b3;
+}
+
+/* Compact semantic chips are readable on dark surfaces and do not rely on colour alone. */
+.eg-status-success { border:1px solid rgba(57,184,121,.3); background:rgba(57,184,121,.11); color:#91e0b8; }
+.eg-status-warning { border:1px solid rgba(230,170,67,.32); background:rgba(230,170,67,.11); color:#f3cf88; }
+.eg-status-danger { border:1px solid rgba(227,107,112,.34); background:rgba(227,107,112,.11); color:#ffb0b3; }
+.eg-status-info { border:1px solid rgba(104,168,216,.32); background:rgba(104,168,216,.11); color:#a9d1ef; }
+.eg-status-ai { border:1px solid rgba(165,138,217,.34); background:rgba(165,138,217,.12); color:#d1bdf2; }
+.eg-status-security { border:1px solid rgba(85,185,173,.34); background:rgba(85,185,173,.12); color:#a1e0d7; }
+.eg-status-neutral { border:1px solid var(--eg-line); background:rgba(148,170,190,.08); color:#bdcbd5; }
+
+/* Keep mobile controls usable without horizontal page overflow. */
+@media (max-width: 640px) {
+  button, a[class*="bg-"], .eg-primary-action, .eg-secondary-action, .eg-danger-action {
+    min-height: 42px;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+    font-size: 16px;
+  }
+  .eg-dashboard-card, .eg-panel, .eg-shared-panel { border-radius: 13px; }
+}
