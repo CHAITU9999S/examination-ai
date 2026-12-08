@@ -214,14 +214,10 @@ export default function AdminDashboardPage() {
       </header>
 
       <div className="mx-auto max-w-7xl px-6 py-10">
-        <section className="mb-10">
-          <p className="eg-eyebrow">ADMINISTRATION</p>
-          <h1 className="eg-page-title">
-            Platform oversight, {user?.full_name || "Administrator"}
-          </h1>
-          <p className="mt-2 text-slate-400">
-            Oversee institutional accounts, examination operations, security controls, and platform-wide activity.
-          </p>
+        <section className="eg-workspace-hero mb-10">
+          <p className="eg-role-kicker">INSTITUTIONAL ADMINISTRATION</p>
+          <h1 className="eg-workspace-title">Platform oversight</h1>
+          <p className="eg-workspace-subtitle">Welcome, {user?.full_name || "Administrator"}. Oversee institutional accounts, examination operations, security controls, and platform-wide activity.</p>
         </section>
 
         {error && (
