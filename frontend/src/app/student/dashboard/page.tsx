@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatISTDateTime } from "@/lib/utils";
+import { authService } from "@/services/authService";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TWELVE_HOURS = 12 * 60 * 60 * 1000;
@@ -135,7 +136,8 @@ export default function StudentDashboardPage() {
   }, [getHeaders, router]);
   useEffect(() => { loadDashboard(); }, [loadDashboard]);
   function logout() {
-    localStorage.removeItem("examguard_access_token"); localStorage.removeItem("examguard_user"); router.replace("/login");
+    authService.logout();
+    router.replace("/login");
   }
   const available = useMemo(() => sortByDate(exams.filter(exam => exam.category === "available"), "start_time", "asc"), [exams]);
   const upcoming = useMemo(() => sortByDate(exams.filter(exam => exam.category === "upcoming"), "start_time", "asc"), [exams]);
