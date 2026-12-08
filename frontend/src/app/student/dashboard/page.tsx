@@ -197,8 +197,10 @@ export default function StudentDashboardPage() {
       </div></header>
       <div className="mx-auto max-w-7xl px-6 py-10">
         {loading ? <p className="py-16 text-center text-slate-400">Loading your dashboard...</p> : <>
-          <section><h1 className="text-3xl font-bold">Welcome, {student?.full_name || "Student"}</h1>
-            <p className="mt-2 text-slate-400">View your assigned examinations, schedules, progress, and published results.</p>
+          <section className="eg-workspace-hero">
+            <p className="eg-role-kicker">CANDIDATE WORKSPACE</p>
+            <h1 className="eg-workspace-title">Examination desk</h1>
+            <p className="eg-workspace-subtitle">Welcome, {student?.full_name || "Candidate"}. Review your examination schedule, enter available assessments, and track published outcomes.</p>
             {student && <div className="mt-5 rounded-xl border border-white/10 bg-slate-900/65 p-5"><p className="font-semibold">{student.full_name}</p><p className="mt-1 text-sm text-slate-400">{student.email}</p><p className="mt-1 text-xs capitalize text-blue-400">{student.role}</p></div>}
           </section>
           {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">{error}</div>}
