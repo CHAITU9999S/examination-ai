@@ -13,7 +13,7 @@ export default function AccountTokenRefresh() {
   const router = useRouter();
 
   useEffect(() => {
-    const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\\/+$/, "");
+    const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
     let checking = false;
     const checkSession = async () => {
       if (checking) return;
