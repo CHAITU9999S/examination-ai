@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { formatISTDateTime } from "@/lib/utils";
 import AdminSectionNavigation from "../../components/AdminSectionNavigation";
+import { getExactScoreStyle } from "@/lib/report-visuals";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
