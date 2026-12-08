@@ -75,6 +75,13 @@ const navigationGroups: NavigationGroup[] = [
     ],
   },
   {
+    title: "Proctoring Review",
+    description: "Review suspicious activity and pause/resume records for examinations created by your account.",
+    slug: "proctoring-review",
+    href: "/staff/proctoring",
+    items: [],
+  },
+  {
     title: "Unblock Examination",
     description: "Review blocked examination attempts, inspect the shared proctoring report, and decide whether candidates may resume.",
     slug: "unblock-examination",
