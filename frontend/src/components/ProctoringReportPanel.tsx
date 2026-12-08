@@ -4,6 +4,7 @@ import Image from "next/image";
 
 import { useEffect, useState } from "react";
 import { formatISTDateTime } from "@/lib/utils";
+import { getExactScoreStyle, getReviewTone, getReviewToneClass } from "@/lib/report-visuals";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -81,11 +82,11 @@ function pauseDurationText(events: ProctorEvent[], index: number): string {
   return `${seconds}s`;
 }
 
-function Metric({ label, value, detail }: { label: string; value: string | number; detail?: string }) {
+function Metric({ label, value, detail, valueStyle }: { label: string; value: string | number; detail?: string; valueStyle?: React.CSSProperties }) {
   return (
     <div className="rounded-xl bg-slate-800 p-4">
       <p className="text-xs text-slate-400">{label}</p>
-      <p className="mt-1 text-2xl font-bold tabular-nums">{value}</p>
+      <p className="mt-1 inline-block rounded-md px-1.5 py-0.5 text-2xl font-bold tabular-nums" style={valueStyle}>{value}</p>
       {detail && <p className="mt-1 text-xs text-slate-500">{detail}</p>}
     </div>
   );
@@ -216,7 +217,7 @@ export default function ProctoringReportPanel({ sessionId }: { sessionId: number
       {history && (
         <>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Metric label="Suspicion score" value={`${suspicion.toFixed(0)} / 100`} detail={suspicion > 60 ? "High suspicion (>60)" : "Score recorded by the server"} />
+            <Metric label="Suspicion score" value={`${suspicion.toFixed(0)} / 100`} valueStyle={getExactScoreStyle(suspicion, 100)} detail={suspicion > 60 ? "High suspicion (>60)" : "Score recorded by the server"} />
             <Metric label="Total recorded events" value={history.total_events ?? events.length} />
             <Metric label="Tab-switch threshold" value={history.tab_switch_threshold ?? "Not configured"} detail={history.auto_flagged ? "Automatic tab-switch flag triggered" : "No automatic tab-switch flag"} />
             {metrics.map((metric) => <Metric key={metric.label} label={metric.label} value={metric.value} />)}
@@ -244,7 +245,7 @@ export default function ProctoringReportPanel({ sessionId }: { sessionId: number
               <div className="mt-3 space-y-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Decision audit history</p>
                 {history.integrity_decision_history.map((item, index) => (
-                  <div key={`${item.decided_at || "decision"}-${index}`} className="rounded-lg border border-white/5 bg-slate-900/70 p-3 text-xs">
+                  <div key={`${item.decided_at || "decision"}-${index}`} className={`rounded-lg border p-3 text-xs ${getReviewToneClass(item.decision === "disqualify" ? "negative" : "positive")}`}>
                     <p className={item.decision === "disqualify" ? "font-semibold text-red-300" : "font-semibold text-emerald-300"}>{item.decision === "disqualify" ? "Disqualified" : "Passed"} · {item.decided_by_name || "Staff"}</p>
                     {item.reason && <p className="mt-1 text-slate-300">{item.reason}</p>}
                     <p className="mt-1 text-slate-500">{dateText(item.decided_at)}</p>
@@ -272,12 +273,12 @@ export default function ProctoringReportPanel({ sessionId }: { sessionId: number
           ) : (
             <div className="mt-3 max-h-96 space-y-2 overflow-y-auto">
               {events.map((event, index) => (
-                <article key={event.event_id} className="rounded-lg border border-white/5 bg-slate-800 p-3">
+                <article key={event.event_id} className={`rounded-lg border p-3 ${getReviewToneClass(getReviewTone(event.event_type, event.description))}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold capitalize">{event.event_type.replaceAll("_", " ")}</p>
                     <time className="text-xs text-slate-500">{dateText(event.created_at)}</time>
                   </div>
-                  <p className="mt-1 text-sm text-slate-300">{event.description || "No additional description."}</p>
+                  <p className={`mt-2 rounded-lg border p-3 text-sm ${getReviewToneClass(getReviewTone(event.event_type, event.description))}`}>{event.description || "No additional description."}</p>
                   {(event.event_type === "network_disconnect" || event.event_type === "manual_pause") && (
                     <p className="mt-1 text-xs font-medium text-amber-200">
                       Pause duration: {pauseDurationText(events, index)}
