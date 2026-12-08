@@ -7,6 +7,16 @@ import StudentReportImage from "@/components/StudentReportImage";
 
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+function getAnswerScoreStyle(awarded:number|null|undefined,maximum:number,negative:number|null|undefined):React.CSSProperties{
+ if(awarded===null||awarded===undefined)return {backgroundColor:"#1b2938",borderColor:"#526273",color:"#edf3f7"};
+ const minimum=-Math.abs(Number(negative??0));
+ const range=Math.max(0.0001,Number(maximum)-minimum);
+ const ratio=Math.max(0,Math.min(1,(Number(awarded)-minimum)/range));
+ const start=[105,32,42],end=[20,83,45];
+ const rgb=start.map((value,index)=>Math.round(value+(end[index]-value)*ratio));
+ return {backgroundColor:`rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`,borderColor:ratio<0.5?"rgba(248,113,113,.55)":"rgba(74,222,128,.55)",color:"#f8fafc"};
+}
+
 
 interface QuestionResult {
   question_id: number;
@@ -14,6 +24,7 @@ interface QuestionResult {
   question_type?: string;
   student_answer?: string | null;
   student_selected_options?: string[];
+  options?: string[];
   correct_answer?: string | null;
   correct_options?: string[];
   question_image_url?: string | null;
@@ -360,9 +371,15 @@ export default function StudentResultDetailPage() {
                       <p className="mt-1 text-xl font-bold tabular-nums text-emerald-300">{currentQuestion.awarded_marks} / {currentQuestion.maximum_marks}</p>
                     </div>
                   </div>
+                  {currentQuestion.options?.length ? (
+                    <div className="mt-5 space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Answer options</p>
+                      {currentQuestion.options.map((option,index)=>{const correct=currentQuestion.correct_options?.includes(option)??false;const selected=currentQuestion.student_selected_options?.includes(option)??false;const state=correct?"border-emerald-500/70 bg-emerald-900/65 text-emerald-50":selected?"border-rose-500/70 bg-rose-950/75 text-rose-50":"border-white/10 bg-slate-800 text-slate-300";const label=correct?(selected?"Correct · Selected":"Correct answer"):selected?"Wrong selection":"";return <div key={index} className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${state}`}><span>{option}</span>{label&&<span className="rounded-full bg-black/20 px-2.5 py-1 text-xs font-bold">{label}</span>}</div>})}
+                    </div>
+                  ) : null}
                   <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-lg border border-white/10 bg-slate-800 p-4">
-                      <p className="text-xs font-semibold text-slate-400">Your submitted answer</p>
+                    <div className="rounded-lg border p-4" style={["short_answer","long_answer"].includes(currentQuestion.question_type||"")?getAnswerScoreStyle(currentQuestion.awarded_marks,currentQuestion.maximum_marks,currentQuestion.negative_marks):undefined}>
+                      <p className="text-xs font-semibold">Your submitted answer</p>
                       {currentQuestion.student_selected_options !== undefined ? (
                         currentQuestion.student_selected_options.length > 0 ? (
                           <ul className="mt-2 list-inside list-disc space-y-1 text-sm text-slate-200">
@@ -376,8 +393,8 @@ export default function StudentResultDetailPage() {
                       )}
                       {currentQuestion.student_answer_image_url && <StudentReportImage url={currentQuestion.student_answer_image_url} alt="Your submitted answer image" />}
                     </div>
-                    <div className="rounded-lg border border-emerald-400/20 bg-emerald-500/5 p-4">
-                      <p className="text-xs font-semibold text-emerald-300">Expected / correct answer</p>
+                    <div className="rounded-lg border border-slate-500/35 bg-slate-800/85 p-4">
+                      <p className="text-xs font-semibold text-slate-300">Expected / correct answer</p>
                       {currentQuestion.correct_options && currentQuestion.correct_options.length > 0 ? (
                         <ul className="mt-2 list-inside list-disc space-y-1 text-sm text-slate-200">
                           {currentQuestion.correct_options.map((option, index) => <li key={index}>{option}</li>)}
