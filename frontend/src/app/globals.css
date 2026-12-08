@@ -388,3 +388,44 @@ body {
   .eg-exam-hall .eg-exam-question { min-height: 360px; }
   .eg-login-shell { padding: 1rem; }
 }
+
+
+/* Live examination counters use the same restrained institutional visual system. */
+.eg-proctoring-counter-bar {
+  border-bottom: 1px solid rgba(148,170,190,.12);
+  background: rgba(11,24,37,.88);
+}
+.eg-proctoring-counter {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: .48rem;
+  border: 1px solid rgba(126,164,181,.2);
+  border-radius: 999px;
+  padding: .38rem .78rem;
+  background: linear-gradient(145deg,rgba(24,45,62,.96),rgba(16,31,46,.98));
+  color: #b9c9d5;
+  font-size: .76rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.eg-proctoring-counter strong { color: #e6f0f4; font-weight: 800; }
+.eg-proctoring-counter-dot {
+  width: 7px; height: 7px; flex: none; border-radius: 50%;
+  background: #75b7b6; box-shadow: 0 0 0 3px rgba(117,183,182,.12);
+}
+.eg-shared-operations {
+  --eg-role-accent: #83b7c4;
+  min-height: 100vh;
+  background: linear-gradient(180deg,#091421 0%,#0a1420 58%,#08111c 100%);
+}
+.eg-shared-operations .eg-shared-panel {
+  border: 1px solid rgba(148,170,190,.16);
+  border-radius: 16px;
+  background: linear-gradient(145deg,rgba(22,39,57,.97),rgba(13,26,40,.99));
+  box-shadow: 0 12px 30px rgba(0,0,0,.17);
+}
+@media(max-width:640px) {
+  .eg-proctoring-counter-bar { gap: .45rem; }
+  .eg-proctoring-counter { font-size: .7rem; padding: .34rem .62rem; }
+}
