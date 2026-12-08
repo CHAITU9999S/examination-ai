@@ -278,7 +278,7 @@ export default function LoginPage() {
           </button>
 
           <p className="mt-6 text-center text-sm text-slate-400">
-            Are you a new student?{" "}
+            New candidate?{" "}
             <Link
               href="/register"
               className="font-semibold text-blue-400 hover:text-blue-300"
@@ -289,7 +289,7 @@ export default function LoginPage() {
         </form>
 
         <p className="mt-6 text-center text-xs text-slate-500">
-          Secure access for students, examiners, and administrators.
+          Secure access for candidates, examiners, and administrators.
         </p>
 
         <div className="mt-6 text-center">
