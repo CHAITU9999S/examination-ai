@@ -4,7 +4,7 @@ import Image from "next/image";
 
 import { useEffect, useState } from "react";
 import { formatISTDateTime } from "@/lib/utils";
-import { getExactScoreStyle, getReviewTone, getReviewToneClass } from "@/lib/report-visuals";
+import { getRiskScoreStyle, getReviewTone, getReviewToneClass } from "@/lib/report-visuals";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -217,7 +217,7 @@ export default function ProctoringReportPanel({ sessionId }: { sessionId: number
       {history && (
         <>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Metric label="Suspicion score" value={`${suspicion.toFixed(0)} / 100`} valueStyle={getExactScoreStyle(suspicion, 100)} detail={suspicion > 60 ? "High suspicion (>60)" : "Score recorded by the server"} />
+            <Metric label="Suspicion score" value={`${suspicion.toFixed(0)} / 100`} valueStyle={getRiskScoreStyle(suspicion, 100)} detail={suspicion > 60 ? "High suspicion (>60)" : "Score recorded by the server"} />
             <Metric label="Total recorded events" value={history.total_events ?? events.length} />
             <Metric label="Tab-switch threshold" value={history.tab_switch_threshold ?? "Not configured"} detail={history.auto_flagged ? "Automatic tab-switch flag triggered" : "No automatic tab-switch flag"} />
             {metrics.map((metric) => <Metric key={metric.label} label={metric.label} value={metric.value} />)}
