@@ -1,4 +1,5 @@
 "use client";
+import type { CSSProperties } from "react";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -6,7 +7,7 @@ import { useParams, useRouter } from "next/navigation";
 import StudentReportImage from "@/components/StudentReportImage";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-function getAnswerScoreStyle(awarded:number|null|undefined,maximum:number,negative:number|null|undefined):React.CSSProperties{
+function getAnswerScoreStyle(awarded:number|null|undefined,maximum:number,negative:number|null|undefined):CSSProperties{
  if(awarded===null||awarded===undefined)return {backgroundColor:"#1b2938",borderColor:"#526273",color:"#edf3f7"};
  const minimum=-Math.abs(Number(negative??0));
  const range=Math.max(0.0001,Number(maximum)-minimum);
@@ -159,7 +160,7 @@ export default function StudentAssignedPaperReportPage() {
                     {question.options.map((option, optionIndex) => {const correct=question.correct_options.includes(option);const selected=question.student_selected_options?.includes(option)??false;const state=correct?"border-emerald-500/70 bg-emerald-900/65 text-emerald-50":selected?"border-rose-500/70 bg-rose-950/75 text-rose-50":"border-white/10 bg-slate-800 text-slate-300";const label=correct?(selected?"Correct · Selected":"Correct answer"):selected?"Wrong selection":"";return <div key={optionIndex} className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${state}`}><span>{option}</span>{label&&<span className="rounded-full bg-black/20 px-2.5 py-1 text-xs font-bold">{label}</span>}</div>})}
                   </div>}
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-lg border p-3" style={["short_answer","long_answer"].includes(question.question_type)?getAnswerScoreStyle(question.awarded_marks,question.maximum_marks,question.negative_marks):undefined}>
+                    <div className="rounded-lg border p-3" style={["short_answer","long_answer"].includes(question.question_type)&&question.student_answer?.trim()?getAnswerScoreStyle(question.awarded_marks,question.maximum_marks,question.negative_marks):undefined}>
                       <p className="text-xs font-semibold">Your answer</p>
                       <p className="mt-2 whitespace-pre-wrap text-sm text-slate-200">{question.student_selected_options?.length ? question.student_selected_options.join(", ") : question.student_answer?.trim() || (question.student_answer_image_url ? "Image answer submitted" : "Not attempted")}</p>
                       {question.student_answer_image_url && <StudentReportImage url={question.student_answer_image_url} alt="Your submitted answer image" />}
