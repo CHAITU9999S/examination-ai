@@ -173,7 +173,12 @@ export default function ExaminerDashboardPage() {
 
       <div className="mx-auto max-w-7xl px-6 py-10">
         <section aria-label="Examination Overview" className="mb-10">
-          <h2 className="mb-5 text-xl font-bold">Examination Overview</h2>
+          <div className="eg-workspace-hero mb-6">
+            <p className="eg-role-kicker">EXAMINER WORKSPACE</p>
+            <h1 className="eg-workspace-title">Examination operations</h1>
+            <p className="eg-workspace-subtitle">Prepare assessments, coordinate candidate activity, evaluate submissions, and maintain examination integrity from one professional workspace.</p>
+          </div>
+          <h2 className="eg-section-heading mb-5">My Assessment Overview</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               { label: "All Question Banks", value: overview.allQuestionBanks, countColor: "text-cyan-300" },
@@ -190,13 +195,8 @@ export default function ExaminerDashboardPage() {
           <p className="mt-3 text-xs text-slate-500">An evaluation is counted as completed only when results have been published for every currently assigned student in that examination.</p>
         </section>
 
-        <section className="mb-10">
-          <p className="text-sm font-semibold uppercase tracking-widest text-blue-400">
-            Examiner workspace
-          </p>
-          <h1 className="mt-3 text-3xl font-bold">
-            Welcome, {examiner?.full_name || "Examiner"}
-          </h1>
+        <section className="mb-10 rounded-xl border border-white/10 bg-slate-900/60 px-5 py-4">
+          <p className="text-sm font-semibold text-slate-200">Signed in as {examiner?.full_name || "Examiner"}</p>
           {examiner?.department && (
             <p className="eg-workspace-subtitle">Department: {examiner.department}</p>
           )}
