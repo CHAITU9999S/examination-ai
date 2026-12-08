@@ -32,11 +32,6 @@ const navigation = [
     href: "/examiner/results",
   },
   {
-    title: "Student Tracking",
-    description: "View students and the examinations assigned by your account.",
-    href: "/admin/performance?from=examinations",
-  },
-  {
     title: "Proctoring Review",
     description: "Review flagged sessions, proctoring events, and the separate pause and resume history.",
     href: "/staff/proctoring",
