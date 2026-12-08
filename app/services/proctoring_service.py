@@ -563,10 +563,10 @@ def get_proctoring_history_for_staff(
         session.exam_id,
     )
 
-    if role == "examiner" and exam.created_by != current_user.id:
+    if exam.created_by != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only review proctoring records for your own exams.",
+            detail="You can only review proctoring records for examinations you created.",
         )
 
     events = db.query(ProctorEvent).filter(
