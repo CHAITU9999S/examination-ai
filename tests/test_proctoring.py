@@ -514,8 +514,9 @@ def test_event_history_is_available_to_examiner_or_admin(
         is_active=True,
     )
 
-    data["exam"].created_by = admin.id
     db_session.add(admin)
+    db_session.flush()
+    data["exam"].created_by = admin.id
     db_session.commit()
     db_session.refresh(admin)
 
@@ -548,8 +549,9 @@ def test_suspicious_movement_session_is_listed_for_human_review(
         role="admin",
         is_active=True,
     )
-    data["exam"].created_by = admin.id
     db_session.add(admin)
+    db_session.flush()
+    data["exam"].created_by = admin.id
     db_session.commit()
     db_session.refresh(admin)
 
@@ -636,8 +638,9 @@ def test_zero_tab_switch_threshold_disables_auto_flag(
         role="admin",
         is_active=True,
     )
-    data["exam"].created_by = admin.id
     db_session.add(admin)
+    db_session.flush()
+    data["exam"].created_by = admin.id
     db_session.commit()
     db_session.refresh(admin)
 
@@ -673,8 +676,9 @@ def test_positive_tab_switch_threshold_flags_session(
         role="admin",
         is_active=True,
     )
-    data["exam"].created_by = admin.id
     db_session.add(admin)
+    db_session.flush()
+    data["exam"].created_by = admin.id
     db_session.commit()
     db_session.refresh(admin)
 
@@ -762,8 +766,9 @@ def test_admin_can_list_flagged_sessions_without_webcam_snapshots(
         role="admin",
         is_active=True,
     )
-    data["exam"].created_by = admin.id
     db_session.add(admin)
+    db_session.flush()
+    data["exam"].created_by = admin.id
     db_session.commit()
     db_session.refresh(admin)
 
@@ -826,8 +831,9 @@ def test_event_triggered_snapshot_is_stored_and_staff_can_review_it(
         role="admin",
         is_active=True,
     )
-    data["exam"].created_by = admin.id
     db_session.add(admin)
+    db_session.flush()
+    data["exam"].created_by = admin.id
     db_session.commit()
     db_session.refresh(admin)
 
@@ -933,8 +939,9 @@ def test_admin_can_record_audited_integrity_decision_without_changing_marks(
         role="admin",
         is_active=True,
     )
-    data["exam"].created_by = admin.id
     db_session.add(admin)
+    db_session.flush()
+    data["exam"].created_by = admin.id
     db_session.commit()
     db_session.refresh(admin)
 
@@ -970,8 +977,9 @@ def test_disqualification_requires_a_reason(
         role="admin",
         is_active=True,
     )
-    data["exam"].created_by = admin.id
     db_session.add(admin)
+    db_session.flush()
+    data["exam"].created_by = admin.id
     db_session.commit()
     db_session.refresh(admin)
     from app.auth import create_access_token
