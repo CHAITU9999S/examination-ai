@@ -235,3 +235,156 @@ body {
 [class~="hover:bg-blue-500"]:hover, [class~="hover:bg-cyan-500"]:hover { background-color: #2c91a4; }
 [class~="border-blue-400"], [class~="border-cyan-400"] { border-color: rgba(94,196,201,.45); }
 [class~="ring-blue-300"] { --tw-ring-color: rgba(94,196,201,.7); }
+
+
+/* Role-aware visual language: one secure product, three distinct professional workspaces. */
+.eg-workspace {
+  --eg-role-accent: #83b7c4;
+  --eg-role-accent-soft: rgba(94, 170, 184, .13);
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 88% 0%, var(--eg-role-accent-soft), transparent 34rem),
+    linear-gradient(180deg, #091421 0%, #0a1420 58%, #08111c 100%);
+}
+.eg-admin-workspace {
+  --eg-role-accent: #9bb8d2;
+  --eg-role-accent-soft: rgba(112, 151, 188, .13);
+}
+.eg-examiner-workspace {
+  --eg-role-accent: #c5ad82;
+  --eg-role-accent-soft: rgba(177, 142, 87, .13);
+}
+.eg-student-workspace {
+  --eg-role-accent: #83c0ae;
+  --eg-role-accent-soft: rgba(82, 164, 139, .13);
+}
+.eg-workspace .eg-workspace-header {
+  border-bottom-color: rgba(153, 177, 197, .16);
+  background: rgba(8, 19, 31, .94);
+}
+.eg-workspace .eg-role-mark {
+  border-color: color-mix(in srgb, var(--eg-role-accent) 36%, transparent);
+  background: var(--eg-role-accent-soft);
+  color: var(--eg-role-accent);
+}
+.eg-workspace .eg-role-kicker,
+.eg-workspace .eg-eyebrow { color: var(--eg-role-accent); }
+.eg-workspace .eg-workspace-hero {
+  border: 1px solid color-mix(in srgb, var(--eg-role-accent) 25%, transparent);
+  border-left: 3px solid var(--eg-role-accent);
+  border-radius: 17px;
+  padding: clamp(1.35rem, 3vw, 2.1rem);
+  background: linear-gradient(115deg, var(--eg-role-accent-soft), rgba(17, 31, 46, .96) 58%, rgba(11, 22, 35, .98));
+  box-shadow: 0 18px 42px rgba(0, 0, 0, .18);
+}
+.eg-workspace .eg-workspace-title {
+  margin-top: .55rem;
+  color: #f1f5f8;
+  font-size: clamp(1.65rem, 3.2vw, 2.4rem);
+  font-weight: 800;
+  letter-spacing: -.04em;
+  line-height: 1.14;
+}
+.eg-workspace .eg-workspace-subtitle {
+  margin-top: .65rem;
+  max-width: 58rem;
+  color: #a9b8c6;
+  font-size: .94rem;
+  line-height: 1.75;
+}
+.eg-workspace .eg-stat-card,
+.eg-workspace .eg-dashboard-card,
+.eg-workspace .eg-panel {
+  border-color: rgba(148, 170, 190, .16);
+  background: linear-gradient(145deg, rgba(22, 39, 57, .97), rgba(13, 26, 40, .99));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .17);
+}
+.eg-workspace .eg-dashboard-card:hover,
+.eg-workspace .eg-panel:hover {
+  border-color: color-mix(in srgb, var(--eg-role-accent) 35%, transparent);
+}
+.eg-workspace a[class*="bg-cyan-600"],
+.eg-workspace a[class*="bg-blue-600"] {
+  border: 1px solid color-mix(in srgb, var(--eg-role-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--eg-role-accent) 25%, #163144);
+  color: #f4f8fa;
+}
+.eg-workspace a[class*="bg-cyan-600"]:hover,
+.eg-workspace a[class*="bg-blue-600"]:hover {
+  background: color-mix(in srgb, var(--eg-role-accent) 38%, #163144);
+}
+.eg-workspace .eg-candidate-identity {
+  border-color: rgba(131, 192, 174, .2);
+  background: rgba(12, 32, 34, .56);
+}
+.eg-workspace .eg-section-heading { color: #edf3f7; }
+
+/* Candidate examination hall: quiet surfaces, high legibility, no dashboard-style decoration. */
+.eg-exam-hall {
+  min-height: 100vh;
+  background: #080f18;
+  color: #e8eef5;
+}
+.eg-exam-hall .eg-exam-topbar {
+  border-bottom: 1px solid rgba(148, 170, 190, .2);
+  background: rgba(10, 23, 35, .97);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .22);
+  backdrop-filter: blur(14px);
+}
+.eg-exam-hall .eg-exam-question,
+.eg-exam-hall .eg-exam-panel {
+  border: 1px solid rgba(148, 170, 190, .18);
+  border-radius: 15px;
+  background: #111f2e;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, .17);
+}
+.eg-exam-hall .eg-exam-question { min-height: 430px; }
+.eg-exam-hall input:not([type="checkbox"]):not([type="radio"]),
+.eg-exam-hall textarea,
+.eg-exam-hall select {
+  background: #0d1a27;
+  border-color: rgba(148, 170, 190, .24);
+}
+.eg-exam-hall button:focus-visible,
+.eg-exam-hall a:focus-visible { outline-color: #80c8c2; }
+.eg-exam-hall .eg-exam-topbar p { line-height: 1.4; }
+
+/* Sign-in and candidate registration share a formal access experience. */
+.eg-login-shell {
+  min-height: 100vh;
+  padding: clamp(1.25rem, 4vw, 3rem);
+  background:
+    radial-gradient(ellipse at 14% 12%, rgba(42, 117, 130, .2), transparent 34rem),
+    radial-gradient(ellipse at 88% 90%, rgba(74, 111, 133, .1), transparent 30rem),
+    #08111d;
+}
+.eg-login-shell > .grid { margin-inline: auto; }
+.eg-login-aside {
+  border-color: rgba(119, 181, 185, .2);
+  background:
+    linear-gradient(145deg, rgba(25, 76, 88, .32), rgba(14, 29, 44, .88)),
+    repeating-linear-gradient(135deg, transparent 0 28px, rgba(160, 194, 202, .018) 29px 30px);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, .18);
+}
+.eg-login-panel {
+  border-color: rgba(148, 170, 190, .2);
+  background: linear-gradient(150deg, rgba(20, 37, 54, .99), rgba(10, 22, 35, .99));
+  box-shadow: 0 26px 72px rgba(0, 0, 0, .34);
+}
+.eg-login-shell input:not([type="checkbox"]):not([type="radio"]) {
+  min-height: 48px;
+  background: #0c1926;
+  border-color: rgba(148, 170, 190, .24);
+}
+.eg-login-shell input:focus { border-color: #6fb6bb; box-shadow: 0 0 0 3px rgba(94, 196, 201, .13); }
+.eg-login-shell button[type="submit"] {
+  min-height: 48px;
+  background: linear-gradient(135deg, #267f8c, #1a5f70);
+  box-shadow: 0 7px 18px rgba(25, 106, 121, .22);
+}
+.eg-login-shell button[type="submit"]:hover { filter: brightness(1.12); }
+@media (max-width: 640px) {
+  .eg-workspace .eg-workspace-hero { border-radius: 14px; }
+  .eg-exam-hall .eg-exam-question { min-height: 360px; }
+  .eg-login-shell { padding: 1rem; }
+}
