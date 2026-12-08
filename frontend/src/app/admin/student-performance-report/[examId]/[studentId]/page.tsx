@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import AdminSectionNavigation from "../../../components/AdminSectionNavigation";
 import ProctoringReportPanel from "@/components/ProctoringReportPanel";
+import { getExactScoreStyle, getReviewTone, getReviewToneClass } from "@/lib/report-visuals";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 function getAnswerScoreStyle(awarded:number|null|undefined,maximum:number,negative:number|null|undefined):CSSProperties{
