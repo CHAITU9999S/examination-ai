@@ -105,7 +105,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-12 text-white">
+    <main className="eg-login-shell flex min-h-screen items-center justify-center px-4 py-12 text-white">
       <div className="w-full max-w-lg">
         <div className="mb-8 text-center">
           <Link href="/" className="text-3xl font-bold tracking-tight">
@@ -113,17 +113,17 @@ export default function RegisterPage() {
           </Link>
 
           <h1 className="mt-8 text-3xl font-bold">
-            Student Registration
+            Candidate Registration
           </h1>
 
           <p className="mt-2 text-slate-400">
-            Create your student account to access online examinations.
+            Create your candidate account to access assigned examinations and published results.
           </p>
         </div>
 
         <form
           onSubmit={handleRegister}
-          className="rounded-2xl border border-white/10 bg-slate-900 p-7 shadow-2xl"
+          className="eg-login-panel p-7 sm:p-8"
         >
           {error && (
             <div
