@@ -300,7 +300,6 @@ export default function LoginPage() {
             ← Back to Home
           </Link>
         </div>
-      </div>
       <aside className="eg-login-aside hidden p-8 lg:block">
         <p className="eg-role-kicker">EXAMGUARD AI · SECURE ACCESS</p>
         <h2 className="mt-4 text-3xl font-extrabold leading-tight text-white">The examination environment starts here.</h2>
@@ -319,6 +318,7 @@ export default function LoginPage() {
         </div>
         <p className="mt-8 text-xs text-slate-500">Authorized access only · Activity may be recorded for account security</p>
       </aside>
+      </div>
     </main>
   );
 }
