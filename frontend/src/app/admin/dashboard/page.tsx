@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { authService } from "@/services/authService";
 
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -182,8 +183,7 @@ export default function AdminDashboardPage() {
   }, [router]);
 
   function handleLogout() {
-    localStorage.removeItem("examguard_access_token");
-    localStorage.removeItem("examguard_user");
+    authService.logout();
     router.replace("/login");
   }
 
