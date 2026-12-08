@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { formatISTDateTime } from "@/lib/utils";
+import { getExactScoreStyle, getReviewTone, getReviewToneClass } from "@/lib/report-visuals";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -357,7 +358,7 @@ export default function StaffProctoringReviewPage() {
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   <div className="rounded-lg bg-slate-800 p-4">
                     <p className="text-xs text-slate-400">Suspicion score</p>
-                    <p className="mt-1 text-2xl font-bold">{selected.suspicion_score.toFixed(0)} / 100</p>
+                    <p className="mt-1 inline-block rounded-md px-2 py-1 text-2xl font-bold" style={getExactScoreStyle(selected.suspicion_score, 100)}>{selected.suspicion_score.toFixed(0)} / 100</p>
                   </div>
                   <div className="rounded-lg bg-slate-800 p-4">
                     <p className="text-xs text-slate-400">Tab switches</p>
@@ -385,13 +386,13 @@ export default function StaffProctoringReviewPage() {
                         <thead><tr className="border-b border-white/10 text-xs text-slate-400"><th className="px-3 py-2">Reason</th><th className="px-3 py-2">Paused at</th><th className="px-3 py-2">Resumed at</th><th className="px-3 py-2">Duration</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Details</th></tr></thead>
                         <tbody>
                           {pauseReportRows.map((row, index) => (
-                            <tr key={`${row.startedAt || "pause"}-${index}`} className="border-b border-white/5 last:border-0 align-top">
+                            <tr key={`${row.startedAt || "pause"}-${index}`} className={`border-b border-white/5 last:border-0 align-top ${getReviewToneClass(getReviewTone(row.reason, row.status, row.detail))}`}>
                               <td className="px-3 py-3 font-medium">{row.reason}</td>
                               <td className="px-3 py-3 whitespace-nowrap text-slate-300">{formatDate(row.startedAt)}</td>
                               <td className="px-3 py-3 whitespace-nowrap text-slate-300">{formatDate(row.endedAt)}</td>
                               <td className="px-3 py-3 whitespace-nowrap text-slate-300">{row.durationSeconds == null ? "—" : `${Math.floor(row.durationSeconds / 60)}m ${row.durationSeconds % 60}s`}</td>
-                              <td className="px-3 py-3 text-slate-300">{row.status}</td>
-                              <td className="px-3 py-3 text-slate-300">{row.detail}</td>
+                              <td className="px-3 py-3 font-semibold">{row.status}</td>
+                              <td className="px-3 py-3"><div className={`rounded-md border p-2 ${getReviewToneClass(getReviewTone(row.reason, row.status, row.detail))}`}>{row.detail}</div></td>
                             </tr>
                           ))}
                         </tbody>
@@ -409,7 +410,7 @@ export default function StaffProctoringReviewPage() {
                             <span className="font-medium capitalize">{event.event_type.replaceAll("_", " ")}</span>
                             <time className="text-xs text-slate-400">{formatDate(event.created_at)}</time>
                           </div>
-                          <p className="mt-1 text-sm text-slate-300">{event.description || "No additional reason recorded."}</p>
+                          <p className={`mt-2 rounded-lg border p-3 text-sm ${getReviewToneClass(getReviewTone(event.event_type, event.description))}`}>{event.description || "No additional reason recorded."}</p>
                         </li>
                       ))}
                     </ol>
@@ -438,7 +439,7 @@ export default function StaffProctoringReviewPage() {
                                   <span className="font-medium capitalize">{event.event_type.replaceAll("_", " ")}</span>
                                   <time className="text-xs text-slate-400">{formatDate(event.created_at)}</time>
                                 </div>
-                                <p className="mt-2 text-sm text-slate-300"><span className="font-medium text-slate-200">Reason/details:</span> {event.description || "No additional description was recorded."}</p>
+                                <p className={`mt-2 rounded-lg border p-3 text-sm ${getReviewToneClass(getReviewTone(event.event_type, event.description))}`}><span className="font-medium">Reason/details:</span> {event.description || "No additional description was recorded."}</p>
                                 <p className="mt-2 text-xs text-slate-500">Suspicion points: {event.suspicion_points ?? 0} · Cumulative score: {event.cumulative_suspicion_score ?? 0}</p>
                                 {event.snapshot_data && (
                                   <div className="mt-3">
