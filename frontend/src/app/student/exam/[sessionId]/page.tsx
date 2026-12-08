@@ -1886,7 +1886,9 @@ export default function StudentExamPage() {
         <section aria-label="Proctoring activity limits" className="eg-proctoring-counter-bar mx-auto flex w-full max-w-none flex-wrap items-center gap-2 px-3 py-3 sm:px-5">
           {[
             { key: "gaze_away", label: "Gaze", events: ["gaze_away"] },
-            { key: "tab_switch", label: "Tab", events: ["tab_switch", "window_blur", "fullscreen_exit"] },
+            { key: "tab_switch", label: "Tab", events: ["tab_switch"] },
+            { key: "window_blur", label: "Window Focus", events: ["window_blur"] },
+            { key: "fullscreen_exit", label: "Fullscreen", events: ["fullscreen_exit"] },
             { key: "face_not_detected", label: "No Face", events: ["face_not_detected"] },
             { key: "multiple_faces", label: "Multi-Face", events: ["multiple_faces"] },
             { key: "suspicious_movement", label: "Head Movement", events: ["suspicious_movement"] },
