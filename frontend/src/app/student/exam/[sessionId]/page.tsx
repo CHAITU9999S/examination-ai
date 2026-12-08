@@ -19,6 +19,22 @@ import { useParams, useRouter } from "next/navigation";
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+function getProctoringLimitUsageStyle(count: number, limit: number) {
+  // Each indicator is normalized against its own configured maximum.
+  // 0 used = dark green; maximum reached = dark red.
+  const progress = limit > 0 ? Math.min(1, Math.max(0, count / limit)) : 0;
+  const green = [20, 83, 45];
+  const red = [127, 29, 29];
+  const channels = green.map((start, index) =>
+    Math.round(start + (red[index] - start) * progress)
+  );
+  return {
+    backgroundColor: `rgb(${channels[0]}, ${channels[1]}, ${channels[2]})`,
+    borderColor: `rgb(${Math.max(0, channels[0] - 8)}, ${Math.max(0, channels[1] - 8)}, ${Math.max(0, channels[2] - 8)})`,
+    color: "#ffffff",
+  };
+}
+
 function getRequestErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof TypeError && /fetch/i.test(error.message)) {
     return "Could not connect to the ExamGuard AI server. Check your internet connection and try again.";
@@ -1908,8 +1924,17 @@ export default function StudentExamPage() {
             const latest = activityWarnings.filter((warning) => item.events.includes(warning.type)).reduce((count, warning) => Math.max(count, warning.count), 0);
             const count = Math.max(persisted, latest);
             return (
-              <span key={item.key} className="eg-proctoring-counter" aria-label={item.label + ": " + count + " of " + limit}>
-                <span className="eg-proctoring-counter-dot" aria-hidden="true" />
+              <span
+                key={item.key}
+                className="eg-proctoring-counter"
+                style={getProctoringLimitUsageStyle(count, limit)}
+                aria-label={item.label + ": " + count + " of " + limit}
+              >
+                <span
+                  className="eg-proctoring-counter-dot"
+                  style={{ backgroundColor: "#ffffff", opacity: 0.9 }}
+                  aria-hidden="true"
+                />
                 <span>{item.label}</span>
                 <strong className="tabular-nums">{count} / {limit}</strong>
               </span>
