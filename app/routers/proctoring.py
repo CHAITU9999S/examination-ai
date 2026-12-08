@@ -488,7 +488,7 @@ def get_exam_proctoring_analytics(
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Examination not found.")
-    if role == "examiner" and exam.created_by != current_user.id:
+    if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="You can only view analytics for examinations you created.")
 
     sessions = db.query(ExamSession).filter(
@@ -624,8 +624,9 @@ def list_flagged_proctoring_sessions(
         ExamSession.student_id == User.id,
     )
 
-    if role == "examiner":
-        query = query.filter(Exam.created_by == current_user.id)
+    # Admin and Examiner both review only examinations created by the
+    # currently authenticated account in this shared workspace.
+    query = query.filter(Exam.created_by == current_user.id)
 
     rows = query.order_by(
         ExamSession.started_at.desc(),
