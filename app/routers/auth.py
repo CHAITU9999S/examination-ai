@@ -1,6 +1,9 @@
 import hmac
 import os
 import secrets
+from datetime import datetime, timedelta, timezone
+
+from jose import jwt, JWTError
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import func
@@ -9,6 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
+    JWT_SECRET_KEY,
+    JWT_ALGORITHM,
     create_access_token,
     create_account_refresh_token,
     hash_account_refresh_token,
@@ -235,6 +240,35 @@ def login(
             headers={"WWW-Authenticate": "Bearer"}
         )
 
+    if user.active_session_id:
+        # A valid password on a second device must not silently replace the
+        # currently active device. Return a short-lived signed takeover ticket;
+        # the current session remains valid until the user explicitly confirms.
+        latest_login = db.query(LoginHistory).filter(
+            LoginHistory.user_id == user.id,
+        ).order_by(LoginHistory.created_at.desc(), LoginHistory.id.desc()).first()
+        takeover_payload = {
+            "sub": str(user.id),
+            "active_session_id": user.active_session_id,
+            "token_type": "session_termination",
+            "iat": datetime.now(timezone.utc),
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+        }
+        takeover_token = jwt.encode(takeover_payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
+        user_agent = latest_login.user_agent if latest_login else None
+        client_ip = latest_login.ip_address if latest_login else None
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "ACTIVE_SESSION_EXISTS",
+                "message": "This account is already signed in on another device.",
+                "device": user_agent or "Previously signed-in device",
+                "ip_address": client_ip,
+                "logged_in_at": latest_login.created_at.isoformat() if latest_login and latest_login.created_at else None,
+                "takeover_token": takeover_token,
+            },
+        )
+
     active_session_id = secrets.token_urlsafe(32)
     refresh_token = create_account_refresh_token()
     user.active_session_id = active_session_id
@@ -330,6 +364,37 @@ def refresh_account_access_token(
             "is_active": user.is_active,
         },
     )
+
+
+@router.post("/terminate-session", response_model=MessageResponse)
+def terminate_existing_account_session(
+    payload: dict,
+    db: Session = Depends(get_db),
+):
+    """Explicitly revoke the active device after a second login was confirmed."""
+    takeover_token = payload.get("takeover_token") if isinstance(payload, dict) else None
+    if not isinstance(takeover_token, str) or not takeover_token:
+        raise HTTPException(status_code=400, detail="A valid session termination request is required.")
+    try:
+        claims = jwt.decode(takeover_token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
+    except JWTError:
+        raise HTTPException(status_code=401, detail="The termination request expired. Please sign in again.")
+    if claims.get("token_type") != "session_termination":
+        raise HTTPException(status_code=401, detail="Invalid session termination request.")
+    try:
+        user_id = int(claims.get("sub"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid session termination request.")
+    expected_session_id = claims.get("active_session_id")
+    user = db.query(User).filter(User.id == user_id).with_for_update().first()
+    if user is None or not user.is_active or not isinstance(expected_session_id, str):
+        raise HTTPException(status_code=401, detail="The active session could not be verified.")
+    if not user.active_session_id or not hmac.compare_digest(user.active_session_id, expected_session_id):
+        raise HTTPException(status_code=409, detail="The previous session has already ended or a newer session is active. Please sign in again.")
+    user.active_session_id = None
+    user.account_refresh_token_hash = None
+    db.commit()
+    return MessageResponse(message="The previous device session was terminated. You can now sign in again.")
 
 
 @router.post("/logout", response_model=MessageResponse)
