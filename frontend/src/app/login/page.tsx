@@ -198,7 +198,7 @@ export default function LoginPage() {
             Authenticate to open the examination workspace assigned to your role.
           </p>
           <p className="mt-3 text-sm text-blue-300">
-            For account security, signing in here will sign out any other device using this account.
+            For account security, you will be asked before ending an active session on another device.
           </p>
         </div>
 
