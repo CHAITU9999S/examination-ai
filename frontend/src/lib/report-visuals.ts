@@ -27,6 +27,24 @@ export function getExactScoreStyle(score: number | null | undefined, maximum: nu
   };
 }
 
+/** Risk/suspicion scores use the inverse scale: green at zero, red at the maximum. */
+export function getRiskScoreStyle(score: number | null | undefined, maximum: number | null | undefined): CSSProperties {
+  if (score == null || maximum == null || !Number.isFinite(score) || !Number.isFinite(maximum) || maximum <= 0) return {};
+  const progress = clamp(score / maximum, 0, 1);
+  const green = [20, 83, 45];
+  const red = [105, 32, 42];
+  const rgb = green.map((value, index) => mix(value, red[index], progress));
+  return {
+    color: progress < 0.45 ? "#dcfce7" : "#fee2e2",
+    backgroundColor: `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.28)`,
+    border: `1px solid rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.85)`,
+    borderRadius: "0.5rem",
+    padding: "0.15rem 0.45rem",
+    display: "inline-block",
+    fontVariantNumeric: "tabular-nums",
+  };
+}
+
 export type ReviewTone = "positive" | "negative" | "neutral";
 
 /** Classify recorded review/event context without changing the stored review text. */
