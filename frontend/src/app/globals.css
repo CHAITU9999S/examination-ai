@@ -102,3 +102,123 @@ hr { border-color: var(--eg-border); }
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto!important; animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
 }
+
+
+/* ExamGuard institutional assessment theme — shared across every role workspace */
+:root {
+  color-scheme: dark;
+  --eg-bg: #08111d;
+  --eg-surface: #101c2b;
+  --eg-surface-raised: #172638;
+  --eg-border: rgba(148, 170, 190, .16);
+  --eg-text: #e8eef5;
+  --eg-muted: #93a5b8;
+  --eg-blue: #4e9bb5;
+  --eg-blue-strong: #287d99;
+  --eg-radius: 14px;
+}
+html, body { background-color: #08111d; }
+body {
+  background:
+    radial-gradient(ellipse at 50% -18%, rgba(40,125,153,.12), transparent 42rem),
+    linear-gradient(180deg, #08111d 0%, #0a1421 55%, #08111d 100%);
+  color: #e8eef5;
+}
+::selection { background: rgba(56, 189, 190, .28); color: #fff; }
+:focus-visible { outline-color: rgba(94, 196, 201, .95); }
+.eg-eyebrow { color: #78c3c8; letter-spacing: .16em; }
+.eg-page-title { color: #f4f7fa; letter-spacing: -.035em; }
+.eg-panel {
+  border-color: rgba(148,170,190,.16);
+  background: linear-gradient(145deg, rgba(22,39,57,.96), rgba(14,27,42,.98));
+  box-shadow: 0 16px 42px rgba(0,0,0,.2);
+}
+.eg-stat-card {
+  border-color: rgba(148,170,190,.16);
+  background: linear-gradient(145deg,#172a3d,#101d2c);
+  box-shadow: 0 10px 28px rgba(0,0,0,.17);
+}
+.eg-stat-card:after { background: rgba(76,176,181,.08); }
+.eg-primary-action {
+  border-color: rgba(94,196,201,.34);
+  background: linear-gradient(135deg,#247e91,#1d6478);
+  box-shadow: 0 6px 18px rgba(20,105,125,.2);
+}
+.eg-secondary-action { border-color: rgba(148,170,190,.24); background: #182a3c; color: #dbe6ef; }
+.eg-sidebar { background: linear-gradient(180deg,#122235,#0d1928); }
+.eg-sidebar-link[aria-current="page"] {
+  border-color: rgba(94,196,201,.24);
+  background: linear-gradient(90deg,rgba(36,126,145,.24),rgba(36,126,145,.07));
+  color: #b9e5e5;
+}
+.eg-sidebar-icon { color: #9cc9cc; }
+.eg-home {
+  background:
+    radial-gradient(ellipse at 50% -12%,rgba(36,126,145,.18),transparent 40rem),
+    #08111d;
+}
+.eg-home-header { background: rgba(8,17,29,.88); }
+.eg-home-hero {
+  border-color: rgba(94,196,201,.18);
+  background: linear-gradient(120deg,rgba(25,78,91,.28),rgba(17,31,46,.98) 58%,rgba(8,17,29,.99));
+}
+.eg-feature-card { background: linear-gradient(145deg,#15283a,#101c2b); }
+.eg-feature-icon { border-color: rgba(94,196,201,.2); background: rgba(36,126,145,.14); color: #9bd6d5; }
+.eg-home .text-blue-400, .eg-home .text-blue-300 { color: #8fd1d0; }
+.eg-home .bg-blue-600 { background-color: #247e91; }
+.eg-home .bg-blue-500\/15 { background-color: rgba(36,126,145,.16); }
+.eg-home .text-cyan-300 { color: #8fd1d0; }
+.eg-home .bg-cyan-600 { background-color: #247e91; }
+.eg-home .hover\\:bg-cyan-500:hover { background-color: #2c91a4; }
+.eg-workspace-header {
+  border-bottom: 1px solid rgba(148,170,190,.15);
+  background: rgba(12,25,39,.92);
+  box-shadow: 0 8px 28px rgba(0,0,0,.12);
+  backdrop-filter: blur(16px);
+}
+.eg-role-mark {
+  display:inline-flex; align-items:center; justify-content:center; width:42px; height:42px;
+  border:1px solid rgba(94,196,201,.25); border-radius:12px;
+  background:rgba(36,126,145,.15); color:#a6dedd; font-weight:800;
+}
+.eg-workspace-hero {
+  position:relative; overflow:hidden; border:1px solid rgba(148,170,190,.16);
+  border-radius:18px; padding:clamp(1.25rem,3vw,2rem);
+  background:linear-gradient(115deg,rgba(24,54,73,.82),rgba(15,29,44,.96) 65%);
+  box-shadow:0 18px 42px rgba(0,0,0,.18);
+}
+.eg-workspace-hero:after {
+  content:""; position:absolute; width:230px; height:230px; right:-95px; top:-125px;
+  border:1px solid rgba(94,196,201,.12); border-radius:50%;
+  box-shadow:0 0 0 28px rgba(94,196,201,.025),0 0 0 58px rgba(94,196,201,.018);
+  pointer-events:none;
+}
+.eg-role-kicker { color:#82c8c9; font-size:.68rem; font-weight:800; letter-spacing:.18em; text-transform:uppercase; }
+.eg-workspace-title { margin-top:.55rem; color:#f3f7fa; font-size:clamp(1.65rem,3vw,2.35rem); font-weight:800; letter-spacing:-.04em; line-height:1.12; }
+.eg-workspace-subtitle { margin-top:.6rem; max-width:54rem; color:#a5b5c5; font-size:.94rem; line-height:1.7; }
+.eg-section-heading { color:#edf3f8; font-size:1.08rem; font-weight:750; letter-spacing:-.02em; }
+.eg-dashboard-card {
+  border:1px solid rgba(148,170,190,.15); border-radius:15px;
+  background:linear-gradient(145deg,#16283a,#101d2c);
+  box-shadow:0 10px 26px rgba(0,0,0,.14);
+}
+.eg-dashboard-card:hover { border-color:rgba(94,196,201,.3); }
+.eg-login-shell {
+  background:radial-gradient(ellipse at 18% 16%,rgba(36,126,145,.17),transparent 34rem),#08111d;
+}
+.eg-login-panel {
+  border:1px solid rgba(148,170,190,.17); border-radius:20px;
+  background:linear-gradient(145deg,rgba(21,39,57,.98),rgba(12,24,38,.99));
+  box-shadow:0 26px 70px rgba(0,0,0,.35);
+}
+.eg-login-aside {
+  border:1px solid rgba(94,196,201,.16); border-radius:18px;
+  background:linear-gradient(150deg,rgba(25,76,88,.28),rgba(14,29,44,.76));
+}
+.eg-exam-hall { background:#080f18; color:#e8eef5; }
+.eg-exam-topbar { background:#0d1a27; border-bottom:1px solid rgba(148,170,190,.16); }
+.eg-exam-panel { border:1px solid rgba(148,170,190,.15); border-radius:14px; background:#111f2e; }
+.eg-exam-question { border:1px solid rgba(148,170,190,.17); border-radius:16px; background:#142435; }
+@media(max-width:640px) {
+  .eg-workspace-hero { border-radius:15px; }
+}
