@@ -9,8 +9,16 @@ interface LoginResponse {
   access_token?: string;
   refresh_token?: string;
   token_type?: string;
-  detail?: string;
+  detail?: string | { code?: string; message?: string; device?: string; ip_address?: string | null; logged_in_at?: string | null; takeover_token?: string };
   user?: UserResponse;
+}
+
+interface ActiveSessionPrompt {
+  message: string;
+  device: string;
+  ip_address?: string | null;
+  logged_in_at?: string | null;
+  takeover_token: string;
 }
 
 interface UserResponse {
@@ -34,10 +42,13 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const submissionInProgress = useRef(false);
   const [sessionReplaced, setSessionReplaced] = useState(false);
+  const [activeSessionPrompt, setActiveSessionPrompt] = useState<ActiveSessionPrompt | null>(null);
+  const [terminationComplete, setTerminationComplete] = useState(false);
+  const [terminating, setTerminating] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setSessionReplaced(params.get("reason") === "session_replaced");
+    setSessionReplaced(params.get("reason") === "session_replaced" || params.get("reason") === "session_terminated");
   }, []);
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
@@ -71,9 +82,18 @@ export default function LoginPage() {
         .catch(() => ({}));
 
       if (!loginResponse.ok) {
-        throw new Error(
-          loginData.detail || "Invalid email address or password."
-        );
+        if (loginResponse.status === 409 && typeof loginData.detail === "object" && loginData.detail?.code === "ACTIVE_SESSION_EXISTS" && loginData.detail.takeover_token) {
+          setActiveSessionPrompt({
+            message: loginData.detail.message || "This account is already signed in elsewhere.",
+            device: loginData.detail.device || "Previously signed-in device",
+            ip_address: loginData.detail.ip_address,
+            logged_in_at: loginData.detail.logged_in_at,
+            takeover_token: loginData.detail.takeover_token,
+          });
+          setError("");
+          return;
+        }
+        throw new Error(typeof loginData.detail === "string" ? loginData.detail : loginData.detail?.message || "Invalid email address or password.");
       }
 
       if (!loginData.access_token) {
@@ -140,6 +160,28 @@ export default function LoginPage() {
     }
   }
 
+  async function terminateExistingSession() {
+    if (!activeSessionPrompt?.takeover_token || terminating) return;
+    setTerminating(true);
+    setError("");
+    try {
+      const response = await fetch(`${API_URL}/auth/terminate-session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ takeover_token: activeSessionPrompt.takeover_token }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Unable to terminate the previous session. Please sign in again.");
+      setActiveSessionPrompt(null);
+      setTerminationComplete(true);
+      setPassword("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to terminate the previous session.");
+    } finally {
+      setTerminating(false);
+    }
+  }
+
   return (
     <main className="eg-login-shell flex min-h-screen items-center justify-center px-4 py-10 text-white">
       <div className="grid w-full max-w-5xl gap-6 lg:grid-cols-[1fr_.88fr] lg:items-center">
@@ -164,6 +206,26 @@ export default function LoginPage() {
           onSubmit={handleLogin}
           className="eg-login-panel p-7 sm:p-8"
         >
+          {terminationComplete && (
+            <div role="status" className="mb-5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+              The previous device session was terminated successfully. You can sign in now.
+            </div>
+          )}
+
+          {activeSessionPrompt && (
+            <div role="alert" className="mb-5 rounded-xl border border-amber-400/40 bg-amber-500/10 p-4 text-sm text-amber-100">
+              <p className="font-semibold">{activeSessionPrompt.message}</p>
+              <p className="mt-2 text-amber-100/80">Device: {activeSessionPrompt.device}</p>
+              {activeSessionPrompt.ip_address && <p className="mt-1 text-amber-100/80">IP address: {activeSessionPrompt.ip_address}</p>}
+              {activeSessionPrompt.logged_in_at && <p className="mt-1 text-amber-100/80">Signed in: {new Date(activeSessionPrompt.logged_in_at).toLocaleString()}</p>}
+              <p className="mt-3 text-amber-100/80">If you continue, the previous device will be signed out. If you do nothing, that device remains signed in.</p>
+              <button type="button" onClick={terminateExistingSession} disabled={terminating} className="mt-4 w-full rounded-lg bg-amber-300 px-4 py-3 font-semibold text-slate-950 transition hover:bg-amber-200 disabled:opacity-60">
+                {terminating ? "Terminating previous session..." : "Terminate Existing Session"}
+              </button>
+              <button type="button" onClick={() => setActiveSessionPrompt(null)} className="mt-2 w-full rounded-lg border border-white/20 px-4 py-2 text-slate-100 hover:bg-white/5">Keep Previous Session</button>
+            </div>
+          )}
+
           {sessionReplaced && (
             <div
               role="status"
