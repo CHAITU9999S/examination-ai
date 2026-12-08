@@ -281,7 +281,7 @@ export default function StudentExamsPage() {
     }), [exams, searchTerm, sortBy]);
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white">
+    <main className="eg-workspace eg-student-workspace min-h-screen text-white">
       <header className="border-b border-white/10 bg-slate-900">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
           <div>
