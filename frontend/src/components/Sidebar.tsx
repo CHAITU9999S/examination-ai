@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { authService } from "@/services/authService";
 
 interface SidebarUser {
   id?: number;
@@ -56,7 +57,6 @@ const navigation: Record<string, NavigationItem[]> = {
 };
 
 export default function Sidebar({ className = "", onNavigate }: SidebarProps) {
-  const router = useRouter();
   const pathname = usePathname();
   const [user, setUser] = useState<SidebarUser | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -70,11 +70,10 @@ export default function Sidebar({ className = "", onNavigate }: SidebarProps) {
   }, [pathname]);
 
   function logout() {
-    localStorage.removeItem("examguard_access_token");
-    localStorage.removeItem("examguard_user");
+    authService.logout();
     setUser(null);
     onNavigate?.();
-    router.replace("/login");
+    window.location.replace("/login");
   }
 
   if (!mounted || !user || !user.role || !navigation[user.role]) {
