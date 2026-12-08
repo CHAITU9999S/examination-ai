@@ -61,7 +61,7 @@ export default function AccountTokenRefresh() {
       }
     };
 
-    const interval = window.setInterval(checkSession, 6000);
+    const interval = window.setInterval(checkSession, 3000);
     void checkSession();
     return () => window.clearInterval(interval);
   }, [router]);
