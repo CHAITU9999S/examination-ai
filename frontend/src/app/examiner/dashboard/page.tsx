@@ -152,7 +152,7 @@ export default function ExaminerDashboardPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white">
+    <main className="eg-workspace eg-examiner-workspace min-h-screen bg-slate-950 text-white">
       <header className="eg-workspace-header sticky top-0 z-30">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
           <div>
@@ -198,7 +198,7 @@ export default function ExaminerDashboardPage() {
             Welcome, {examiner?.full_name || "Examiner"}
           </h1>
           {examiner?.department && (
-            <p className="mt-3 text-sm text-slate-400">Department: {examiner.department}</p>
+            <p className="eg-workspace-subtitle">Department: {examiner.department}</p>
           )}
         </section>
 
