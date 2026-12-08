@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { formatISTDateTime } from "@/lib/utils";
 import { getRiskScoreStyle, getReviewTone, getReviewToneClass } from "@/lib/report-visuals";
+import type { CSSProperties } from "react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -82,7 +83,7 @@ function pauseDurationText(events: ProctorEvent[], index: number): string {
   return `${seconds}s`;
 }
 
-function Metric({ label, value, detail, valueStyle }: { label: string; value: string | number; detail?: string; valueStyle?: React.CSSProperties }) {
+function Metric({ label, value, detail, valueStyle }: { label: string; value: string | number; detail?: string; valueStyle?: CSSProperties }) {
   return (
     <div className="rounded-xl bg-slate-800 p-4">
       <p className="text-xs text-slate-400">{label}</p>
@@ -233,7 +234,7 @@ export default function ProctoringReportPanel({ sessionId }: { sessionId: number
           <section className="mt-6 rounded-xl border border-white/10 bg-slate-800/70 p-4">
             <h3 className="font-semibold">Examiner integrity decision</h3>
             {history.integrity_decision ? (
-              <div className="mt-2 rounded-lg bg-slate-900 p-3 text-sm">
+              <div className={`mt-2 rounded-lg border p-3 text-sm ${getReviewToneClass(history.integrity_decision.decision === "disqualify" ? "negative" : "positive")}`}>
                 <p className={history.integrity_decision.decision === "disqualify" ? "font-semibold text-red-300" : "font-semibold text-emerald-300"}>
                   {history.integrity_decision.decision === "disqualify" ? "Session disqualified" : "Integrity passed"}
                 </p>
