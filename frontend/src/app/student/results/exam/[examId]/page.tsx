@@ -122,7 +122,7 @@ export default function StudentAssignedPaperReportPage() {
               <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-4"><p className="text-xs text-emerald-200">Positive marks earned</p><p className="mt-1 text-xl font-bold text-emerald-300 tabular-nums">{report.positive_marks_earned ?? "Not evaluated"}</p></div>
                 <div className="rounded-xl border border-rose-400/20 bg-rose-500/5 p-4"><p className="text-xs text-rose-200">Negative marks deducted</p><p className="mt-1 text-xl font-bold text-rose-300 tabular-nums">{report.negative_marks_deducted ?? "Not evaluated"}</p></div>
-                <div className="rounded-xl border border-green-400/20 bg-green-500/5 p-4"><p className="text-xs text-green-200">Total marks obtained</p><p className="mt-1 text-xl font-bold text-green-300 tabular-nums">{report.total_marks_obtained ?? "Not published"}</p></div>
+                <div className="rounded-xl border border-green-400/20 bg-green-500/5 p-4"><p className="text-xs text-green-200">Total marks obtained</p><p className="mt-1 text-xl font-bold tabular-nums"><span className="rounded-md px-1.5 py-0.5" style={getExactScoreStyle(report.total_marks_obtained, report.total_marks ?? report.exam_details?.total_marks)}>{report.total_marks_obtained ?? "Not published"}</span></p></div>
                 <div className="rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-4"><p className="text-xs text-cyan-200">Maximum total marks</p><p className="mt-1 text-xl font-bold text-cyan-300 tabular-nums">{report.total_marks ?? report.exam_details?.total_marks ?? "Not available"}</p></div>
                 <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-4"><p className="text-xs text-emerald-200">Correct questions</p><p className="mt-1 text-xl font-bold text-emerald-300 tabular-nums">{report.correct_questions ?? "Not evaluated"}</p></div>
                 <div className="rounded-xl border border-rose-400/20 bg-rose-500/5 p-4"><p className="text-xs text-rose-200">Wrong questions</p><p className="mt-1 text-xl font-bold text-rose-300 tabular-nums">{report.wrong_questions ?? "Not evaluated"}</p></div>
@@ -153,7 +153,7 @@ export default function StudentAssignedPaperReportPage() {
                       <h2 className="mt-2 whitespace-pre-wrap font-semibold">{question.question_text}</h2>
                       {question.question_image_url && <StudentReportImage url={question.question_image_url} alt="Question image" />}
                     </div>
-                    <p className="rounded-lg border border-emerald-400/20 bg-emerald-500/5 px-3 py-2 text-sm font-semibold text-emerald-300 tabular-nums">Marks: {question.awarded_marks ?? "—"} / {question.maximum_marks} · Negative: {question.negative_marks ?? "Not available"}</p>
+                    <p className="rounded-lg border border-emerald-400/20 bg-emerald-500/5 px-3 py-2 text-sm font-semibold text-emerald-300 tabular-nums">Marks: <span className="rounded-md px-1.5 py-0.5" style={getExactScoreStyle(question.awarded_marks, question.maximum_marks)}>{question.awarded_marks ?? "—"}</span> / {question.maximum_marks} · Negative: {question.negative_marks ?? "Not available"}</p>
                   </div>
                   {question.options.length > 0 && <div className="mt-4 space-y-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Answer options</p>
