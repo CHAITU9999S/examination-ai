@@ -141,19 +141,19 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-12 text-white">
-      <div className="w-full max-w-md">
-        <div className="mb-8 text-center">
+    <main className="eg-login-shell flex min-h-screen items-center justify-center px-4 py-10 text-white">
+      <div className="grid w-full max-w-5xl gap-6 lg:grid-cols-[1fr_.88fr] lg:items-center">
+        <div className="mb-8 text-center lg:text-left">
           <Link href="/" className="text-3xl font-bold tracking-tight">
             ExamGuard <span className="text-blue-400">AI</span>
           </Link>
 
-          <h1 className="mt-8 text-3xl font-bold">
+          <h1 className="mt-8 text-3xl font-bold lg:text-4xl">
             Welcome back
           </h1>
 
           <p className="mt-2 text-slate-400">
-            Sign in to access your examination platform.
+            Sign in to your secure examination workspace.
           </p>
           <p className="mt-3 text-sm text-blue-300">
             For account security, signing in here will sign out any other device using this account.
@@ -162,7 +162,7 @@ export default function LoginPage() {
 
         <form
           onSubmit={handleLogin}
-          className="rounded-2xl border border-white/10 bg-slate-900 p-7 shadow-2xl"
+          className="eg-login-panel p-7 sm:p-8"
         >
           {sessionReplaced && (
             <div
@@ -301,6 +301,24 @@ export default function LoginPage() {
           </Link>
         </div>
       </div>
+      <aside className="eg-login-aside hidden p-8 lg:block">
+        <p className="eg-role-kicker">EXAMGUARD AI · SECURE ACCESS</p>
+        <h2 className="mt-4 text-3xl font-extrabold leading-tight text-white">The examination environment starts here.</h2>
+        <p className="mt-4 max-w-md text-sm leading-7 text-slate-300">A controlled workspace for candidates, examiners, and administrators. Sign in with your assigned account to continue to the tools and records for your role.</p>
+        <div className="mt-8 space-y-3">
+          {[
+            ["01","Candidate assessment","Scheduled examinations and secure attempt access"],
+            ["02","Examination operations","Question papers, evaluation, and candidate oversight"],
+            ["03","Institutional control","Accounts, permissions, and platform security"],
+          ].map(([number,title,description]) => (
+            <div key={number} className="flex gap-4 rounded-xl border border-white/10 bg-slate-950/25 p-4">
+              <span className="eg-role-mark h-9 w-9 text-xs">{number}</span>
+              <div><p className="text-sm font-bold text-slate-100">{title}</p><p className="mt-1 text-xs leading-5 text-slate-400">{description}</p></div>
+            </div>
+          ))}
+        </div>
+        <p className="mt-8 text-xs text-slate-500">Authorized access only · Activity may be recorded for account security</p>
+      </aside>
     </main>
   );
 }
