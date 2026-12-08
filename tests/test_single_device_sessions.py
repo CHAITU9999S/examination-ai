@@ -21,10 +21,63 @@ def create_account(db, role="student", email="single-device@test.com"):
 
 
 def login(client, email="single-device@test.com"):
-    return client.post(
+    response = client.post(
         "/auth/login",
         json={"email": email, "password": "TestPassword123"},
     )
+    if response.status_code == 409 and response.json().get("detail", {}).get("code") == "ACTIVE_SESSION_EXISTS":
+        takeover_token = response.json()["detail"]["takeover_token"]
+        terminated = client.post(
+            "/auth/terminate-session",
+            json={"takeover_token": takeover_token},
+        )
+        assert terminated.status_code == 200
+        response = client.post(
+            "/auth/login",
+            json={"email": email, "password": "TestPassword123"},
+        )
+    return response
+
+
+def test_second_device_requires_explicit_termination(client, db_session):
+    create_account(db_session)
+    first = login(client)
+    first_token = first.json()["access_token"]
+
+    second_attempt = client.post(
+        "/auth/login",
+        json={"email": "single-device@test.com", "password": "TestPassword123"},
+        headers={"user-agent": "Browser 2 Test"},
+    )
+    assert second_attempt.status_code == 409
+    detail = second_attempt.json()["detail"]
+    assert detail["code"] == "ACTIVE_SESSION_EXISTS"
+    assert detail["takeover_token"]
+
+    # Declining takeover leaves Browser 1 fully authorized.
+    still_active = client.get(
+        "/users/me",
+        headers={"Authorization": f"Bearer {first_token}"},
+    )
+    assert still_active.status_code == 200
+
+    terminated = client.post(
+        "/auth/terminate-session",
+        json={"takeover_token": detail["takeover_token"]},
+    )
+    assert terminated.status_code == 200
+
+    old_device = client.get(
+        "/users/me",
+        headers={"Authorization": f"Bearer {first_token}"},
+    )
+    assert old_device.status_code == 401
+
+    second_login = client.post(
+        "/auth/login",
+        json={"email": "single-device@test.com", "password": "TestPassword123"},
+    )
+    assert second_login.status_code == 200
 
 
 @pytest.mark.parametrize("role", ["student", "examiner", "admin"])
