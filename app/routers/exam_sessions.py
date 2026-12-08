@@ -417,6 +417,7 @@ def _build_exam_summary(session: ExamSession, exam: Exam, db: Session) -> dict:
         "scheduled_start": exam.start_time,
         "scheduled_end": exam.end_time,
         "max_tab_switch_warnings": exam.max_tab_switch_warnings,
+        "suspicious_activity_limits": exam.suspicious_activity_limits if isinstance(exam.suspicious_activity_limits, dict) else {},
         "gaze_tracking_sensitivity": exam.gaze_tracking_sensitivity,
         "instructions": instructions,
     }
@@ -1325,6 +1326,7 @@ def get_exam_paper(
         "proctoring_enabled": True,
         "gaze_tracking_sensitivity": exam.gaze_tracking_sensitivity,
         "max_tab_switch_warnings": exam.max_tab_switch_warnings,
+        "suspicious_activity_limits": exam.suspicious_activity_limits if isinstance(exam.suspicious_activity_limits, dict) else {},
         "questions": paper,
 }
     
