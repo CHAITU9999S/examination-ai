@@ -132,7 +132,7 @@ export default function StudentDashboardSectionPage() {
   const section = sections[category];
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white">
+    <main className="eg-workspace eg-student-workspace min-h-screen text-white">
       <header className="border-b border-white/10 bg-slate-900">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-5">
           <div><Link href="/student/dashboard" className="text-2xl font-bold">ExamGuard <span className="text-blue-400">AI</span></Link><p className="mt-1 text-sm text-slate-400">Student Dashboard / {section.title}</p></div>
