@@ -106,6 +106,25 @@ export default function RegisterPage() {
 
   return (
     <main className="eg-login-shell flex min-h-screen items-center justify-center px-4 py-12 text-white">
+      <div className="grid w-full max-w-5xl gap-6 lg:grid-cols-[1fr_.88fr] lg:items-center">
+      <aside className="eg-login-aside hidden p-8 lg:block">
+        <p className="eg-role-kicker">EXAMGUARD AI · CANDIDATE SERVICES</p>
+        <h2 className="mt-4 text-3xl font-extrabold leading-tight text-white">Register for secure examination access.</h2>
+        <p className="mt-4 max-w-md text-sm leading-7 text-slate-300">Create your candidate profile to receive assigned examinations, follow official schedules, and access published assessment results.</p>
+        <div className="mt-8 space-y-3">
+          {[
+            ["01","Official schedule","View examinations assigned to your account"],
+            ["02","Secure assessment","Access your timed examination sessions"],
+            ["03","Candidate records","Review published results and submissions"],
+          ].map(([number,title,description]) => (
+            <div key={number} className="flex gap-4 rounded-xl border border-white/10 bg-slate-950/25 p-4">
+              <span className="eg-role-mark h-9 w-9 text-xs">{number}</span>
+              <div><p className="text-sm font-bold text-slate-100">{title}</p><p className="mt-1 text-xs leading-5 text-slate-400">{description}</p></div>
+            </div>
+          ))}
+        </div>
+        <p className="mt-8 text-xs text-slate-500">CANDIDATE ENROLMENT · EXAMGUARD AI</p>
+      </aside>
       <div className="w-full max-w-lg">
         <div className="mb-8 text-center">
           <Link href="/" className="text-3xl font-bold tracking-tight">
@@ -374,6 +393,7 @@ export default function RegisterPage() {
             ← Back to Home
           </Link>
         </div>
+      </div>
       </div>
     </main>
   );
