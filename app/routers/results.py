@@ -826,6 +826,7 @@ def get_my_result_details(
             "question_text": question.question_text if question else None,
             "student_answer": answer.answer_text if answer else None,
             "student_selected_options": student_selected_options,
+            "options": [item[1] for item in option_rows],
             "correct_answer": (
                 (question.expected_answer or question.model_answer_text)
                 if question else None
