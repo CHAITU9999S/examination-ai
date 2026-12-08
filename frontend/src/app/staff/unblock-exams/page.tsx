@@ -125,7 +125,7 @@ export default function UnblockExamsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 px-4 py-8 text-white sm:px-6">
+    <main className="eg-shared-operations min-h-screen px-4 py-8 text-white sm:px-6">
       <div className="mx-auto max-w-7xl">
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -152,7 +152,7 @@ export default function UnblockExamsPage() {
           <div className="rounded-2xl border border-white/10 bg-slate-900 p-10 text-center text-slate-400">No requests in this section.</div>
         ) : <div className="space-y-5">
           {visible.map((item) => (
-            <article key={item.id} className="rounded-2xl border border-white/10 bg-slate-900 p-5 sm:p-6">
+            <article key={item.id} className="eg-shared-panel p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="text-xs uppercase tracking-wide text-amber-300">{item.activity_type.replaceAll("_", " ")}</p>
