@@ -241,7 +241,7 @@ export default function StudentResultDetailPage() {
               <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <article className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-4"><p className="text-xs text-emerald-200">Positive marks earned</p><p className="mt-1 text-xl font-bold text-emerald-300 tabular-nums">{result.positive_marks_earned ?? "Not available"}</p></article>
                 <article className="rounded-xl border border-rose-400/20 bg-rose-500/5 p-4"><p className="text-xs text-rose-200">Negative marks deducted</p><p className="mt-1 text-xl font-bold text-rose-300 tabular-nums">{result.negative_marks_deducted ?? "Not available"}</p></article>
-                <article className="rounded-xl border border-green-400/20 bg-green-500/5 p-4"><p className="text-xs text-green-200">Total marks obtained</p><p className="mt-1 text-xl font-bold text-green-300 tabular-nums">{result.obtained_marks}</p></article>
+                <article className="rounded-xl border border-green-400/20 bg-green-500/5 p-4"><p className="text-xs text-green-200">Total marks obtained</p><p className="mt-1 text-xl font-bold tabular-nums"><span className="rounded-md px-1.5 py-0.5" style={getExactScoreStyle(result.obtained_marks, result.total_marks)}>{result.obtained_marks}</span></p></article>
                 <article className="rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-4"><p className="text-xs text-cyan-200">Maximum total marks</p><p className="mt-1 text-xl font-bold text-cyan-300 tabular-nums">{result.total_marks}</p></article>
                 <article className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-4"><p className="text-xs text-emerald-200">Correct questions</p><p className="mt-1 text-xl font-bold text-emerald-300 tabular-nums">{result.correct_questions ?? "Not available"}</p></article>
                 <article className="rounded-xl border border-rose-400/20 bg-rose-500/5 p-4"><p className="text-xs text-rose-200">Wrong questions</p><p className="mt-1 text-xl font-bold text-rose-300 tabular-nums">{result.wrong_questions ?? "Not available"}</p></article>
@@ -273,7 +273,7 @@ export default function StudentResultDetailPage() {
               <article className="rounded-2xl border border-emerald-400/20 bg-emerald-500/[0.05] p-6">
                 <p className="text-sm text-emerald-200">Overall score</p>
                 <p className="mt-3 text-3xl font-bold tabular-nums text-emerald-300">
-                  {result.obtained_marks} / {result.total_marks}
+                  <span style={getExactScoreStyle(result.obtained_marks, result.total_marks)} className="rounded-md px-1.5 py-0.5">{result.obtained_marks}</span> / {result.total_marks}
                 </p>
               </article>
               <article className="rounded-2xl border border-sky-400/20 bg-sky-500/[0.05] p-6">
@@ -369,7 +369,7 @@ export default function StudentResultDetailPage() {
                     </div>
                     <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 px-4 py-3">
                       <p className="text-xs text-slate-400">Final marks awarded · Negative marks: {currentQuestion.negative_marks ?? "Not available"}</p>
-                      <p className="mt-1 text-xl font-bold tabular-nums text-emerald-300">{currentQuestion.awarded_marks} / {currentQuestion.maximum_marks}</p>
+                      <p className="mt-1 text-xl font-bold tabular-nums"><span className="rounded-md px-1.5 py-0.5" style={getExactScoreStyle(currentQuestion.awarded_marks, currentQuestion.maximum_marks)}>{currentQuestion.awarded_marks}</span> / {currentQuestion.maximum_marks}</p>
                     </div>
                   </div>
                   {currentQuestion.options?.length ? (
@@ -416,7 +416,7 @@ export default function StudentResultDetailPage() {
                               <p className="font-medium">{rubric.criterion}</p>
                               {rubric.description && <p className="text-xs text-slate-400">{rubric.description}</p>}
                             </div>
-                            <p className="tabular-nums">{rubric.awarded_marks} / {rubric.max_marks}</p>
+                            <p className="tabular-nums"><span className="rounded-md px-1.5 py-0.5" style={getExactScoreStyle(rubric.awarded_marks, rubric.max_marks)}>{rubric.awarded_marks}</span> / {rubric.max_marks}</p>
                           </div>
                         ))}
                       </div>
@@ -425,7 +425,7 @@ export default function StudentResultDetailPage() {
                   {currentQuestion.examiner_feedback && (
                     <div className="mt-4 rounded-lg border border-blue-400/20 bg-blue-500/5 p-4">
                       <p className="text-sm font-semibold text-blue-300">Examiner feedback</p>
-                      <p className="mt-2 whitespace-pre-wrap text-sm text-slate-300">{currentQuestion.examiner_feedback}</p>
+                      <p className={`mt-2 rounded-lg border p-3 whitespace-pre-wrap text-sm ${getReviewToneClass(getReviewTone(currentQuestion.examiner_feedback))}`}>{currentQuestion.examiner_feedback}</p>
                     </div>
                   )}
                   {currentQuestion.image_annotations && currentQuestion.image_annotations.length > 0 && (
@@ -433,7 +433,7 @@ export default function StudentResultDetailPage() {
                       <p className="text-sm font-semibold text-slate-300">Examiner image annotations</p>
                       <ul className="mt-2 space-y-2">
                         {currentQuestion.image_annotations.map((annotation, index) => (
-                          <li key={index} className="rounded-lg bg-slate-800 p-3 text-sm text-slate-300">
+                          <li key={index} className={`rounded-lg border p-3 text-sm ${getReviewToneClass(getReviewTone(annotation.annotation_type, annotation.text))}`}>
                             <span className="font-semibold capitalize">{annotation.annotation_type}</span>
                             {" · "}position {annotation.x.toFixed(1)}%, {annotation.y.toFixed(1)}%
                             <p className="mt-1">{annotation.text}</p>
