@@ -1303,6 +1303,10 @@ def get_exam_paper(
             ],
         })
 
+    proctoring_activity_counts = {}
+    for (event_type,) in db.query(ProctorEvent.event_type).filter(ProctorEvent.session_id == session.id).all():
+        proctoring_activity_counts[event_type] = proctoring_activity_counts.get(event_type, 0) + 1
+
     return {
         "exam_id": exam_id,
         "exam_title": exam.title,
@@ -1327,6 +1331,7 @@ def get_exam_paper(
         "gaze_tracking_sensitivity": exam.gaze_tracking_sensitivity,
         "max_tab_switch_warnings": exam.max_tab_switch_warnings,
         "suspicious_activity_limits": exam.suspicious_activity_limits if isinstance(exam.suspicious_activity_limits, dict) else {},
+        "proctoring_activity_counts": proctoring_activity_counts,
         "questions": paper,
 }
     
