@@ -317,6 +317,18 @@ def test_login_history_returns_only_latest_ten_successful_logins(client, student
             json={"email": student.email, "password": "StudentPass123!"},
             headers={"User-Agent": f"ExamGuard Test Browser {index}"},
         )
+        if response.status_code == 409:
+            takeover = response.json()["detail"]["takeover_token"]
+            terminated = client.post(
+                "/auth/terminate-session",
+                json={"takeover_token": takeover},
+            )
+            assert terminated.status_code == 200
+            response = client.post(
+                "/auth/login",
+                json={"email": student.email, "password": "StudentPass123!"},
+                headers={"User-Agent": f"ExamGuard Test Browser {index}"},
+            )
         assert response.status_code == 200
         token = response.json()["access_token"]
 
