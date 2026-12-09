@@ -116,6 +116,7 @@ export default function AdminExamsPage() {
             ["Completed schedules", categorized.expired.length],
             ["Upcoming", categorized.upcoming.length],
             ["Available now", categorized.available.length],
+            ["Unscheduled", categorized.unscheduled.length],
             ["Evaluated examinations", exams.filter((exam) => exam.exam_status === "results_published").length],
             ["Completed, not evaluated", exams.filter((exam) => exam.exam_status === "completed_not_evaluated").length],
           ].map(([label, value]) => (
@@ -130,7 +131,7 @@ export default function AdminExamsPage() {
           <div className="mb-5 flex flex-wrap gap-2">
             {(["upcoming", "available", "expired", "unscheduled"] as const).map((key) => (
               <button key={key} type="button" onClick={() => setActiveSection(key)} className={activeSection === key ? "rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold" : "rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-300"}>
-                {key === "expired" ? "Expired" : key[0].toUpperCase() + key.slice(1)} ({categorized[key].length})
+                {key === "expired" ? "Expired / Unattempted" : key[0].toUpperCase() + key.slice(1)} ({categorized[key].length})
               </button>
             ))}
           </div>
