@@ -31,6 +31,15 @@ export default function AdminUsersPage() {
   const [actionId, setActionId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [createForm, setCreateForm] = useState({
+    full_name: "",
+    email: "",
+    department: "",
+    password: "",
+    confirm_password: "",
+    role: "student" as User["role"],
+  });
+  const [creatingUser, setCreatingUser] = useState(false);
 
   const getHeaders = useCallback(() => {
     const token = localStorage.getItem("examguard_access_token");
@@ -200,6 +209,58 @@ export default function AdminUsersPage() {
     }
   }
 
+  async function createUser(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+
+    if (createForm.password !== createForm.confirm_password) {
+      setError("Passwords do not match.");
+      return;
+    }
+    if (createForm.password.length < 8) {
+      setError("Password must contain at least 8 characters.");
+      return;
+    }
+
+    setCreatingUser(true);
+    try {
+      const headers = getHeaders();
+      if (!headers) return;
+
+      const response = await fetch(`${API_URL}/admin/users`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          full_name: createForm.full_name.trim(),
+          email: createForm.email.trim(),
+          department: createForm.department.trim() || null,
+          password: createForm.password,
+          role: createForm.role,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.detail || "Unable to create this account.");
+      }
+
+      setMessage(`${createForm.role[0].toUpperCase()}${createForm.role.slice(1)} account created successfully.`);
+      setCreateForm({
+        full_name: "",
+        email: "",
+        department: "",
+        password: "",
+        confirm_password: "",
+        role: "student",
+      });
+      await loadUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to create account.");
+    } finally {
+      setCreatingUser(false);
+    }
+  }
+
   const filteredUsers = (roleFilter === "all"
     ? users
     : users.filter((user) => String(user.role || "").trim().toLowerCase() === roleFilter))
@@ -269,6 +330,48 @@ export default function AdminUsersPage() {
             {message}
           </div>
         )}
+
+        <section className="mt-8 rounded-xl border border-white/10 bg-slate-900 p-5">
+          <div className="mb-5">
+            <h2 className="text-lg font-semibold">Create an account</h2>
+            <p className="mt-1 text-sm text-slate-400">Create Student, Examiner, or Admin accounts using the existing secure account service.</p>
+          </div>
+          <form onSubmit={createUser} className="grid gap-4 sm:grid-cols-2">
+            <label className="text-sm text-slate-300">
+              Full name
+              <input required minLength={2} maxLength={150} value={createForm.full_name} onChange={(event) => setCreateForm((current) => ({ ...current, full_name: event.target.value }))} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-white" placeholder="Full name" />
+            </label>
+            <label className="text-sm text-slate-300">
+              Email address
+              <input required type="email" maxLength={255} value={createForm.email} onChange={(event) => setCreateForm((current) => ({ ...current, email: event.target.value }))} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-white" placeholder="name@example.com" />
+            </label>
+            <label className="text-sm text-slate-300">
+              Department (optional)
+              <input maxLength={100} value={createForm.department} onChange={(event) => setCreateForm((current) => ({ ...current, department: event.target.value }))} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-white" placeholder="Department" />
+            </label>
+            <label className="text-sm text-slate-300">
+              Account role
+              <select value={createForm.role} onChange={(event) => setCreateForm((current) => ({ ...current, role: event.target.value as User["role"] }))} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-white">
+                <option value="student">Student</option>
+                <option value="examiner">Examiner</option>
+                <option value="admin">Admin</option>
+              </select>
+            </label>
+            <label className="text-sm text-slate-300">
+              Password
+              <input required type="password" minLength={8} maxLength={128} autoComplete="new-password" value={createForm.password} onChange={(event) => setCreateForm((current) => ({ ...current, password: event.target.value }))} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-white" placeholder="At least 8 characters" />
+            </label>
+            <label className="text-sm text-slate-300">
+              Confirm password
+              <input required type="password" minLength={8} maxLength={128} autoComplete="new-password" value={createForm.confirm_password} onChange={(event) => setCreateForm((current) => ({ ...current, confirm_password: event.target.value }))} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-white" placeholder="Re-enter password" />
+            </label>
+            <div className="sm:col-span-2">
+              <button type="submit" disabled={creatingUser} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60">
+                {creatingUser ? "Creating account..." : "Create account"}
+              </button>
+            </div>
+          </form>
+        </section>
 
         <section className="mt-8 rounded-xl border border-white/10 bg-slate-900 p-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
