@@ -55,11 +55,11 @@ const navigationGroups: NavigationGroup[] = [
   },
   {
     title: "Question Bank",
-    description: "Browse question banks and manage the question banks you own.",
+    description: "View all question banks stored in the database and access PDF question banks.",
     slug: "question-banks",
     items: [
-      { title: "All Question Banks", description: "Browse question banks created across the platform.", href: "/staff/question-banks" },
-      { title: "Manage Question Banks", description: "Create and manage question banks that you own.", href: "/examiner/question-banks" },
+      { title: "Question Banks", description: "Search, sort, and view details of all existing question banks. Admin access is read-only.", href: "/staff/question-banks" },
+      { title: "PDF Question Banks", description: "Open the PDF question bank area for the upcoming functionality.", href: "/admin/pdf-question-banks" },
     ],
   },
   {
