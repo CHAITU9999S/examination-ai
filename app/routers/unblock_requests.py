@@ -136,6 +136,35 @@ def list_unblock_requests(
     return {"requests": response}
 
 
+@router.get("/counts")
+def get_exam_block_counts(
+    exam_id: int,
+    student_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the number of block requests and successful unblock grants for one student and exam."""
+    if current_user.role not in ("admin", "examiner"):
+        raise HTTPException(status_code=403, detail="Only Admins and Examiners can view examination block history.")
+    exam = db.query(Exam).filter(Exam.id == exam_id).first()
+    if exam is None:
+        raise HTTPException(status_code=404, detail="Examination not found.")
+    if current_user.role == "examiner" and exam.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="You cannot view this examination's block history.")
+    base_query = db.query(ExamBlockRequest).filter(
+        ExamBlockRequest.exam_id == exam_id,
+        ExamBlockRequest.student_id == student_id,
+    )
+    blocked_count = base_query.count()
+    unblocked_count = base_query.filter(ExamBlockRequest.status == "access_given").count()
+    return {
+        "exam_id": exam_id,
+        "student_id": student_id,
+        "blocked_count": blocked_count,
+        "unblocked_count": unblocked_count,
+    }
+
+
 @router.post("/{request_id}/ai-suggestion")
 def generate_unblock_ai_suggestion(
     request_id: int,
