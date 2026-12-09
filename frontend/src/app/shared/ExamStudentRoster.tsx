@@ -7,7 +7,7 @@ import AdminSectionNavigation from "../admin/components/AdminSectionNavigation";
 import { formatISTDateTime } from "@/lib/utils";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-type Exam = { id:number; title:string; subject?:string|null; duration_minutes:number; total_questions:number; start_time?:string|null; end_time?:string|null; max_marks?:number|null; total_marks?:number|null; negative_marking?:boolean; proctoring_enabled?:boolean; gaze_tracking_sensitivity?:string|null; max_tab_switch_warnings?:number|null; selection_rules?:Record<string,unknown>; created_by?:number; created_by_name?:string|null; created_by_role?:string|null };
+type Exam = { id:number; title:string; subject?:string|null; duration_minutes:number; total_questions:number; start_time?:string|null; end_time?:string|null; max_marks?:number|null; total_marks?:number|null; negative_marking?:boolean; proctoring_enabled?:boolean; gaze_tracking_sensitivity?:string|null; max_tab_switch_warnings?:number|null; selection_rules?:Record<string,unknown>; suspicious_activity_limits?:Record<string,number>; created_by?:number; created_by_name?:string|null; created_by_role?:string|null };
 type Student = { student_id:number; full_name:string; email:string; department?:string|null; is_active:boolean; assigned_by_name?:string|null; assigned_by_role?:string|null; session_id?:number|null; session_status?:string|null; student_exam_status:string };
 type Review = { questions:Array<{question_order:number;answer_id:number|null;evaluation_count:number; awarded_marks:number|null; maximum_marks:number; evaluation_history:Array<{evaluation_number:number;marks:number}>;is_objective:boolean}> };
 type ResultRow = {session_id:number; student_id:number; result_published:boolean; obtained_marks:number|null; total_marks:number|null; grade:string|null; session_status:string};
@@ -100,10 +100,12 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">End time</p><p className="mt-1">{dateText(exam.end_time)}</p></div>
      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Questions per student</p><p className="mt-1">{exam.total_questions}</p></div>
      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Maximum time</p><p className="mt-1">{exam.duration_minutes} minutes</p></div>
-     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Maximum marks</p><p className="mt-1">{exam.max_marks??"Not available"}</p></div>
+     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Maximum marks</p><p className="mt-1">{exam.max_marks??exam.total_marks??"Not available"}</p></div>
      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Proctoring</p><p className="mt-1">{exam.proctoring_enabled?"Enabled":"Disabled"}</p></div>
      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Maximum tab-switch warnings</p><p className="mt-1">{exam.max_tab_switch_warnings??"Not configured"}</p></div>
      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Negative marking</p><p className="mt-1">{exam.negative_marking?"Enabled":"Disabled"}</p></div>
+      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Gaze tracking sensitivity</p><p className="mt-1">{exam.gaze_tracking_sensitivity??"Not configured"}</p></div>
+      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Suspicious activity limits</p><p className="mt-1">{Object.entries(exam.suspicious_activity_limits||{}).map(([key,value])=>`${key.replaceAll("_"," ")}: ${value}`).join(" · ")||"Not configured"}</p></div>
      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Assigned students</p><p className="mt-1">{students.length}</p></div>
      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Completed</p><p className="mt-1">{completedStudentCount}</p></div>
      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Not completed</p><p className="mt-1">{notCompletedStudentCount}</p></div>
