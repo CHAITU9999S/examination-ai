@@ -63,16 +63,13 @@ const navigationGroups: NavigationGroup[] = [
     ],
   },
   {
-    title: "Examinations",
-    description: "View and manage examinations, grade answers, publish results, and review proctoring.",
-    slug: "examinations",
+    title: "Track Users",
+    description: "Track student progress, examiner work, and every examination across the platform.",
+    slug: "track-users",
     items: [
-      { title: "Create Examination", description: "Create a new examination and configure its question paper.", href: "/examiner/exams" },
-      { title: "Manage Examinations", description: "Manage examinations created by the logged-in account.", href: "/staff/manage-exams" },
-      { title: "Examinations", description: "View all examinations created by Admins and Examiners.", href: "/admin/exams" },
-      { title: "Student Tracking", description: "View students and examinations assigned by your account.", href: "/admin/performance?from=examinations" },
-      { title: "Proctoring Review", description: "Review flagged sessions, proctoring events, and the separate pause and resume history.", href: "/staff/proctoring" },
-      { title: "Unblock Examination", description: "Review blocked student attempts, examine their proctoring reports, and grant or deny access.", href: "/staff/unblock-exams" },
+      { title: "Student", description: "View each student's complete examination history, evaluation status, and reports.", href: "/admin/track-users/students" },
+      { title: "Examiner", description: "Review examiner-created examinations, question banks, and evaluation progress.", href: "/admin/track-users/examiners" },
+      { title: "Examinations", description: "Track all examinations by schedule, creator, and assigned-student progress.", href: "/admin/exams" },
     ],
   },
   {
