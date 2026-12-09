@@ -88,6 +88,19 @@ def create_admin_with_setup_secret(
             detail="Invalid Admin creation token."
         )
 
+    # Bootstrap is reserved for the first Admin account only. Once an Admin
+    # exists, all further Admin accounts must be created from the protected
+    # Admin dashboard.
+    existing_admin = db.query(User).filter(
+        User.role == UserRole.ADMIN.value,
+        User.is_deleted.is_(False),
+    ).first()
+    if existing_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Initial Admin setup has already been completed."
+        )
+
     normalized_email = str(admin_data.email).strip().lower()
 
     existing_user = db.query(User).filter(
