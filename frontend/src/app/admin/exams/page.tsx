@@ -110,6 +110,22 @@ export default function AdminExamsPage() {
       <div className="mx-auto max-w-7xl px-6 py-10">
         <div className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-3xl font-bold">Examinations</h1><p className="mt-2 text-slate-400">All examinations are grouped by their scheduled start and end times. Select an examination to review its assigned students and reports.</p></div><button type="button" onClick={load} disabled={loading} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10 disabled:opacity-50">Refresh</button></div>
         {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">{error}</div>}
+        <section className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            ["Total examinations", exams.length],
+            ["Completed schedules", categorized.expired.length],
+            ["Upcoming", categorized.upcoming.length],
+            ["Available now", categorized.available.length],
+            ["Evaluated examinations", exams.filter((exam) => exam.exam_status === "results_published").length],
+            ["Completed, not evaluated", exams.filter((exam) => exam.exam_status === "completed_not_evaluated").length],
+          ].map(([label, value]) => (
+            <article key={label} className="rounded-xl border border-white/10 bg-slate-900 p-4">
+              <p className="text-sm text-slate-400">{label}</p>
+              <p className="mt-2 text-2xl font-bold tabular-nums">{value}</p>
+            </article>
+          ))}
+        </section>
+
         <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-5">
           <div className="mb-5 flex flex-wrap gap-2">
             {(["upcoming", "available", "expired", "unscheduled"] as const).map((key) => (
