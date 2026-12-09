@@ -80,13 +80,7 @@ def create_staff_account(
     current_admin: User = Depends(get_current_admin),
     db: Session = Depends(get_db)
 ):
-    """Allow Admins to create Admin and Examiner accounts."""
-
-    if user_data.role not in (UserRole.ADMIN, UserRole.EXAMINER):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Admins can create only Admin or Examiner accounts."
-        )
+    """Allow authenticated Admins to create Student, Examiner, and Admin accounts."""
 
     normalized_email = str(user_data.email).strip().lower()
 
@@ -121,11 +115,11 @@ def create_staff_account(
             db=db,
             actor_user_id=current_admin.id,
             target_user_id=new_user.id,
-            action=(
-                "examiner_created"
-                if user_data.role == UserRole.EXAMINER
-                else "admin_created"
-            ),
+            action={
+                UserRole.STUDENT: "student_created",
+                UserRole.EXAMINER: "examiner_created",
+                UserRole.ADMIN: "admin_created",
+            }[user_data.role],
             details={
                 "email": normalized_email,
                 "role": user_data.role.value,
