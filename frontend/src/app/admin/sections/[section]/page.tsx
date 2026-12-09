@@ -11,13 +11,13 @@ type SectionItem = { title: string; description: string; href: string; related?:
 
 const sections: Record<string, { title: string; description: string; items: SectionItem[] }> = {
   users: {
-    title: "Users",
-    description: "Choose the category of accounts or user records you want to manage.",
+    title: "User Management",
+    description: "Create accounts, manage user status, review activity, and access retained records.",
     items: [
-      { title: "Admins", description: "Manage administrator accounts and review Admin activity.", href: "/admin/sections/admins" },
-      { title: "Examiners", description: "Manage Examiner accounts and review their examination and question-bank activity.", href: "/admin/sections/examiners" },
-      { title: "Students", description: "Manage students, schedules, and performance.", href: "/admin/sections/students" },
-      { title: "User Management", description: "View and manage all platform user accounts.", href: "/admin/users" },
+      { title: "Creation", description: "Create Admin, Examiner, and Student accounts.", href: "/admin/users?view=create" },
+      { title: "User Management", description: "View account status and activate, deactivate, or delete users.", href: "/admin/users?view=manage" },
+      { title: "Activity Logs", description: "Review activity by Admin, Examiner, and Student in chronological order.", href: "/admin/activity-logs" },
+      { title: "Retained Data", description: "Review preserved examinations, submissions, and audit records.", href: "/admin/retained-data" },
     ],
   },
   admins: {
@@ -80,7 +80,7 @@ export default function AdminSectionPage() {
     : params.section === "admins" || params.section === "examiners" || params.section === "students"
       ? "/admin/sections/users"
       : dashboardHref;
-  const previousSectionLabel = previousSectionHref === dashboardHref ? "Dashboard" : "Users";
+  const previousSectionLabel = previousSectionHref === dashboardHref ? "Dashboard" : "User Management";
   const visibleItems = role === "examiner" && params.section === "examinations"
     ? section?.items.filter((item) => item.title !== "All Examinations") || []
     : section?.items || [];
