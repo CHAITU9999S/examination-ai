@@ -43,14 +43,14 @@ interface NavigationGroup {
 
 const navigationGroups: NavigationGroup[] = [
   {
-    title: "Users",
-    description: "Manage Admins, Examiners, Students, and all user accounts.",
+    title: "User Management",
+    description: "Create accounts, manage user status, review platform activity, and retained records.",
     slug: "users",
     items: [
-      { title: "Admins", description: "Manage administrator accounts and activity.", href: "/admin/sections/admins" },
-      { title: "Examiners", description: "Manage Examiner accounts and activity.", href: "/admin/sections/examiners" },
-      { title: "Students", description: "Manage student accounts, schedules, and performance.", href: "/admin/sections/students" },
-      { title: "User Management", description: "View and manage all platform accounts.", href: "/admin/users" },
+      { title: "Creation", description: "Create Admin, Examiner, and Student accounts.", href: "/admin/users?view=create" },
+      { title: "User Management", description: "View account status and activate, deactivate, or delete users.", href: "/admin/users?view=manage" },
+      { title: "Activity Logs", description: "Review platform activity across user roles in chronological order.", href: "/admin/activity-logs" },
+      { title: "Retained Data", description: "Review preserved examinations, submissions, and audit records.", href: "/admin/retained-data" },
     ],
   },
   {
