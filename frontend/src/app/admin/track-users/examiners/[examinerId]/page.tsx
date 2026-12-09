@@ -6,7 +6,7 @@ import {formatISTDateTime} from "@/lib/utils";
 import AdminSectionNavigation from "../../../components/AdminSectionNavigation";
 const API_URL=process.env.NEXT_PUBLIC_API_URL||"http://localhost:8000";
 type Examiner={id:number;full_name:string;email:string;department?:string|null};
-type Exam={id:number;title:string;subject?:string|null;created_by?:number;created_by_name?:string;created_by_role?:string;start_time?:string|null;end_time?:string|null;published_at?:string|null;duration_minutes?:number|null;total_questions:number;max_marks?:number|null;exam_status?:string;assigned_question_count?:number};
+type Exam={id:number;title:string;subject?:string|null;created_by?:number;created_by_name?:string;created_by_role?:string;start_time?:string|null;end_time?:string|null;published_at?:string|null;created_at?:string|null;duration_minutes?:number|null;total_questions:number;max_marks?:number|null;exam_status?:string;assigned_question_count?:number};
 type Bank={id:number;name:string;subject?:string|null;question_count:number;created_by:number;created_by_name:string;created_by_role:string;created_at?:string|null;source_type?:string;file_type?:string;is_pdf?:boolean};
 type Attempt={creator_id?:number;exam_id:number;is_taken:boolean;marks_status:string};
 type Group="upcoming"|"available"|"expired"|"unscheduled";
