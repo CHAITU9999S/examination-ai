@@ -128,7 +128,7 @@ def browse_question_banks(
     current_user=Depends(require_role("admin", "examiner")),
 ):
     """Show every Admin and Examiner question bank in read-only browsing."""
-    rows = db.query(QuestionCollection, User).join(
+    rows = db.query(QuestionCollection, User).outerjoin(
         User, User.id == QuestionCollection.created_by
     ).order_by(QuestionCollection.created_at.desc(), QuestionCollection.id.desc()).all()
     return [_serialize_question_bank(db, bank, owner) for bank, owner in rows]
