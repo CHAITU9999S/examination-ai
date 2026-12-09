@@ -9,7 +9,6 @@ import AdminSectionNavigation from "../../../../../components/AdminSectionNaviga
 const API_URL=process.env.NEXT_PUBLIC_API_URL||"http://localhost:8000";
 type Attempt={assignment_id:number;exam_id:number;exam_title:string;exam_subject?:string|null;exam_start_time?:string|null;exam_end_time?:string|null;creator_name?:string|null;session_id?:number|null;session_status?:string;status_label:string;is_taken:boolean;total_questions:number;obtained_marks?:number|null;total_marks?:number|null;percentage?:number|null;grade?:string|null;result_published:boolean;marks_status:string};
 type Student={student_id:number;student_name:string;student_email:string;attempts:Attempt[]};
-type History={events?:Array<{event_type:string}>;event_counts?:Record<string,number>};
 function date(v?:string|null){return formatISTDateTime(v,"Not available");}
 export default function TrackStudentExamPage(){
  const p=useParams<{studentId:string;examId:string}>(),router=useRouter(),studentId=Number(p.studentId),examId=Number(p.examId);
@@ -27,18 +26,11 @@ export default function TrackStudentExamPage(){
    const selected=found?.attempts?.find((a:Attempt)=>Number(a.exam_id)===examId);
    if(!found||!selected)throw new Error("This examination is not assigned to the selected student.");
    setStudent(found);setAttempt(selected);
-   if(selected.session_id){
-    const historyR=await fetch(`${API_URL}/exam-sessions/${selected.session_id}/proctoring/history`,{headers,cache:"no-store"});
-    if(historyR.ok){
-     const history:History=await historyR.json(),events=history.events||[],counts=history.event_counts||{};
-     const blockedEvents=events.filter(e=>/block/i.test(e.event_type)).length;
-     const unblockedEvents=events.filter(e=>/unblock/i.test(e.event_type)).length;
-     const blockKeys=Object.keys(counts).filter(k=>/block/i.test(k));
-     const hasBlockHistory=blockedEvents>0||unblockedEvents>0||blockKeys.length>0;
-     setBlocked(hasBlockHistory?(blockedEvents||Number(counts.blocked)||0):null);
-     setUnblocked(hasBlockHistory?(unblockedEvents||Number(counts.unblocked)||0):null);
-    }else{setBlocked(null);setUnblocked(null);}
-   }else{setBlocked(0);setUnblocked(0);}
+   const blockCountsR=await fetch(`${API_URL}/unblock-requests/counts?exam_id=${examId}&student_id=${studentId}`,{headers,cache:"no-store"});
+   if(blockCountsR.ok){
+    const counts=await blockCountsR.json();
+    setBlocked(Number(counts.blocked_count||0));setUnblocked(Number(counts.unblocked_count||0));
+   }else{setBlocked(null);setUnblocked(null);}
   }catch(e){setError(e instanceof Error?e.message:"Unable to load examination details.");}
   finally{setLoading(false);}
  },[router,studentId,examId]);
