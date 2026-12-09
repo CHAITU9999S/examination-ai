@@ -31,9 +31,12 @@ export default function TrackStudentExamPage(){
     const historyR=await fetch(`${API_URL}/exam-sessions/${selected.session_id}/proctoring/history`,{headers,cache:"no-store"});
     if(historyR.ok){
      const history:History=await historyR.json(),events=history.events||[],counts=history.event_counts||{};
-     const blockedCount=events.filter(e=>/block/i.test(e.event_type)).length;
-     const unblockedCount=events.filter(e=>/unblock/i.test(e.event_type)).length;
-     setBlocked(blockedCount||counts.blocked||0);setUnblocked(unblockedCount||counts.unblocked||0);
+     const blockedEvents=events.filter(e=>/block/i.test(e.event_type)).length;
+     const unblockedEvents=events.filter(e=>/unblock/i.test(e.event_type)).length;
+     const blockKeys=Object.keys(counts).filter(k=>/block/i.test(k));
+     const hasBlockHistory=blockedEvents>0||unblockedEvents>0||blockKeys.length>0;
+     setBlocked(hasBlockHistory?(blockedEvents||Number(counts.blocked)||0):null);
+     setUnblocked(hasBlockHistory?(unblockedEvents||Number(counts.unblocked)||0):null);
     }else{setBlocked(null);setUnblocked(null);}
    }else{setBlocked(0);setUnblocked(0);}
   }catch(e){setError(e instanceof Error?e.message:"Unable to load examination details.");}
@@ -49,13 +52,13 @@ export default function TrackStudentExamPage(){
     <h1 className="text-3xl font-bold">{attempt.exam_title}</h1><p className="mt-2 text-sm text-slate-400">{student.student_name} · {student.student_email} · {attempt.exam_subject||"No subject"}</p>
     <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
      {[
-      ["Status",attempt.status_label],["Assigned by",attempt.creator_name||"Unknown"],["Scheduled start",date(attempt.exam_start_time)],["Scheduled end",date(attempt.exam_end_time)],
+      ["Status",attempt.status_label],["Created by",attempt.creator_name||"Unknown"],["Scheduled start",date(attempt.exam_start_time)],["Scheduled end",date(attempt.exam_end_time)],
       ["Questions",attempt.total_questions],["Marks",attempt.total_marks??"Not available"],["Obtained marks",attempt.result_published?attempt.obtained_marks??"—":"Not published"],["Evaluation",attempt.marks_status],
       ["Blocked times",blocked===null?"Not available":blocked],["Unblocked times",unblocked===null?"Not available":unblocked]
      ].map(([label,value])=><article key={label} className="rounded-xl border border-white/10 bg-slate-900 p-4"><p className="text-xs text-slate-400">{label}</p><p className="mt-2 font-semibold">{value}</p></article>)}
     </section>
     <section className="mt-7 rounded-2xl border border-white/10 bg-slate-900 p-5"><h2 className="text-lg font-bold">Examination reports</h2><p className="mt-1 text-sm text-slate-400">Open the existing report pages and preserve their current report functionality.</p><div className="mt-4 flex flex-wrap gap-3">
-     {attempt.session_id&&<Link href={`/staff/manage-exams/${examId}/evaluation/${attempt.session_id}?view=1&return_to=${encodeURIComponent(`/admin/track-users/students/${studentId}/examinations/${examId}`)}`} className="rounded-lg bg-cyan-600 px-4 py-3 text-sm font-semibold hover:bg-cyan-500">Performance Report</Link>}
+     {attempt.session_id&&<Link href={`/admin/student-performance-report/${examId}/${studentId}`} className="rounded-lg bg-cyan-600 px-4 py-3 text-sm font-semibold hover:bg-cyan-500">Performance Report</Link>}
      <Link href={`/admin/exams/${examId}/question-bank`} className="rounded-lg border border-white/20 px-4 py-3 text-sm font-semibold hover:bg-white/10">Question Paper</Link>
      {attempt.session_id&&<Link href={`/staff/proctoring?session_id=${attempt.session_id}&return_to=${encodeURIComponent(`/admin/track-users/students/${studentId}/examinations/${examId}`)}`} className="rounded-lg border border-white/20 px-4 py-3 text-sm font-semibold hover:bg-white/10">Proctoring Report</Link>}
      {!attempt.session_id&&<span className="rounded-lg border border-white/10 px-4 py-3 text-sm text-slate-500">No session report is available yet.</span>}
