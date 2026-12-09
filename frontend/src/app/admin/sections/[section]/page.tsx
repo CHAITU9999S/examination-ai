@@ -49,10 +49,10 @@ const sections: Record<string, { title: string; description: string; items: Sect
   },
   "question-banks": {
     title: "Question Bank",
-    description: "Browse available banks or manage banks you own.",
+    description: "Browse all question banks stored in the platform and access the planned PDF question bank area.",
     items: [
-      { title: "All Question Banks", description: "Browse question banks created across the platform.", href: "/staff/question-banks" },
-      { title: "Manage Question Banks", description: "Create and manage your own question banks.", href: "/examiner/question-banks" },
+      { title: "Question Banks", description: "View all existing question banks in the database, search and sort them, and inspect their full details. Read-only for Admins.", href: "/staff/question-banks" },
+      { title: "PDF Question Banks", description: "Open the PDF question bank area. Its functionality will be added in the next stage.", href: "/admin/pdf-question-banks" },
     ],
   },
   examinations: {
