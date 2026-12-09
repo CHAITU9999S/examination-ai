@@ -59,9 +59,9 @@ def create_admin_with_setup_secret(
     """
     Create an Admin without a user login.
 
-    This endpoint can create additional Admin accounts at any time.
-    It is enabled only when ADMIN_BOOTSTRAP_SECRET is configured on
-    the backend and every request supplies the matching secret header.
+    This endpoint is reserved for the first Admin account only. It is
+    enabled only when ADMIN_BOOTSTRAP_SECRET is configured on the backend
+    and every request supplies the matching secret header.
     """
 
     configured_token = os.getenv("ADMIN_BOOTSTRAP_SECRET")
@@ -93,7 +93,6 @@ def create_admin_with_setup_secret(
     # Admin dashboard.
     existing_admin = db.query(User).filter(
         User.role == UserRole.ADMIN.value,
-        User.is_deleted.is_(False),
     ).first()
     if existing_admin:
         raise HTTPException(
