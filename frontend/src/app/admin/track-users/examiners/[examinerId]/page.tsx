@@ -3,7 +3,7 @@ import {useCallback,useEffect,useMemo,useState} from "react";
 import Link from "next/link";
 import {useParams,useRouter} from "next/navigation";
 import {formatISTDateTime} from "@/lib/utils";
-import AdminSectionNavigation from "../../../../components/AdminSectionNavigation";
+import AdminSectionNavigation from "../../../components/AdminSectionNavigation";
 const API_URL=process.env.NEXT_PUBLIC_API_URL||"http://localhost:8000";
 type Examiner={id:number;full_name:string;email:string;department?:string|null};
 type Exam={id:number;title:string;subject?:string|null;created_by?:number;created_by_name?:string;created_by_role?:string;start_time?:string|null;end_time?:string|null;published_at?:string|null;duration_minutes?:number|null;total_questions:number;max_marks?:number|null;exam_status?:string;assigned_question_count?:number};
