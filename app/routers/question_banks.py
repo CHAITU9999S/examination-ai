@@ -62,7 +62,7 @@ def _ensure_exam_bank_not_started(exam: Exam):
 def create_question_bank(
     data: QuestionBankCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     if not data.name.strip():
         raise HTTPException(status_code=400, detail="Enter a question bank name.")
@@ -151,7 +151,7 @@ def update_question_bank(
     bank_id: int,
     data: QuestionBankCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     if not data.name.strip():
@@ -168,7 +168,7 @@ def update_question_bank(
 def delete_question_bank(
     bank_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     question_ids = [
