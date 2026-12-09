@@ -55,14 +55,13 @@ const sections: Record<string, { title: string; description: string; items: Sect
       { title: "PDF Question Banks", description: "Open the PDF question bank area. Its functionality will be added in the next stage.", href: "/admin/pdf-question-banks" },
     ],
   },
-  examinations: {
-    title: "Examinations",
-    description: "Create, manage your own examinations, or view all examinations as an Admin.",
+  "track-users": {
+    title: "Track Users",
+    description: "Track students, examiners, and examinations from one place.",
     items: [
-      { title: "Create Examination", description: "Create a new examination and configure its question paper.", href: "/examiner/exams" },
-      { title: "Manage Examinations", description: "Manage examinations created by the logged-in account.", href: "/staff/manage-exams" },
-      { title: "All Examinations", description: "View all examinations created by Admins and Examiners. This section is read-only.", href: "/admin/exams" },
-      { title: "Student Tracking", description: "View students and review their examination activity and performance.", href: "/admin/performance?from=examinations" },
+      { title: "Student", description: "Review each student's assigned examinations, progress, results, and reports.", href: "/admin/track-users/students" },
+      { title: "Examiner", description: "Review examiner-created examinations, question banks, and evaluation progress.", href: "/admin/track-users/examiners" },
+      { title: "Examinations", description: "Review all examinations by schedule, creator, and student completion.", href: "/admin/exams" },
     ],
   },
 };
