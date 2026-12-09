@@ -24,6 +24,12 @@ export default function AdminUsersPage() {
   const router = useRouter();
 
   const [users, setUsers] = useState<User[]>([]);
+  const [view, setView] = useState<"create" | "manage">("manage");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setView(params.get("view") === "create" ? "create" : "manage");
+  }, []);
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState("name-asc");
@@ -286,31 +292,31 @@ export default function AdminUsersPage() {
               ExamGuard <span className="text-blue-400">AI</span>
             </Link>
             <p className="mt-1 text-sm text-slate-400">
-              Administrator / All Users
+              Administrator / {view === "create" ? "Creation" : "User Management"}
             </p>
           </div>
 
-          <AdminSectionNavigation previousHref="/admin/sections/users" previousLabel="Users" />
+          <AdminSectionNavigation previousHref="/admin/sections/users" previousLabel="User Management" />
         </div>
       </header>
 
       <div className="mx-auto max-w-7xl px-6 py-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold">All Users</h1>
+            <h1 className="text-3xl font-bold">{view === "create" ? "Create User Account" : "User Management"}</h1>
             <p className="mt-2 text-slate-400">
-              View and manage all Student, Examiner, and Admin accounts.
+              {view === "create" ? "Create Admin, Examiner, and Student accounts." : "View account status and activate, deactivate, or delete platform users."}
             </p>
           </div>
 
-          <button
+          {view === "manage" && <button
             type="button"
             onClick={loadUsers}
             disabled={loading}
             className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold transition hover:bg-blue-500 disabled:opacity-60"
           >
             {loading ? "Refreshing..." : "Refresh Users"}
-          </button>
+          </button>}
         </div>
 
         {error && (
@@ -331,7 +337,7 @@ export default function AdminUsersPage() {
           </div>
         )}
 
-        <section className="mt-8 rounded-xl border border-white/10 bg-slate-900 p-5">
+        {view === "create" && <section className="mt-8 rounded-xl border border-white/10 bg-slate-900 p-5">
           <div className="mb-5">
             <h2 className="text-lg font-semibold">Create an account</h2>
             <p className="mt-1 text-sm text-slate-400">Create Student, Examiner, or Admin accounts using the existing secure account service.</p>
@@ -371,9 +377,9 @@ export default function AdminUsersPage() {
               </button>
             </div>
           </form>
-        </section>
+        </section>}
 
-        <section className="mt-8 rounded-xl border border-white/10 bg-slate-900 p-5">
+        {view === "manage" && <section className="mt-8 rounded-xl border border-white/10 bg-slate-900 p-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h2 className="font-semibold">Registered Accounts</h2>
@@ -487,7 +493,7 @@ export default function AdminUsersPage() {
               </table>
             </div>
           )}
-        </section>
+        </section>}
       </div>
     </main>
   );
