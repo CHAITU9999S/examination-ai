@@ -151,6 +151,95 @@ def list_users(
     return db.query(User).filter(User.is_deleted.is_(False)).order_by(User.id).all()
 
 
+@router.get("/all-activity-logs")
+def list_all_role_activity_logs(
+    current_admin: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """Return a unified chronological audit view for Admin, Examiner, and Student activity."""
+    actor = aliased(User)
+    target = aliased(User)
+    rows = (
+        db.query(AdminActivityLog, actor, target)
+        .join(actor, AdminActivityLog.actor_user_id == actor.id)
+        .outerjoin(target, AdminActivityLog.target_user_id == target.id)
+        .order_by(AdminActivityLog.created_at.desc(), AdminActivityLog.id.desc())
+        .limit(500)
+        .all()
+    )
+    activity = [
+        {
+            "id": f"audit-{log.id}",
+            "role": actor_user.role,
+            "actor_user_id": log.actor_user_id,
+            "actor_name": actor_user.full_name,
+            "target_name": target_user.full_name if target_user else None,
+            "action": log.action,
+            "details": log.details or {},
+            "created_at": log.created_at.isoformat() if log.created_at else None,
+        }
+        for log, actor_user, target_user in rows
+    ]
+
+    # Student examination lifecycle and proctoring events are recorded on their
+    # sessions rather than in the Admin/Examiner audit table.
+    sessions = (
+        db.query(ExamSession, User, Exam)
+        .join(User, ExamSession.student_id == User.id)
+        .join(Exam, ExamSession.exam_id == Exam.id)
+        .filter(ExamSession.started_at.is_not(None))
+        .order_by(ExamSession.started_at.desc())
+        .limit(500)
+        .all()
+    )
+    for session, student, exam in sessions:
+        activity.append({
+            "id": f"student-start-{session.id}",
+            "role": "student",
+            "actor_user_id": student.id,
+            "actor_name": student.full_name,
+            "target_name": exam.title,
+            "action": "examination_started",
+            "details": {"exam_id": exam.id, "exam_title": exam.title, "session_id": session.id},
+            "created_at": session.started_at.isoformat() if session.started_at else None,
+        })
+        if session.submitted_at:
+            activity.append({
+                "id": f"student-submit-{session.id}",
+                "role": "student",
+                "actor_user_id": student.id,
+                "actor_name": student.full_name,
+                "target_name": exam.title,
+                "action": "examination_submitted" if session.status != "auto_submitted" else "examination_auto_submitted",
+                "details": {"exam_id": exam.id, "exam_title": exam.title, "session_id": session.id, "status": session.status},
+                "created_at": session.submitted_at.isoformat(),
+            })
+
+    proctor_rows = (
+        db.query(ProctorEvent, ExamSession, User, Exam)
+        .join(ExamSession, ProctorEvent.session_id == ExamSession.id)
+        .join(User, ExamSession.student_id == User.id)
+        .join(Exam, ExamSession.exam_id == Exam.id)
+        .order_by(ProctorEvent.created_at.desc(), ProctorEvent.id.desc())
+        .limit(1000)
+        .all()
+    )
+    for event, session, student, exam in proctor_rows:
+        activity.append({
+            "id": f"student-event-{event.id}",
+            "role": "student",
+            "actor_user_id": student.id,
+            "actor_name": student.full_name,
+            "target_name": exam.title,
+            "action": event.event_type,
+            "details": {"exam_id": exam.id, "exam_title": exam.title, "session_id": session.id, "description": event.description, "suspicion_points": event.suspicion_points},
+            "created_at": event.created_at.isoformat() if event.created_at else None,
+        })
+
+    activity.sort(key=lambda item: (item["created_at"] or "", str(item["id"])), reverse=True)
+    return activity[:1000]
+
+
 @router.get("/activity-logs")
 def list_admin_activity_logs(
     current_admin: User = Depends(get_current_admin),
