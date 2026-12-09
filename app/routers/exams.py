@@ -346,6 +346,16 @@ def list_exams(
             "exam_status": exam_status,
         }
 
+    creation_logs = db.query(AdminActivityLog).filter(
+        AdminActivityLog.action == "examination_created"
+    ).order_by(AdminActivityLog.created_at.desc()).all()
+    created_at_by_exam = {}
+    for log in creation_logs:
+        details = log.details if isinstance(log.details, dict) else {}
+        logged_exam_id = details.get("exam_id")
+        if logged_exam_id is not None and logged_exam_id not in created_at_by_exam:
+            created_at_by_exam[logged_exam_id] = log.created_at
+
     return [
         {
             "id": exam.id,
@@ -360,6 +370,7 @@ def list_exams(
             "start_time": utc_timestamp(exam.start_time),
             "end_time": utc_timestamp(exam.end_time),
             "published_at": utc_timestamp(exam.published_at),
+            "created_at": utc_timestamp(created_at_by_exam.get(exam.id)),
             "negative_marking": exam.negative_marking,
             "proctoring_enabled": exam.proctoring_enabled,
             "gaze_tracking_sensitivity": exam.gaze_tracking_sensitivity,
