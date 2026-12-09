@@ -2847,6 +2847,7 @@ def get_exam_details(
         "proctoring_enabled": exam.proctoring_enabled,
         "gaze_tracking_sensitivity": exam.gaze_tracking_sensitivity,
         "max_tab_switch_warnings": exam.max_tab_switch_warnings,
+        "suspicious_activity_limits": exam.suspicious_activity_limits or {},
         "created_by": exam.created_by,
         "created_by_name": creator.full_name if creator else "Unknown",
         "created_by_role": creator.role if creator else None,
