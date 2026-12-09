@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useMemo,useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import AdminSectionNavigation from "../../../components/AdminSectionNavigation";
+import AdminSectionNavigation from "../../components/AdminSectionNavigation";
 const API_URL=process.env.NEXT_PUBLIC_API_URL||"http://localhost:8000";
 type Examiner={id:number;full_name:string;email:string;department?:string|null;is_active:boolean};
 export default function TrackExaminersPage(){
