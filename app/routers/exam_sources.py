@@ -40,6 +40,64 @@ def _owned_exam(db: Session, exam_id: int, user):
     return exam
 
 
+def _ocr_pdf_pages(contents: bytes, filename: str, page_indexes: list[int]) -> dict[int, str]:
+    """Extract text from scanned PDF pages using the configured vision model."""
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail=f"{filename}: OCR for scanned pages requires OPENAI_API_KEY.")
+    if len(page_indexes) > 80:
+        raise HTTPException(status_code=413, detail=f"{filename}: OCR is limited to 80 scanned pages per PDF.")
+
+    try:
+        import base64
+        import pypdfium2 as pdfium
+        from openai import OpenAI
+
+        document = pdfium.PdfDocument(contents)
+        client = OpenAI(api_key=api_key)
+        model = os.getenv("OPENAI_VISION_MODEL", "gpt-4o-mini")
+        extracted_pages: dict[int, str] = {}
+        for page_index in page_indexes:
+            page = document[page_index]
+            bitmap = page.render(scale=1.6)
+            image = bitmap.to_pil()
+            image.thumbnail((1800, 1800))
+            image_buffer = io.BytesIO()
+            image.save(image_buffer, format="JPEG", quality=82, optimize=True)
+            image_url = "data:image/jpeg;base64," + base64.b64encode(image_buffer.getvalue()).decode("ascii")
+            response = client.chat.completions.create(
+                model=model,
+                temperature=0,
+                max_tokens=3500,
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": (
+                                    "Transcribe all readable text from this examination source PDF page. "
+                                    "Preserve headings, lists, equations, numbers, tables and answer-relevant details. "
+                                    "Do not summarize, infer missing text, or add explanations. Return only the transcription."
+                                ),
+                            },
+                            {"type": "image_url", "image_url": {"url": image_url}},
+                        ],
+                    }
+                ],
+            )
+            extracted_pages[page_index] = (response.choices[0].message.content or "").strip()
+        document.close()
+        return extracted_pages
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(
+            status_code=502,
+            detail=f"{filename}: OCR could not process the scanned pages. Check the vision model configuration and try again.",
+        ) from error
+
+
 def _read_pdf(contents: bytes, filename: str) -> str:
     if not contents:
         raise HTTPException(status_code=400, detail=f"{filename}: the PDF is empty.")
@@ -58,9 +116,21 @@ def _read_pdf(contents: bytes, filename: str) -> str:
         raise
     except Exception:
         raise HTTPException(status_code=400, detail=f"{filename}: the PDF is damaged or unreadable.")
-    extracted = "\n".join(part.strip() for part in text_parts if part.strip())
+
+    scanned_page_indexes = [index for index, page_text in enumerate(text_parts) if len(page_text.strip()) < 30]
+    if scanned_page_indexes:
+        ocr_text = _ocr_pdf_pages(contents, filename, scanned_page_indexes)
+        for index, page_text in ocr_text.items():
+            if page_text:
+                text_parts[index] = page_text
+
+    extracted = "\n".join(
+        f"PAGE {index + 1}\n{part.strip()}"
+        for index, part in enumerate(text_parts)
+        if part.strip()
+    )
     if len(extracted.strip()) < 40:
-        raise HTTPException(status_code=422, detail=f"{filename}: no usable text was found. Scanned/image-only PDFs need text OCR before AI question generation.")
+        raise HTTPException(status_code=422, detail=f"{filename}: no readable text could be extracted, even after OCR.")
     return extracted
 
 
@@ -98,7 +168,7 @@ async def generate_questions_from_exam_pdfs(
         source_texts = []
         source_names = []
         for pdf in saved_pdfs:
-            source_texts.append(_read_pdf(pdf.file_data, pdf.original_filename))
+            source_texts.append(await asyncio.to_thread(_read_pdf, pdf.file_data, pdf.original_filename))
             source_names.append(pdf.name)
 
         new_pdf_ids = []
@@ -107,7 +177,7 @@ async def generate_questions_from_exam_pdfs(
             if not filename.lower().endswith(".pdf") or upload.content_type not in (None, "", "application/pdf", "application/octet-stream"):
                 raise HTTPException(status_code=415, detail=f"{filename}: upload a PDF file.")
             contents = await upload.read(MAX_PDF_BYTES + 1)
-            extracted = _read_pdf(contents, filename)
+            extracted = await asyncio.to_thread(_read_pdf, contents, filename)
             pdf_name = Path(filename).stem[:150] or "Examination PDF"
             saved = ExaminerPDFQuestionBank(
                 name=pdf_name,
