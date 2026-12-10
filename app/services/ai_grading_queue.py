@@ -71,12 +71,29 @@ def process_ai_grading_jobs(db=None, batch_size=5):
             processed += 1
 
             try:
-                generate_ai_grading_suggestion(
-                    db=db,
-                    answer_id=answer_id,
-                    current_user=None,
-                )
-                db.expire_all()
+                # A worker may have completed the provider call and saved the
+                # suggestion before a restart interrupted the job-status update.
+                # Reuse that durable suggestion instead of charging for a second call.
+                existing_answer = db.query(Answer).filter(
+                    Answer.id == answer_id,
+                ).with_for_update().first()
+                if existing_answer is None:
+                    job = db.query(AIGradingJob).filter(AIGradingJob.id == job_id).first()
+                    if job is not None:
+                        job.status = "completed"
+                        job.last_error = "Answer was removed before AI evaluation."
+                        job.updated_at = datetime.utcnow()
+                        db.commit()
+                    completed += 1
+                    continue
+
+                if existing_answer.ai_suggested_marks is None:
+                    generate_ai_grading_suggestion(
+                        db=db,
+                        answer_id=answer_id,
+                        current_user=None,
+                    )
+                    db.expire_all()
 
                 # Expected-answer questions are finalized by AI, not left
                 # waiting for a separate Examiner approval. Questions without
