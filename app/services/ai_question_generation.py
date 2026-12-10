@@ -62,7 +62,7 @@ def generate_exam_questions_from_text(exam, source_text: str) -> list[dict]:
         pool_count = sum(target_groups.values())
     else:
         paper_count = int(exam.total_questions or 0)
-        pool_count = min(max(paper_count * 2, paper_count + 5), 100)
+        pool_count = max(paper_count, min(max(paper_count * 2, paper_count + 5), 100))
         target_groups = None
 
     if pool_count <= 0:
