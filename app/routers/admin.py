@@ -241,6 +241,105 @@ def list_all_role_activity_logs(
     return activity[:1000]
 
 
+@router.get("/examiner/activity-logs")
+def list_examiner_own_and_student_activity_logs(
+    current_examiner: User = Depends(require_role("examiner")),
+    db: Session = Depends(get_db),
+):
+    """Return the signed-in Examiner's own audit activity and student activity
+    for examinations created by that Examiner only."""
+    actor = aliased(User)
+    target = aliased(User)
+    rows = (
+        db.query(AdminActivityLog, actor, target)
+        .join(actor, AdminActivityLog.actor_user_id == actor.id)
+        .outerjoin(target, AdminActivityLog.target_user_id == target.id)
+        .filter(AdminActivityLog.actor_user_id == current_examiner.id)
+        .order_by(AdminActivityLog.created_at.desc(), AdminActivityLog.id.desc())
+        .limit(500)
+        .all()
+    )
+    activity = [
+        {
+            "id": f"examiner-audit-{log.id}",
+            "role": "examiner",
+            "actor_user_id": log.actor_user_id,
+            "actor_name": actor_user.full_name,
+            "target_name": target_user.full_name if target_user else None,
+            "action": log.action,
+            "details": log.details or {},
+            "created_at": _utc_iso(log.created_at),
+        }
+        for log, actor_user, target_user in rows
+    ]
+
+    sessions = (
+        db.query(ExamSession, User, Exam)
+        .join(User, ExamSession.student_id == User.id)
+        .join(Exam, ExamSession.exam_id == Exam.id)
+        .filter(
+            Exam.created_by == current_examiner.id,
+            ExamSession.started_at.is_not(None),
+        )
+        .order_by(ExamSession.started_at.desc())
+        .limit(500)
+        .all()
+    )
+    for session, student, exam in sessions:
+        activity.append({
+            "id": f"student-start-{session.id}",
+            "role": "student",
+            "actor_user_id": student.id,
+            "actor_name": student.full_name,
+            "target_name": exam.title,
+            "action": "examination_started",
+            "details": {"exam_id": exam.id, "exam_title": exam.title, "session_id": session.id},
+            "created_at": _utc_iso(session.started_at),
+        })
+        if session.submitted_at:
+            activity.append({
+                "id": f"student-submit-{session.id}",
+                "role": "student",
+                "actor_user_id": student.id,
+                "actor_name": student.full_name,
+                "target_name": exam.title,
+                "action": "examination_submitted" if session.status != "auto_submitted" else "examination_auto_submitted",
+                "details": {"exam_id": exam.id, "exam_title": exam.title, "session_id": session.id, "status": session.status},
+                "created_at": _utc_iso(session.submitted_at),
+            })
+
+    proctor_rows = (
+        db.query(ProctorEvent, ExamSession, User, Exam)
+        .join(ExamSession, ProctorEvent.session_id == ExamSession.id)
+        .join(User, ExamSession.student_id == User.id)
+        .join(Exam, ExamSession.exam_id == Exam.id)
+        .filter(Exam.created_by == current_examiner.id)
+        .order_by(ProctorEvent.created_at.desc(), ProctorEvent.id.desc())
+        .limit(1000)
+        .all()
+    )
+    for event, session, student, exam in proctor_rows:
+        activity.append({
+            "id": f"student-event-{event.id}",
+            "role": "student",
+            "actor_user_id": student.id,
+            "actor_name": student.full_name,
+            "target_name": exam.title,
+            "action": event.event_type,
+            "details": {
+                "exam_id": exam.id,
+                "exam_title": exam.title,
+                "session_id": session.id,
+                "description": event.description,
+                "suspicion_points": event.suspicion_points,
+            },
+            "created_at": _utc_iso(event.created_at),
+        })
+
+    activity.sort(key=lambda item: (item["created_at"] or "", str(item["id"])), reverse=True)
+    return activity[:1000]
+
+
 @router.get("/activity-logs")
 def list_admin_activity_logs(
     current_admin: User = Depends(get_current_admin),
