@@ -2662,6 +2662,21 @@ def publish_exam(
             status_code=409,
             detail="Add enough questions to the Examination Bank before publishing.",
         )
+    rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+    mandatory_count = db.query(ExamQuestion.id).filter(
+        ExamQuestion.exam_id == exam_id,
+        ExamQuestion.is_mandatory.is_(True),
+    ).count()
+    if rules.get("mandatory_questions_enabled") and mandatory_count == 0:
+        raise HTTPException(
+            status_code=409,
+            detail="Mandatory Questions is enabled. Mark at least one examination question as mandatory before publishing.",
+        )
+    if mandatory_count > int(exam.total_questions or 0):
+        raise HTTPException(
+            status_code=409,
+            detail="The number of mandatory questions cannot exceed the questions in each student's paper.",
+        )
 
     exam.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
     _audit_exam_action(db, current_user.id, "examination_published", {
