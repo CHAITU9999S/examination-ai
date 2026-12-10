@@ -9,10 +9,11 @@ import AdminSectionNavigation from "../../../../../components/AdminSectionNaviga
 const API_URL=process.env.NEXT_PUBLIC_API_URL||"http://localhost:8000";
 type Attempt={assignment_id:number;exam_id:number;exam_title:string;exam_subject?:string|null;exam_start_time?:string|null;exam_end_time?:string|null;creator_name?:string|null;session_id?:number|null;session_status?:string;status_label:string;is_taken:boolean;total_questions:number;obtained_marks?:number|null;total_marks?:number|null;percentage?:number|null;grade?:string|null;result_published:boolean;marks_status:string};
 type Student={student_id:number;student_name:string;student_email:string;attempts:Attempt[]};
+type UnblockRecord={id:number;session_id:number;status:string;activity_type:string;reason:string;decision_reason?:string|null;created_at?:string|null;decided_at?:string|null;creator_name?:string|null};
 function date(v?:string|null){return formatISTDateTime(v,"Not available");}
 export default function TrackStudentExamPage(){
  const p=useParams<{studentId:string;examId:string}>(),router=useRouter(),studentId=Number(p.studentId),examId=Number(p.examId);
- const [student,setStudent]=useState<Student|null>(null),[attempt,setAttempt]=useState<Attempt|null>(null),[blocked,setBlocked]=useState<number|null>(null),[unblocked,setUnblocked]=useState<number|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState("");
+ const [student,setStudent]=useState<Student|null>(null),[attempt,setAttempt]=useState<Attempt|null>(null),[blocked,setBlocked]=useState<number|null>(null),[unblocked,setUnblocked]=useState<number|null>(null),[unblockRecords,setUnblockRecords]=useState<UnblockRecord[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState("");
  const load=useCallback(async()=>{
   setLoading(true);setError("");
   try{
@@ -31,6 +32,11 @@ export default function TrackStudentExamPage(){
     const counts=await blockCountsR.json();
     setBlocked(Number(counts.blocked_count||0));setUnblocked(Number(counts.unblocked_count||0));
    }else{setBlocked(null);setUnblocked(null);}
+   const unblockHistoryR=await fetch(`${API_URL}/unblock-requests`,{headers,cache:"no-store"});
+   if(unblockHistoryR.ok){
+    const history=await unblockHistoryR.json().catch(()=>({}));
+    setUnblockRecords((history.requests||[]).filter((item:UnblockRecord)=>Number(item.exam_id)===examId&&Number(item.student_id)===studentId));
+   }else{setUnblockRecords([]);}
   }catch(e){setError(e instanceof Error?e.message:"Unable to load examination details.");}
   finally{setLoading(false);}
  },[router,studentId,examId]);
@@ -48,6 +54,10 @@ export default function TrackStudentExamPage(){
       ["Questions",attempt.total_questions],["Marks",attempt.total_marks??"Not available"],["Obtained marks",attempt.result_published?attempt.obtained_marks??"—":"Not published"],["Evaluation",attempt.marks_status],
       ["Blocked times",blocked===null?"Not available":blocked],["Unblocked times",unblocked===null?"Not available":unblocked]
      ].map(([label,value])=><article key={label} className="rounded-xl border border-white/10 bg-slate-900 p-4"><p className="text-xs text-slate-400">{label}</p><p className="mt-2 font-semibold">{value}</p></article>)}
+    </section>
+    <section className="mt-7 rounded-2xl border border-rose-400/20 bg-slate-900 p-5">
+     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-bold">Unblocking Records</h2><p className="mt-1 text-sm text-slate-400">Every block request and the recorded reason for each access decision on this student's examination.</p></div><span className="rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-300">{unblockRecords.length} record(s)</span></div>
+     {unblockRecords.length===0?<p className="mt-4 text-sm text-slate-400">No unblocking records are available for this examination.</p>:<div className="mt-4 space-y-3">{unblockRecords.map((record)=><article key={record.id} className="rounded-xl border border-white/10 bg-slate-950/70 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold capitalize">{record.activity_type.replaceAll("_"," ")}</p><span className="rounded-full bg-slate-800 px-3 py-1 text-xs capitalize text-slate-200">{record.status.replaceAll("_"," ")}</span></div><p className="mt-3 text-sm text-slate-300"><strong className="text-rose-200">Block reason:</strong> {record.reason||"Not recorded"}</p><p className="mt-2 text-sm text-slate-300"><strong className="text-emerald-200">Examiner's decision reason:</strong> {record.decision_reason||"No decision reason recorded."}</p><p className="mt-3 text-xs text-slate-500">Requested: {date(record.created_at)} · Decided: {date(record.decided_at)}</p></article>)}</div>}
     </section>
     <section className="mt-7 rounded-2xl border border-white/10 bg-slate-900 p-5"><h2 className="text-lg font-bold">Examination reports</h2><p className="mt-1 text-sm text-slate-400">Open the existing report pages and preserve their current report functionality.</p><div className="mt-4 flex flex-wrap gap-3">
      {attempt.session_id&&<Link href={`/admin/student-performance-report/${examId}/${studentId}`} className="rounded-lg bg-cyan-600 px-4 py-3 text-sm font-semibold hover:bg-cyan-500">Performance Report</Link>}
