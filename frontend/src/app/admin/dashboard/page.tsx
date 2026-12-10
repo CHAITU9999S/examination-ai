@@ -80,20 +80,6 @@ const navigationGroups: NavigationGroup[] = [
     items: [],
   },
   {
-    title: "Unblock Examination",
-    description: "Review blocked examination attempts, inspect the shared proctoring report, and decide whether candidates may resume.",
-    slug: "unblock-examination",
-    href: "/staff/unblock-exams",
-    items: [],
-  },
-  {
-    title: "Results",
-    description: "Review submitted answers, evaluate examinations, and publish results for examinations you created.",
-    slug: "results",
-    href: "/examiner/results",
-    items: [],
-  },
-  {
     title: "Account Management",
     description: "Manage your personal details, password, and recent login history.",
     slug: "account-management",
