@@ -21,7 +21,6 @@ from app.schemas import (
     UserResponse,
     UserRole,
     UserStatusUpdate,
-    UserProfileUpdate,
 )
 from app.services.admin_service import (
     get_dashboard_statistics,
@@ -1590,43 +1589,6 @@ def examiner_create_student(
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
-    return student
-
-
-@router.patch("/examiner/students/{user_id}", response_model=UserResponse)
-def examiner_update_student(
-    user_id: int,
-    changes: UserProfileUpdate,
-    current_examiner: User = Depends(require_role("examiner")),
-    db: Session = Depends(get_db),
-):
-    student = db.query(User).filter(
-        User.id == user_id, User.role == UserRole.STUDENT.value, User.is_deleted.is_(False)
-    ).first()
-    if student is None:
-        raise HTTPException(status_code=404, detail="Student account not found.")
-    updates = changes.model_dump(exclude_unset=True)
-    if "full_name" in updates and updates["full_name"] is not None:
-        student.full_name = updates["full_name"].strip()
-    if "email" in updates and updates["email"] is not None:
-        normalized_email = str(updates["email"]).strip().lower()
-        duplicate = db.query(User.id).filter(
-            func.lower(User.email) == normalized_email, User.id != student.id
-        ).first()
-        if duplicate:
-            raise HTTPException(status_code=409, detail="An account with this email already exists.")
-        student.email = normalized_email
-    if "department" in updates:
-        student.department = updates["department"].strip() if updates["department"] else None
-    if "date_of_birth" in updates:
-        student.date_of_birth = updates["date_of_birth"]
-    record_admin_activity(
-        db=db, actor_user_id=current_examiner.id, target_user_id=student.id,
-        action="student_details_updated_by_examiner",
-        details={"updated_fields": sorted(updates)},
-    )
-    db.commit()
-    db.refresh(student)
     return student
 
 
