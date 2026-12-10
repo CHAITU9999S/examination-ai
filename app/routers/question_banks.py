@@ -1,3 +1,4 @@
+import hashlib
 import io
 from datetime import datetime, timezone
 
@@ -206,11 +207,23 @@ async def upload_examiner_pdf_question_bank(
         raise HTTPException(status_code=400, detail="The PDF is damaged or cannot be opened. Upload a valid, readable PDF.")
 
     original_filename = file.filename.replace(chr(92), "/").split("/")[-1][:255]
+    content_sha256 = hashlib.sha256(contents).hexdigest()
+    duplicate_pdf = db.query(ExaminerPDFQuestionBank).filter(
+        ExaminerPDFQuestionBank.created_by == current_user.id,
+        ExaminerPDFQuestionBank.content_sha256 == content_sha256,
+    ).first()
+    if duplicate_pdf is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"This PDF is already saved as '{duplicate_pdf.name}'. Open your PDF library and use the existing file.",
+        )
+
     row = ExaminerPDFQuestionBank(
         name=clean_name,
         original_filename=original_filename,
         content_type="application/pdf",
         file_data=contents,
+        content_sha256=content_sha256,
         created_by=current_user.id,
     )
     db.add(row)
