@@ -29,6 +29,12 @@ interface ReportQuestion {
   maximum_marks: number;
   negative_marks?: number | null;
   awarded_marks?: number | null;
+  ai_suggested_marks?: number | null;
+  ai_justification?: string | null;
+  ai_matched_points?: string[] | null;
+  ai_missed_points?: string[] | null;
+  examiner_feedback?: string | null;
+  rubric_scores?: Array<{criterion:string;description?:string|null;max_marks:number;awarded_marks:number}> | null;
   student_answer?: string | null;
   student_selected_options?: string[];
   correct_answer?: string | null;
@@ -294,6 +300,16 @@ export default function AdminStudentPerformanceReportPage() {
                     <div className="rounded-lg border border-slate-500/35 bg-slate-800/85 p-4"><p className="text-xs font-semibold text-slate-300">Expected answer</p><p className="mt-2 whitespace-pre-wrap text-sm text-slate-200">{question.correct_answer || (question.correct_options?.length ? question.correct_options.join(", ") : "No expected answer configured.")}</p>{expectedAnswerImage && <img src={expectedAnswerImage} alt="Expected answer" className="mt-3 max-h-72 rounded-lg object-contain" />}</div>
                     <div className="rounded-lg border p-4" style={["short_answer","long_answer"].includes(question.question_type)&&question.student_answer?.trim()?getAnswerScoreStyle(question.awarded_marks,question.maximum_marks,question.negative_marks):undefined}><p className="text-xs font-semibold">Submitted answer</p><p className="mt-2 whitespace-pre-wrap text-sm text-slate-200">{question.student_selected_options?.length ? question.student_selected_options.join(", ") : question.student_answer || "Not attempted"}</p>{studentAnswerImage && <img src={studentAnswerImage} alt="Student submitted answer" className="mt-3 max-h-72 rounded-lg object-contain" />}</div>
                   </div>
+                  {(question.ai_justification || question.ai_suggested_marks != null || question.examiner_feedback) && (
+                    <div className="mt-4 rounded-lg border border-violet-400/20 bg-violet-500/5 p-4">
+                      <h3 className="text-sm font-semibold text-violet-200">AI analysis and Examiner evaluation</h3>
+                      {question.ai_suggested_marks != null && <p className="mt-2 text-sm text-violet-100">AI suggested / assigned marks: {question.ai_suggested_marks} / {question.maximum_marks}</p>}
+                      {question.ai_justification && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-200">{question.ai_justification}</p>}
+                      {question.ai_matched_points?.length ? <div className="mt-3"><p className="text-xs font-semibold text-emerald-300">Matched points</p><ul className="mt-1 list-disc pl-5 text-sm text-slate-300">{question.ai_matched_points.map((point,index)=><li key={index}>{point}</li>)}</ul></div> : null}
+                      {question.ai_missed_points?.length ? <div className="mt-3"><p className="text-xs font-semibold text-amber-300">Missing / incorrect points</p><ul className="mt-1 list-disc pl-5 text-sm text-slate-300">{question.ai_missed_points.map((point,index)=><li key={index}>{point}</li>)}</ul></div> : null}
+                      {question.examiner_feedback && <p className="mt-3 whitespace-pre-wrap text-sm text-slate-200">Examiner feedback: {question.examiner_feedback}</p>}
+                    </div>
+                  )}
                   <div className="mt-4 rounded-lg border border-emerald-400/20 bg-emerald-500/5 p-4"><p className="text-xs text-emerald-200">Final marks awarded / Maximum marks · Negative marks: {question.negative_marks ?? "Not available"}</p><p className="mt-1 text-xl font-bold tabular-nums"><span className="rounded-md px-1.5 py-0.5" style={getExactScoreStyle(question.awarded_marks, question.maximum_marks)}>{question.awarded_marks ?? "Not finalised"}</span> / {question.maximum_marks}</p></div>
                 </article>
               ) : <p className="py-10 text-center text-slate-400">No question paper is available.</p>}
