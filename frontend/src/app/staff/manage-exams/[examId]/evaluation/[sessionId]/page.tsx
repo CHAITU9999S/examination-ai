@@ -119,6 +119,7 @@ function SessionEvaluationPageContent(){
  if(loading)return <main className="min-h-screen bg-slate-950 p-10 text-center text-slate-300">Loading student evaluation...</main>;
  if(!data)return <main className="min-h-screen bg-slate-950 p-10 text-white"><p>{error||"Evaluation unavailable."}</p><Link href={previousHref} className="mt-4 inline-block text-cyan-300">← Previous Section</Link></main>;
  const question=current;
+ const allQuestionsEvaluated=Boolean(data.questions.length>0&&data.questions.every(item=>item.is_objective||(item.awarded_marks!==null&&item.awarded_marks!==undefined)));
  const resultPercentage=data.result_total_marks!==null&&data.result_total_marks!==undefined&&Number(data.result_total_marks)>0&&data.result_obtained_marks!==null&&data.result_obtained_marks!==undefined?Number(data.result_obtained_marks)/Number(data.result_total_marks)*100:null;
  const evaluationCount=Number(data.mark_revision_count||0);
  const revisionsRemaining=Number(data.mark_revisions_remaining??Math.max(0,3-evaluationCount));
