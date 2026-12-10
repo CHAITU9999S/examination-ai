@@ -1,7 +1,7 @@
 from app.models import User
 from app.auth import hash_password
 
-def test_public_registration_always_creates_student(client):
+def test_public_registration_is_disabled_for_admin_role(client):
     response = client.post(
         "/auth/register",
         json={
@@ -12,11 +12,11 @@ def test_public_registration_always_creates_student(client):
         }
     )
 
-    assert response.status_code == 201
-    assert response.json()["role"] == "student"
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Public registration is disabled. Contact an Administrator to create an account."
 
 
-def test_public_registration_cannot_create_examiner(client):
+def test_public_registration_is_disabled_for_examiner_role(client):
     response = client.post(
         "/auth/register",
         json={
@@ -27,8 +27,8 @@ def test_public_registration_cannot_create_examiner(client):
         }
     )
 
-    assert response.status_code == 201
-    assert response.json()["role"] == "student"
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Public registration is disabled. Contact an Administrator to create an account."
 
 
 def test_student_cannot_create_examiner(client, db_session):
