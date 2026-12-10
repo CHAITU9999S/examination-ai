@@ -127,8 +127,16 @@ export default function QuestionBanksPage() {
 
   async function uploadPdf(event: FormEvent) {
     event.preventDefault();
+    if (!pdfName.trim()) { setError("Enter a name for this PDF question bank."); return; }
+    if (pdfName.trim().length > 150) { setError("The PDF question bank name must be 150 characters or fewer."); return; }
     if (!pdfFile) { setError("Choose a PDF file to upload."); return; }
-    if (!pdfFile.name.toLowerCase().endsWith(".pdf")) { setError("Choose a PDF file."); return; }
+    if (!pdfFile.name.toLowerCase().endsWith(".pdf") || (pdfFile.type && !["application/pdf", "application/octet-stream"].includes(pdfFile.type))) {
+      setError("Choose a valid PDF file. Other file types are not allowed."); return;
+    }
+    if (pdfFile.size === 0) { setError("The selected PDF file is empty."); return; }
+    if (pdfFile.size > 15 * 1024 * 1024) { setError("PDF files must be 15 MB or smaller."); return; }
+    const signature = new Uint8Array(await pdfFile.slice(0, 5).arrayBuffer());
+    if (new TextDecoder().decode(signature) !== "%PDF-") { setError("The selected file is not a valid PDF."); return; }
     const auth = headers(); if (!auth) return;
     setWorking(true); setError("");
     try {
@@ -200,7 +208,7 @@ export default function QuestionBanksPage() {
         <label className="block text-sm">Description (optional)<textarea maxLength={500} value={description} onChange={e=>setDescription(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 p-3" rows={2} /></label>
         <button disabled={working} className="rounded-lg bg-blue-600 px-5 py-3 font-semibold disabled:opacity-50">{working ? "Creating..." : "Create Bank"}</button>
       </form>}
-      {showPdfUpload && <form onSubmit={uploadPdf} className="space-y-4 rounded-2xl border border-white/10 bg-slate-900 p-6"><div><h2 className="text-xl font-semibold">Upload PDF Question Bank</h2><p className="mt-1 text-sm text-slate-400">Give the PDF a name so you can identify it later. Maximum file size: 15 MB.</p></div><label className="block text-sm">PDF question bank name<input required maxLength={150} value={pdfName} onChange={e=>setPdfName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 p-3" placeholder="Example: Physics Question Paper Set" /></label><label className="block text-sm">Choose PDF file<input id="examiner-pdf-file" required type="file" accept="application/pdf,.pdf" onChange={e=>setPdfFile(e.target.files?.[0]||null)} className="mt-2 block w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:text-white" /></label>{pdfFile&&<p className="text-xs text-slate-400">Selected: {pdfFile.name} ({(pdfFile.size/1024/1024).toFixed(2)} MB)</p>}<button disabled={working} className="rounded-lg bg-cyan-600 px-5 py-3 font-semibold disabled:opacity-50">{working?"Uploading...":"Upload PDF"}</button></form>}
+      {showPdfUpload && <form onSubmit={uploadPdf} className="space-y-4 rounded-2xl border border-white/10 bg-slate-900 p-6"><div><h2 className="text-xl font-semibold">Upload PDF Question Bank</h2><p className="mt-1 text-sm text-slate-400">Give the PDF a name so you can identify it later. Maximum file size: 15 MB.</p></div><label className="block text-sm">PDF question bank name<input required maxLength={150} value={pdfName} onChange={e=>setPdfName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 p-3" placeholder="Example: Physics Question Paper Set" /></label><label className="block text-sm">Choose PDF file<input id="examiner-pdf-file" required type="file" accept="application/pdf,.pdf" onChange={e=>{const selected=e.target.files?.[0]||null;setPdfFile(selected);setError("");}} className="mt-2 block w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:text-white" /></label>{pdfFile&&<p className={pdfFile.size>15*1024*1024?"text-xs text-red-300":"text-xs text-slate-400"}>Selected: {pdfFile.name} ({(pdfFile.size/1024/1024).toFixed(2)} MB) · Maximum 15 MB</p>}<button disabled={working} className="rounded-lg bg-cyan-600 px-5 py-3 font-semibold disabled:opacity-50">{working?"Uploading...":"Upload PDF"}</button></form>}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold">My Question Banks ({visibleBanks.length})</h2>
