@@ -171,8 +171,8 @@ def generate_unblock_ai_suggestion(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if current_user.role not in ("admin", "examiner"):
-        raise HTTPException(status_code=403, detail="Only Admins and Examiners can request an AI review.")
+    if current_user.role != "examiner":
+        raise HTTPException(status_code=403, detail="Only Examiners can request an AI review.")
     item = db.query(ExamBlockRequest).filter(ExamBlockRequest.id == request_id).first()
     if item is None:
         raise HTTPException(status_code=404, detail="Unblock request not found.")
@@ -261,8 +261,8 @@ def decide_unblock_request(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if current_user.role not in ("admin", "examiner"):
-        raise HTTPException(status_code=403, detail="Only Admins and Examiners can decide unblock requests.")
+    if current_user.role != "examiner":
+        raise HTTPException(status_code=403, detail="Only Examiners can decide unblock requests.")
     item = db.query(ExamBlockRequest).filter(
         ExamBlockRequest.id == request_id,
     ).with_for_update().first()
