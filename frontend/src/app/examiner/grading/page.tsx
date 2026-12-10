@@ -1313,7 +1313,7 @@ export default function ExaminerGradingPage() {
                 disabled={saving || (markRevisionInfo?.revisions_remaining ?? 3) <= 0}
                 className="rounded-lg bg-green-600 px-6 py-3 font-semibold transition hover:bg-green-500 disabled:opacity-50"
               >
-                {saving ? "Saving Marks..." : (markRevisionInfo?.evaluation_count ?? 0) >= 3 ? "Evaluation limit reached" : "Save Final Marks"}
+                {saving ? "Saving Marks..." : (markRevisionInfo?.revisions_remaining ?? 3) <= 0 ? "Revision limit reached" : "Save Final Marks"}
               </button>
             </div>
           </section>
