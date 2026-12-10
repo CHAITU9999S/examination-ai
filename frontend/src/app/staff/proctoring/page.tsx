@@ -289,6 +289,7 @@ export default function StaffProctoringReviewPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+          {dashboardHref === "/examiner/dashboard" && <Link href="/staff/unblock-exams" className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-4 py-2 text-sm font-semibold text-emerald-200 hover:bg-emerald-500/20">Manage Access Requests</Link>}
           <input type="search" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Search student or examination" aria-label="Search sessions for review" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white" />
           <select value={sortBy} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort flagged sessions" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="student">Student name</option><option value="score-high">Highest suspicion score</option><option value="score-low">Lowest suspicion score</option></select>
           <button
