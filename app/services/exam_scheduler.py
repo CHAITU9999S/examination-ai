@@ -8,6 +8,7 @@ from app.models import ExamSession, ProctorEvent
 from app.services.exam_config import normalize_to_naive_utc
 from app.services.evaluation_service import evaluate_exam_session
 from app.services.ai_grading_queue import process_ai_grading_jobs
+from app.services.result_publication import process_due_exam_result_publications
 
 
 scheduler = BackgroundScheduler(
@@ -52,11 +53,6 @@ def submit_expired_exam_sessions():
             if heartbeat_anchor is None or heartbeat_anchor > heartbeat_cutoff:
                 continue
             pause_detected_at = heartbeat_anchor + timedelta(seconds=30)
-            exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
-            if exam_end is not None and now >= exam_end:
-                session.status = "expired"
-                session.exam_token_refresh_hash = None
-                continue
             if session.expires_at is not None and normalize_to_naive_utc(session.expires_at) <= pause_detected_at:
                 # The allocated clock had already reached zero before the
                 # heartbeat lease expired; leave it active for auto-submit below.
@@ -96,7 +92,8 @@ def submit_expired_exam_sessions():
             ))
         db.commit()
 
-        # Paused attempts expire when the availability window closes.
+        # Paused attempts retain their own allocated duration. The schedule end
+        # only prevents new starts; it does not cut short a valid attempt.
         paused_sessions = db.query(ExamSession).filter(
             ExamSession.status == "in_progress",
             ExamSession.is_paused.is_(True),
@@ -105,8 +102,6 @@ def submit_expired_exam_sessions():
         for session in paused_sessions:
             paused_at = normalize_to_naive_utc(session.paused_at)
             expires_at = normalize_to_naive_utc(session.expires_at)
-            exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
-
             if expires_at is not None and paused_at is not None and expires_at <= paused_at:
                 # The allocated clock had reached zero by the time the pause
                 # was recorded. A disconnect must not prevent auto-submission.
@@ -120,17 +115,6 @@ def submit_expired_exam_sessions():
                     session_id=session.id,
                     event_type="pause_expired",
                     description="The allocated examination time had already expired when the pause was recorded. The system automatically submitted the attempt.",
-                    suspicion_points=0,
-                    cumulative_suspicion_score=float(session.suspicion_score or 0),
-                    created_at=now,
-                ))
-            elif exam_end is not None and now >= exam_end:
-                session.status = "expired"
-                session.exam_token_refresh_hash = None
-                db.add(ProctorEvent(
-                    session_id=session.id,
-                    event_type="pause_expired",
-                    description="The paused examination expired because its availability window closed. The attempt can no longer be resumed.",
                     suspicion_points=0,
                     cumulative_suspicion_score=float(session.suspicion_score or 0),
                     created_at=now,
@@ -157,6 +141,10 @@ def submit_expired_exam_sessions():
         ).with_for_update(
             skip_locked=True
         ).all()
+
+        # Publication is cohort-based and uses schedule end plus the
+        # configured individual duration as the common release deadline.
+        process_due_exam_result_publications(db, now=now)
 
         if not expired_sessions:
             return
