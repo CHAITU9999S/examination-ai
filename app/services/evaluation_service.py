@@ -383,6 +383,19 @@ def calculate_session_result(
         for answer in answers
     }
 
+    # Persist zero-mark rows for questions the student left unanswered.
+    # Every question then has a finalized mark and can appear consistently
+    # in Examiner/Admin reports and in the student's published paper.
+    for question_id in question_ids:
+        if question_id not in answer_map:
+            unanswered = Answer(
+                session_id=session_id,
+                question_id=question_id,
+                awarded_marks=0.0,
+            )
+            db.add(unanswered)
+            answer_map[question_id] = unanswered
+
     pending_subjective = []
 
     try:
