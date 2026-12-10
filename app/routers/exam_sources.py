@@ -67,11 +67,14 @@ def _read_pdf(contents: bytes, filename: str) -> str:
 async def generate_questions_from_exam_pdfs(
     exam_id: int,
     pdf_bank_ids: str = Form(default="[]"),
+    source_mode: str = Form(default="pdf"),
     files: list[UploadFile] = File(default=[]),
     db: Session = Depends(get_db),
     current_user=Depends(require_role("examiner")),
 ):
     exam = _owned_exam(db, exam_id, current_user)
+    if source_mode not in {"pdf", "both"}:
+        raise HTTPException(status_code=400, detail="Source mode must be PDF only or both PDF and Question Bank.")
     try:
         try:
             selected_ids = json.loads(pdf_bank_ids or "[]")
@@ -200,7 +203,7 @@ async def generate_questions_from_exam_pdfs(
 
         rules = dict(rules)
         rules["pdf_source_ids"] = list(dict.fromkeys(list(rules.get("pdf_source_ids") or []) + selected_ids + new_pdf_ids))
-        rules["question_source_mode"] = "pdf"
+        rules["question_source_mode"] = source_mode
         exam.selection_rules = rules
         db.add(AdminActivityLog(
             actor_user_id=current_user.id,
