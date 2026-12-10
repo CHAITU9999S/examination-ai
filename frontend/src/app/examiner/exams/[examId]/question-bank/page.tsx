@@ -26,6 +26,7 @@ interface BankQuestion {
   question_image_available?: boolean;
   options?: { id: number; option_text: string; is_correct: boolean }[];
   question_time_limit_seconds?: number | null;
+  is_mandatory?: boolean;
 }
 interface Student {
   id: number;
@@ -354,6 +355,20 @@ export default function ExamQuestionBankPage() {
     } finally {
       setWorking(false);
     }
+  }
+
+  async function toggleMandatoryQuestion(questionId: number, isMandatory: boolean) {
+    setWorking(true); setError(""); setMessage("");
+    try {
+      await request(`/exams/${examId}/questions/${questionId}/mandatory`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_mandatory: isMandatory }),
+      });
+      setMessage(isMandatory ? "This question will appear in every student's paper." : "Mandatory status removed.");
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update mandatory question.");
+    } finally { setWorking(false); }
   }
 
   async function removeQuestion(questionId: number) {
@@ -873,6 +888,10 @@ export default function ExamQuestionBankPage() {
                 <h3 className="mb-3 font-semibold text-white">Examination Settings</h3>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="flex items-center gap-2 text-sm text-slate-300 sm:col-span-2"><input type="checkbox" checked={examConfig.randomize_questions} onChange={(e) => setExamConfig((v) => v ? { ...v, randomize_questions: e.target.checked } : v)} />Randomized question selection</label>
+                  <label className="flex items-start gap-2 text-sm text-slate-200 sm:col-span-2">
+                    <input type="checkbox" checked={Boolean(examConfig.selection_rules?.mandatory_questions_enabled)} onChange={(e) => setExamConfig((v) => v ? { ...v, selection_rules: { ...(v.selection_rules || {}), mandatory_questions_enabled: e.target.checked } } : v)} />
+                    <span><span className="font-medium">Enable Mandatory Questions</span><span className="mt-1 block text-xs text-slate-400">When enabled, mark at least one question as mandatory below. All mandatory questions are included in every student's paper.</span></span>
+                  </label>
                   <p className="text-xs text-slate-400 sm:col-span-2">Question selection respects the configured question count, type/difficulty groups and Total Marks when provided. Randomized papers use different eligible question combinations where available.</p>
                   <label className="flex items-center gap-2 text-sm text-slate-200"><input type="radio" name="editQuestionMode" checked={!useConfigGroupCounts && !usesLegacyTypeDifficulty} onChange={() => { setUseConfigGroupCounts(false); setUsesLegacyTypeDifficulty(false); }} />Select a total number of questions (any type and difficulty)</label>
                   <label className="flex items-center gap-2 text-sm text-slate-200"><input type="radio" name="editQuestionMode" checked={useConfigGroupCounts} onChange={() => { setUseConfigGroupCounts(true); setUsesLegacyTypeDifficulty(false); }} />Select question counts by type and difficulty</label>
@@ -1034,6 +1053,10 @@ export default function ExamQuestionBankPage() {
                     <button onClick={() => removeQuestion(question.question_id)} disabled={working} className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-40">Remove from Bank</button>
                   </div>
                   <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-amber-200">
+                      <input type="checkbox" checked={Boolean(question.is_mandatory)} onChange={(event) => void toggleMandatoryQuestion(question.question_id, event.target.checked)} disabled={working || !examConfig?.can_edit} />
+                      Mandatory — include in every student's paper
+                    </label>
                     <label className="text-xs text-slate-400">
                       {configMarksMode === "total" ? "Maximum marks for this question" : "Maximum marks (controlled by examination settings)"}
                       <input type="number" min="0.01" step="0.01"
