@@ -87,6 +87,19 @@ export default function ExaminerStudentManagementPage() {
     } catch(e) { setError(e instanceof Error ? e.message : "Unable to delete student."); } finally { setBusy(null); }
   }
 
+  async function deleteRetainedRecord(item: RetainedItem) {
+    if (!selected) return;
+    if (!window.confirm(`Permanently delete the retained submission for "${item.exam_title}" (session #${item.session_id})? This also deletes its answers, result and related examination history.`)) return;
+    const h = headers(); if (!h) return; setBusy(item.session_id); setError(""); setMessage("");
+    try {
+      const r = await fetch(`${API_URL}/admin/examiner/students/${selected.id}/retained-data/${item.session_id}`, {method:"DELETE",headers:h});
+      const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.detail || "Unable to delete retained data.");
+      setMessage(d.message || "Retained examination record deleted.");
+      await openRecords(selected, "retained");
+    } catch(e) { setError(e instanceof Error ? e.message : "Unable to delete retained data."); }
+    finally { setBusy(null); }
+  }
+
   async function openRecords(student: Student, kind: "activity" | "retained") {
     const h = headers(); if (!h) return; setSelected(student); setPanel(kind); setError("");
     try {
@@ -125,7 +138,7 @@ export default function ExaminerStudentManagementPage() {
       </section>
       {panel && selected && <section className="mt-6 rounded-xl border border-white/10 bg-slate-900/80 p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-bold">{panel === "activity" ? "Student Activity Logs" : "Student Retained Data"}</h2><p className="text-sm text-slate-400">{selected.full_name}</p></div><button onClick={()=>setPanel(null)} className="rounded-lg border border-white/15 px-3 py-2 text-sm">Close</button></div>
         {panel === "activity" ? activity.length === 0 ? <p className="py-8 text-sm text-slate-400">No recorded activity found.</p> : <div className="mt-4 space-y-3">{activity.map(item=><article key={item.id} className="rounded-lg border border-white/10 bg-slate-950/60 p-3"><div className="flex flex-wrap justify-between gap-2"><p className="font-semibold text-cyan-200">{item.action.replaceAll("_"," ")}</p><time className="text-xs text-slate-500">{item.created_at ? new Date(item.created_at).toLocaleString() : "—"}</time></div><p className="mt-1 text-xs text-slate-400">{JSON.stringify(item.details)}</p></article>)}</div> :
-        retained.length === 0 ? <p className="py-8 text-sm text-slate-400">No completed retained records found.</p> : <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead><tr className="text-slate-400"><th className="p-3">Examination</th><th className="p-3">Session</th><th className="p-3">Status</th><th className="p-3">Submitted</th><th className="p-3">Result</th></tr></thead><tbody>{retained.map(item=><tr key={item.session_id} className="border-t border-white/10"><td className="p-3">{item.exam_title}</td><td className="p-3">#{item.session_id}</td><td className="p-3">{item.status}</td><td className="p-3">{item.submitted_at ? new Date(item.submitted_at).toLocaleString() : "—"}</td><td className="p-3">{item.score ?? (item.result_id ? `Result #${item.result_id}` : "—")}</td></tr>)}</tbody></table></div>}
+        retained.length === 0 ? <p className="py-8 text-sm text-slate-400">No completed retained records found.</p> : <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[650px] text-left text-sm"><thead><tr className="text-slate-400"><th className="p-3">Examination</th><th className="p-3">Session</th><th className="p-3">Status</th><th className="p-3">Submitted</th><th className="p-3">Result</th><th className="p-3">Actions</th></tr></thead><tbody>{retained.map(item=><tr key={item.session_id} className="border-t border-white/10"><td className="p-3">{item.exam_title}</td><td className="p-3">#{item.session_id}</td><td className="p-3">{item.status}</td><td className="p-3">{item.submitted_at ? new Date(item.submitted_at).toLocaleString() : "—"}</td><td className="p-3">{item.score ?? (item.result_id ? `Result #${item.result_id}` : "—")}</td><td className="p-3"><button disabled={busy===item.session_id} onClick={()=>void deleteRetainedRecord(item)} className="rounded border border-red-400/30 px-2.5 py-2 text-xs text-red-300 disabled:opacity-50">{busy===item.session_id ? "Deleting..." : "Delete retained data"}</button></td></tr>)}</tbody></table></div>}
       </section>}
     </div>
   </main>;
