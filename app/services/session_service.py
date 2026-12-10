@@ -11,6 +11,7 @@ from app.models import (
     QuestionBank,
 )
 from app.services.paper_generator import generate_paper
+from app.services.exam_marks import get_question_maximum_marks
 
 
 # ==========================================
@@ -403,6 +404,16 @@ def generate_session_question_ids(
             raise ValueError(f"Every mandatory question must be of type {required_mandatory_type}.")
         if required_mandatory_difficulty and actual_difficulty != required_mandatory_difficulty:
             raise ValueError(f"Every mandatory question must have {required_mandatory_difficulty} difficulty.")
+        required_mandatory_marks = rules.get("mandatory_question_marks")
+        if required_mandatory_marks not in (None, ""):
+            try:
+                actual_marks = get_question_maximum_marks(exam, mandatory_question)
+                if not math.isclose(float(actual_marks), float(required_mandatory_marks), rel_tol=0, abs_tol=0.01):
+                    raise ValueError(f"Every mandatory question must be worth {required_mandatory_marks} marks.")
+            except (TypeError, ValueError) as error:
+                if isinstance(error, ValueError) and str(error).startswith("Every mandatory question"):
+                    raise
+                raise ValueError("The mandatory question marks do not match the examination's configured marks.")
     if len(mandatory_questions) > question_count:
         raise ValueError("The number of mandatory questions cannot exceed the configured paper size.")
 
