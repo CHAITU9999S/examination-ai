@@ -97,6 +97,7 @@ interface ResultDetails {
   percentile: number;
   cohort_distribution?: CohortDistribution;
   published_at?: string | null;
+  last_updated_at?: string | null;
   face_photo_url?: string | null;
   question_results: QuestionResult[];
 }
@@ -125,8 +126,8 @@ export default function StudentResultDetailPage() {
   const [facePhotoUrl, setFacePhotoUrl] = useState("");
   const [questionIndex, setQuestionIndex] = useState(0);
 
-  const loadResult = useCallback(async () => {
-    setLoading(true);
+  const loadResult = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError("");
     const token = localStorage.getItem("examguard_access_token");
     if (!token) {
@@ -163,17 +164,24 @@ export default function StudentResultDetailPage() {
         throw new Error(data.detail || "Unable to load result details.");
       }
       setResult(await response.json());
-      setQuestionIndex(0);
+      if (!quiet) setQuestionIndex(0);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load result.");
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, [router, sessionId]);
 
   useEffect(() => {
     if (sessionId) loadResult();
   }, [loadResult, sessionId]);
+
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === "visible") void loadResult(true); };
+    const timer = window.setInterval(refresh, 5000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [loadResult]);
 
   useEffect(() => {
     if (!result?.face_photo_url) { setFacePhotoUrl(""); return; }
@@ -237,6 +245,7 @@ export default function StudentResultDetailPage() {
           <>
             <h1 className="text-3xl font-bold">{result.exam_title}</h1>
             <p className="mt-2 text-xs text-slate-400">Created by: {result.creator_name || "Unknown"} · Assigned by: {result.assigned_by_name || "Unknown"}</p>
+            <p className="mt-1 text-xs text-slate-500">Latest result update: {result.last_updated_at ? new Date(result.last_updated_at).toLocaleString() : "Not available"}</p>
             <section className="mt-6 rounded-2xl border border-white/10 bg-slate-900 p-5">
               <h2 className="text-lg font-bold">Examination Performance Summary</h2>
               <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
