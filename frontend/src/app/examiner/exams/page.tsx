@@ -480,7 +480,7 @@ export default function ExaminerExamsPage() {
             </div>
             <section className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
               <h3 className="font-semibold text-white">Mandatory Questions (Optional)</h3>
-              <p className="mt-1 text-sm text-slate-400">Choose how many questions must appear in every student's paper, and specify their required type and difficulty. You will select the actual matching questions after creating the examination.</p>
+              <p className="mt-1 text-sm text-slate-400">Choose the number, type and difficulty. When you generate questions from PDFs, AI will create and automatically reserve matching mandatory questions for every student's paper. For Question Bank-only exams, you can select matching existing questions.</p>
               <div className="mt-4 grid gap-3 sm:grid-cols-3">
                 <label className="text-sm text-slate-300">Number of mandatory questions
                   <input type="number" min="0" max={totalQuestions} step="1" value={mandatoryQuestionCount} onChange={(event) => setMandatoryQuestionCount(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
