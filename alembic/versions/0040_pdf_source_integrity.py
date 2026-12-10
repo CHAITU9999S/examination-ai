@@ -20,6 +20,10 @@ def upgrade():
         "examiner_pdf_question_banks",
         sa.Column("content_sha256", sa.String(length=64), nullable=True),
     )
+    op.add_column(
+        "examiner_pdf_question_banks",
+        sa.Column("extracted_text", sa.Text(), nullable=True),
+    )
 
     bind = op.get_bind()
     rows = bind.execute(
@@ -51,4 +55,5 @@ def downgrade():
         "ix_examiner_pdf_question_banks_content_sha256",
         table_name="examiner_pdf_question_banks",
     )
+    op.drop_column("examiner_pdf_question_banks", "extracted_text")
     op.drop_column("examiner_pdf_question_banks", "content_sha256")
