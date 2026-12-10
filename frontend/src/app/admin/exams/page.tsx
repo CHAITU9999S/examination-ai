@@ -38,6 +38,7 @@ function statusFor(exam: Exam) {
 export default function AdminExamsPage() {
   const router = useRouter();
   const [exams, setExams] = useState<Exam[]>([]);
+  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -57,6 +58,7 @@ export default function AdminExamsPage() {
       const data = await examResponse.json().catch(() => []);
       if (!profileResponse.ok || !examResponse.ok) throw new Error(data.detail || "Unable to load examinations.");
       if (profile.role !== "admin") { router.replace("/login"); return; }
+      setCurrentUserId(Number(profile.id));
       const list = Array.isArray(data) ? data : Array.isArray(data.exams) ? data.exams : [];
       setExams(list);
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to load examinations."); }
@@ -150,7 +152,7 @@ export default function AdminExamsPage() {
               <article key={exam.id} className="flex flex-col rounded-xl border border-white/10 bg-slate-800/60 p-5">
                 <div className="flex-1"><h2 className="text-lg font-bold">{exam.title}</h2><p className="mt-1 text-sm text-slate-400">{exam.subject || "No subject"}</p>
                   <p className="mt-4 text-xs font-semibold text-cyan-300">{statusFor(exam)}</p>
-                  <p className="mt-3 text-sm text-slate-300">Created by: <span className="font-semibold text-white">{exam.created_by_name || "Unknown"}</span> <span className="capitalize text-slate-400">({exam.created_by_role || "—"})</span></p>
+                  <p className="mt-3 text-sm text-slate-300">{Number(exam.created_by) === currentUserId ? "By you" : <>Created by: <span className="font-semibold text-white">{exam.created_by_name || "Unknown"}</span> <span className="capitalize text-slate-400">({exam.created_by_role || "—"})</span></>}</p>
                   <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
                     <div><dt className="text-xs text-slate-500">Published</dt><dd className="mt-1">{formatDate(exam.published_at)}</dd></div>
                     <div><dt className="text-xs text-slate-500">Created</dt><dd className="mt-1">{formatDate(exam.created_at)}</dd></div>
