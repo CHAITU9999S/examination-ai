@@ -138,7 +138,12 @@ export default function StaffProctoringReviewPage() {
         const historyResponse = await fetch(`${API_URL}/exam-sessions/${requestedSessionId}/proctoring/history`, { headers, cache: "no-store" });
         const historyData = await historyResponse.json().catch(() => ({}));
         if (!historyResponse.ok) throw new Error(historyData.detail || "Unable to load this student's proctoring details.");
-        setSelected(historyData as FlaggedSession);
+        const listSession = list.find((item: FlaggedSession) => item.session_id === Number(requestedSessionId));
+        setSelected({
+          ...(historyData as FlaggedSession),
+          flagged_types: listSession?.flagged_types || [],
+          block_history: listSession?.block_history || [],
+        });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load proctoring review.");
@@ -335,7 +340,11 @@ export default function StaffProctoringReviewPage() {
                     });
                     const detail = await detailResponse.json().catch(() => ({}));
                     if (!detailResponse.ok) throw new Error(detail.detail || "Unable to load the complete proctoring history.");
-                    setSelected(detail as FlaggedSession);
+                    setSelected({
+                      ...(detail as FlaggedSession),
+                      flagged_types: session.flagged_types || [],
+                      block_history: session.block_history || [],
+                    });
                   } catch (err) {
                     setError(err instanceof Error ? err.message : "Unable to load the complete proctoring history.");
                   }
