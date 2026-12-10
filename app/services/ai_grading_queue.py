@@ -89,6 +89,7 @@ def process_ai_grading_jobs(db=None, batch_size=5):
                         and (
                             (question.expected_answer or "").strip()
                             or (question.model_answer_text or "").strip()
+                            or question.expected_answer_image_data
                         )
                     )
                     if has_reference and answer.awarded_marks is None:
