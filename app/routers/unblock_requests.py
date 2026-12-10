@@ -107,6 +107,7 @@ def list_unblock_requests(
             "id": item.id,
             "exam_id": exam.id,
             "exam_title": exam.title,
+            "session_id": item.session_id,
             "student_id": student.id,
             "student_name": student.full_name,
             "student_email": student.email,
