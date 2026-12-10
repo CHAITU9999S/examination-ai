@@ -725,13 +725,15 @@ export default function ExaminerGradingPage() {
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => openAnswer(answer)}
-                      className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold transition hover:bg-blue-500"
-                    >
-                      Review Answer
-                    </button>
+                    {staffRole === "examiner" && (
+                      <button
+                        type="button"
+                        onClick={() => openAnswer(answer)}
+                        className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold transition hover:bg-blue-500"
+                      >
+                        Review Answer
+                      </button>
+                    )}
                   </div>
                 </article>
                   ))}
@@ -746,7 +748,7 @@ export default function ExaminerGradingPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-xl font-bold">Previously Graded Answers</h2>
-              <p className="mt-1 text-sm text-slate-400">Review existing marks, inspect revision history, and use the remaining permitted revisions before results are published.</p>
+              <p className="mt-1 text-sm text-slate-400">Review existing marks and use the remaining permitted revisions before or after results are published.</p>
             </div>
             <span className="text-sm text-slate-400">{visibleGradedAnswers.length} of {gradedAnswers.length} graded answer(s)</span>
           </div>
@@ -764,8 +766,10 @@ export default function ExaminerGradingPage() {
                     <p className="mt-1 text-xs text-slate-400">{answer.result_published ? "Result published" : "Result not yet published"}</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => openAnswer(answer)} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10">Review / Revise</button>
-                    {!answer.result_published && (
+                    {staffRole === "examiner" && (
+                      <button type="button" onClick={() => openAnswer(answer)} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10">Review / Revise</button>
+                    )}
+                    {staffRole === "examiner" && !answer.result_published && (
                       <button type="button" onClick={() => void publishSessionResult(answer.session_id)} disabled={publishingSessionId === answer.session_id} className="rounded-lg bg-green-600 px-4 py-2 text-xs font-semibold text-white hover:bg-green-500 disabled:opacity-50">
                         {publishingSessionId === answer.session_id ? "Publishing..." : "Check Group Release"}
                       </button>
@@ -777,7 +781,7 @@ export default function ExaminerGradingPage() {
           )}
         </section>
 
-        {selectedAnswer && (
+        {staffRole === "examiner" && selectedAnswer && (
           <section className="mt-8 rounded-2xl border border-blue-500/30 bg-slate-900 p-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h2 className="text-xl font-bold">
