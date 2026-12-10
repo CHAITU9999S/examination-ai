@@ -1731,7 +1731,7 @@ def examiner_student_retained_data(
                 "status": session.status, "started_at": _utc_iso(session.started_at),
                 "submitted_at": _utc_iso(session.submitted_at),
                 "result_id": result.id if result else None,
-                "score": getattr(result, "total_marks", None) if result else None,
+                "score": getattr(result, "obtained_marks", None) if result else None,
             })
     return {"student": {"id": student.id, "full_name": student.full_name},
         "total": len(items), "items": items}
