@@ -189,7 +189,7 @@ async def upload_examiner_pdf_question_bank(
         raise HTTPException(status_code=413, detail="PDF files must be 15 MB or smaller.")
     if not contents.startswith(b"%PDF-"):
         raise HTTPException(status_code=400, detail="The selected file is not a valid PDF.")
-    original_filename = file.filename.replace("\\\\", "/").split("/")[-1][:255]
+    original_filename = file.filename.replace(chr(92), "/").split("/")[-1][:255]
     row = ExaminerPDFQuestionBank(
         name=clean_name,
         original_filename=original_filename,
@@ -221,7 +221,7 @@ def download_examiner_pdf_question_bank(
     ).first()
     if row is None:
         raise HTTPException(status_code=404, detail="PDF question bank not found.")
-    safe_filename = row.original_filename.replace('"', "")
+    safe_filename = row.original_filename.replace('"', "").replace(chr(13), "").replace(chr(10), "")
     return Response(
         content=row.file_data,
         media_type="application/pdf",
