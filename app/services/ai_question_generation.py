@@ -3,7 +3,7 @@
 import json
 import os
 
-from openai import OpenAI
+from app.services.ai_provider import create_ai_client, get_ai_api_key, get_ai_model
 
 
 def _summarize_all_source_text(client, model: str, source_text: str) -> str:
@@ -43,12 +43,11 @@ def _summarize_all_source_text(client, model: str, source_text: str) -> str:
 
 
 def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_selected: int = 0) -> list[dict]:
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        raise RuntimeError("AI question generation is not configured. Add OPENAI_API_KEY to the backend environment.")
+    if not get_ai_api_key(allow_openai_fallback=True):
+        raise RuntimeError("AI question generation is not configured. Add MENTORS_API_KEY or OPENAI_API_KEY to the backend environment.")
 
-    model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
-    client = OpenAI(api_key=api_key)
+    model = get_ai_model("OPENAI_MODEL")
+    client = create_ai_client(allow_openai_fallback=True, timeout=120.0)
     source_text = _summarize_all_source_text(client, model, source_text)
 
     rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
