@@ -20,11 +20,11 @@ def _summarize_all_source_text(client, model: str, source_text: str) -> str:
             max_tokens=2500,
             messages=[
                 {"role": "system", "content": "Summarize source material for examination question writing. Preserve definitions, formulas, named concepts, examples, dates, and factual distinctions. Do not add facts."},
-                {"role": "user", "content": f"Summarize document section {index} faithfully:\\n{chunk}"},
+                {"role": "user", "content": f"Summarize document section {index} faithfully:\n{chunk}"},
             ],
         )
         summaries.append(response.choices[0].message.content or "")
-    combined = "\\n\\n".join(summaries)
+    combined = "\n\n".join(summaries)
     while len(combined) > 100000:
         smaller = []
         for index in range(0, len(combined), 50000):
@@ -38,7 +38,7 @@ def _summarize_all_source_text(client, model: str, source_text: str) -> str:
                 ],
             )
             smaller.append(response.choices[0].message.content or "")
-        combined = "\\n\\n".join(smaller)
+        combined = "\n\n".join(smaller)
     return combined
 
 
