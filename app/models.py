@@ -105,6 +105,20 @@ class User(Base):
 
     role = Column(String(20), nullable=False)
 
+    # Account creator is retained for audit and attribution, including after deletion.
+    created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    created_by_user = relationship(
+        "User", remote_side=[id], foreign_keys=[created_by_user_id], uselist=False
+    )
+
+    @property
+    def created_by_name(self):
+        return self.created_by_user.full_name if self.created_by_user else None
+
+    @property
+    def created_by_role(self):
+        return self.created_by_user.role if self.created_by_user else None
+
     is_active = Column(
         Boolean,
         default=True,
