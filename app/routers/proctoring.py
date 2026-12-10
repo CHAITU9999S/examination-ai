@@ -660,13 +660,55 @@ def list_flagged_proctoring_sessions(
             and tab_switch_count >= threshold
         )
         score = float(session.suspicion_score or 0)
-        # A low-weight movement indicator makes a session reviewable without
-        # automatically classifying the student or increasing the flag score.
-        movement_review = event_counts.get("suspicious_movement", 0) > 0
-        reviewable = auto_flagged or score >= 50 or movement_review
+        # A session is flagged by the actual recorded activity type, not only
+        # by its aggregate score. A block request is itself a reviewable flag.
+        block_rows = db.query(ExamBlockRequest).filter(
+            ExamBlockRequest.session_id == session.id,
+        ).order_by(ExamBlockRequest.created_at.asc(), ExamBlockRequest.id.asc()).all()
+
+        flagged_types = []
+        if block_rows:
+            flagged_types.append("examination_blocking")
+        if event_counts.get("tab_switch", 0) or event_counts.get("window_blur", 0) or event_counts.get("fullscreen_exit", 0):
+            flagged_types.append("tab_switching")
+        if event_counts.get("face_not_detected", 0):
+            flagged_types.append("face_not_detected")
+        if event_counts.get("multiple_faces", 0):
+            flagged_types.append("multiple_faces")
+        if event_counts.get("gaze_away", 0):
+            flagged_types.append("gaze_away")
+        if event_counts.get("suspicious_movement", 0) or event_counts.get("head_turn", 0) or event_counts.get("head_nod_or_tilt", 0) or event_counts.get("head_tilt", 0):
+            flagged_types.append("suspicious_head_movement")
+        if event_counts.get("webcam_error", 0):
+            flagged_types.append("webcam_issues")
+        other_event_types = (
+            "context_menu_attempt", "copy_attempt", "cut_attempt",
+            "paste_attempt", "text_selection_attempt",
+        )
+        if any(event_counts.get(event_type, 0) for event_type in other_event_types):
+            flagged_types.append("other_suspicious_activity")
+
+        movement_review = "suspicious_head_movement" in flagged_types
+        if score >= 50 and not flagged_types:
+            flagged_types.append("other_suspicious_activity")
+        reviewable = bool(flagged_types) or auto_flagged or score >= 50
 
         if not reviewable:
             continue
+
+        block_history = []
+        for block in block_rows:
+            decision_user = db.query(User).filter(User.id == block.decided_by).first() if block.decided_by else None
+            block_history.append({
+                "request_id": block.id,
+                "activity_type": block.activity_type,
+                "block_reason": block.reason,
+                "status": block.status,
+                "unblock_reason": block.decision_reason,
+                "unblocked_by": decision_user.full_name if decision_user else None,
+                "blocked_at": block.created_at,
+                "unblocked_at": block.decided_at,
+            })
 
         events = db.query(ProctorEvent).filter(
             ProctorEvent.session_id == session.id,
@@ -688,6 +730,8 @@ def list_flagged_proctoring_sessions(
             "suspicion_score": score,
             "auto_flagged": auto_flagged,
             "movement_review": movement_review,
+            "flagged_types": flagged_types,
+            "block_history": block_history,
             "tab_switch_count": tab_switch_count,
             "tab_switch_threshold": threshold,
             "event_counts": event_counts,
