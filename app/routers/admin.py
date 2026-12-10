@@ -1040,7 +1040,7 @@ def delete_retained_data(
 
         record_admin_activity(
             db=db,
-            actor_user_id=current_examiner.id,
+            actor_user_id=current_admin.id,
             target_user_id=None,
             action="retained_record_deleted",
             details={"kind": kind, "record_id": record_id},
