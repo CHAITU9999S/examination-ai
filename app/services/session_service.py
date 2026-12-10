@@ -388,6 +388,8 @@ def generate_session_question_ids(
 
     optional_questions = [question for question in questions if question.id not in mandatory_ids]
     remaining_count = question_count - len(mandatory_questions)
+    if remaining_count > len(optional_questions):
+        raise ValueError("Not enough non-mandatory questions are available to complete every student's paper.")
 
     question_ids = [question.id for question in questions]
     optional_question_ids = [question.id for question in optional_questions]
@@ -421,6 +423,23 @@ def generate_session_question_ids(
 
     requested_group_counts = rules.get("group_counts")
     remaining_group_counts = None
+    remaining_difficulty_counts = None
+    remaining_type_counts = None
+    if not requested_group_counts:
+        if isinstance(difficulty_counts, dict):
+            remaining_difficulty_counts = dict(difficulty_counts)
+            for question in mandatory_questions:
+                difficulty = _enum_value(question.difficulty)
+                if difficulty not in remaining_difficulty_counts or remaining_difficulty_counts[difficulty] <= 0:
+                    raise ValueError("A mandatory question is outside the configured difficulty distribution.")
+                remaining_difficulty_counts[difficulty] -= 1
+        if isinstance(question_type_counts, dict):
+            remaining_type_counts = dict(question_type_counts)
+            for question in mandatory_questions:
+                question_type = _enum_value(question.question_type)
+                if question_type not in remaining_type_counts or remaining_type_counts[question_type] <= 0:
+                    raise ValueError("A mandatory question is outside the configured question-type distribution.")
+                remaining_type_counts[question_type] -= 1
     if requested_group_counts:
         remaining_group_counts = {}
         for group, required in requested_group_counts.items():
@@ -491,8 +510,8 @@ def generate_session_question_ids(
                 exam_id=exam.id,
                 number_of_questions=remaining_count,
                 question_details=optional_question_details,
-                difficulty_counts=None if remaining_group_counts is not None else difficulty_counts,
-                question_type_counts=None if remaining_group_counts is not None else question_type_counts,
+                difficulty_counts=None if remaining_group_counts is not None else remaining_difficulty_counts,
+                question_type_counts=None if remaining_group_counts is not None else remaining_type_counts,
                 group_counts=remaining_group_counts,
                 randomize=exam.randomize_questions is not False,
                 seed_salt=seed_salt,
