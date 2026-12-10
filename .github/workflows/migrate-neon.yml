@@ -1,6 +1,13 @@
 name: Database Migration
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "alembic/**"
+      - "alembic.ini"
+      - "requirements.txt"
+      - ".github/workflows/migrate-neon.yml"
   workflow_dispatch:
     inputs:
       operation:
@@ -70,7 +77,7 @@ jobs:
         run: alembic upgrade head
 
       - name: Check current Neon migration status (read-only)
-        if: ${{ inputs.operation == 'check' }}
+        if: ${{ github.event_name == 'push' || inputs.operation == 'check' }}
         run: |
           python - <<'PY'
           import os
