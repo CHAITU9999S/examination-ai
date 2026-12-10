@@ -72,25 +72,26 @@ export default function StudentPerformancePage() {
       }
 
       const headers = { Authorization: `Bearer ${token}` };
-      const [profileResponse, performanceResponse] = await Promise.all([
-        fetch(`${API_URL}/users/me`, { headers, cache: "no-store" }),
-        fetch(`${API_URL}/admin/${(await profileResponse.clone().json().catch(() => ({}))).role === "examiner" ? "performance" : "student-performance"}`, { headers, cache: "no-store" }),
-      ]);
-
-      if (profileResponse.status === 401 || profileResponse.status === 403 ||
-          performanceResponse.status === 401 || performanceResponse.status === 403) {
+      const profileResponse = await fetch(`${API_URL}/users/me`, { headers, cache: "no-store" });
+      if (profileResponse.status === 401 || profileResponse.status === 403) {
         router.replace("/login");
         return;
       }
-
       const profile = await profileResponse.json().catch(() => ({}));
-      const data = await performanceResponse.json().catch(() => ({}));
       if (!profileResponse.ok) throw new Error(profile.detail || "Unable to verify your account.");
-      if (!performanceResponse.ok) throw new Error(data.detail || "Unable to load Student Performance.");
       if (profile.role !== "admin" && profile.role !== "examiner") {
         router.replace("/login");
         return;
       }
+
+      const performancePath = profile.role === "examiner" ? "/admin/performance" : "/admin/student-performance";
+      const performanceResponse = await fetch(`${API_URL}${performancePath}`, { headers, cache: "no-store" });
+      if (performanceResponse.status === 401 || performanceResponse.status === 403) {
+        router.replace("/login");
+        return;
+      }
+      const data = await performanceResponse.json().catch(() => ({}));
+      if (!performanceResponse.ok) throw new Error(data.detail || "Unable to load Student Performance.");
 
       setRole(profile.role);
       setStudents(Array.isArray(data.students) ? data.students : []);
