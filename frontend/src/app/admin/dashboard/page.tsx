@@ -176,19 +176,19 @@ export default function AdminDashboardPage() {
   }
 
   const statisticCards = [
-    { label: "Total Users", value: statistics?.total_users, countColor: "text-blue-300" },
-    { label: "Students", value: statistics?.total_students, countColor: "text-emerald-300" },
-    { label: "Examiners", value: statistics?.total_examiners, countColor: "text-violet-300" },
-    { label: "Administrators", value: statistics?.total_admins, countColor: "text-amber-300" },
-    { label: "Active Users", value: statistics?.active_users, countColor: "text-green-300" },
-    { label: "Inactive Users", value: statistics?.inactive_users, countColor: "text-rose-300" },
-    { label: "Examinations", value: statistics?.total_exams, countColor: "text-cyan-300" },
-    { label: "Upcoming Examinations", value: statistics?.upcoming_exams, countColor: "text-sky-300" },
-    { label: "Ongoing Examinations", value: statistics?.ongoing_exams, countColor: "text-emerald-300" },
-    { label: "Completed Examinations", value: statistics?.completed_exams, countColor: "text-indigo-300" },
-    { label: "Exam Sessions", value: statistics?.total_sessions, countColor: "text-orange-300" },
-    { label: "Flagged Sessions", value: statistics?.flagged_sessions, countColor: "text-rose-300" },
-    { label: "Question Banks", value: questionBankCount ?? undefined, countColor: "text-fuchsia-300" },
+    { label: "Total Users", value: statistics?.total_users, href: "/admin/users?view=manage", countColor: "text-blue-300" },
+    { label: "Students", value: statistics?.total_students, href: "/admin/track-users/students", countColor: "text-emerald-300" },
+    { label: "Examiners", value: statistics?.total_examiners, href: "/admin/track-users/examiners", countColor: "text-violet-300" },
+    { label: "Administrators", value: statistics?.total_admins, href: "/admin/users?view=manage", countColor: "text-amber-300" },
+    { label: "Active Users", value: statistics?.active_users, href: "/admin/users?view=manage", countColor: "text-green-300" },
+    { label: "Inactive Users", value: statistics?.inactive_users, href: "/admin/users?view=manage", countColor: "text-rose-300" },
+    { label: "Examinations", value: statistics?.total_exams, href: "/admin/exams", countColor: "text-cyan-300" },
+    { label: "Upcoming Examinations", value: statistics?.upcoming_exams, href: "/admin/exams?status=upcoming", countColor: "text-sky-300" },
+    { label: "Ongoing Examinations", value: statistics?.ongoing_exams, href: "/admin/exams?status=ongoing", countColor: "text-emerald-300" },
+    { label: "Completed Examinations", value: statistics?.completed_exams, href: "/admin/exams?status=completed", countColor: "text-indigo-300" },
+    { label: "Exam Sessions", value: statistics?.total_sessions, href: "/admin/exams", countColor: "text-orange-300" },
+    { label: "Flagged Sessions", value: statistics?.flagged_sessions, href: "/staff/proctoring", countColor: "text-rose-300" },
+    { label: "Question Banks", value: questionBankCount ?? undefined, href: "/staff/question-banks", countColor: "text-fuchsia-300" },
   ];
 
   if (loading) {
@@ -240,15 +240,17 @@ export default function AdminDashboardPage() {
           <h2 className="mb-5 text-xl font-extrabold tracking-tight text-white">Institutional Overview</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {statisticCards.map((card) => (
-              <article
+              <Link
                 key={card.label}
-                className="eg-stat-card"
+                href={card.href}
+                aria-label={`View ${card.label} details`}
+                className="eg-stat-card group block transition duration-200 hover:-translate-y-1 hover:border-cyan-400/40 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-cyan-300"
               >
-                <p className="text-sm text-slate-400">{card.label}</p>
+                <p className="text-sm text-slate-400 group-hover:text-cyan-200">{card.label} <span aria-hidden="true">↗</span></p>
                 <p className={`mt-3 text-3xl font-bold tabular-nums ${card.countColor}`}>
                   {card.value === undefined ? "—" : card.value.toLocaleString()}
                 </p>
-              </article>
+              </Link>
             ))}
           </div>
         </section>
