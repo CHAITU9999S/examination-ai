@@ -682,6 +682,8 @@ def get_admin_student_assigned_paper(
         "pause_report": pause_report,
         "paper_is_preview": False,
         "result_published": bool(result and result.is_published),
+        "result_ready": bool(result and result.evaluated_at is not None),
+        "evaluated_at": result.evaluated_at if result else None,
         "mark_revision_count": int(session.mark_revision_count or 0) if session is not None else 0,
         "mark_revisions_remaining": max(0, 3 - int(session.mark_revision_count or 0)) if session is not None else 3,
         "mark_revision_history": [
@@ -697,7 +699,7 @@ def get_admin_student_assigned_paper(
         "obtained_marks": obtained_marks,
         "total_marks": total_marks,
         "percentage": float(result.percentage) if result and result.percentage is not None else None,
-        "grade": result.grade if result and result.is_published else None,
+        "grade": (result.grade or _letter_grade(result.percentage)) if result and result.evaluated_at is not None else None,
         **_report_score_summary(paper, total_marks, obtained_marks),
         "paper": paper,
     }
@@ -978,10 +980,14 @@ def get_exam_results_for_staff(
                 "face_photo_available": bool(session.face_capture_data),
                 "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
                 "result_published": bool(result and result.is_published),
+                "result_ready": bool(result and result.evaluated_at is not None),
+                "evaluated_at": result.evaluated_at if result else None,
+                "mark_revision_count": int(session.mark_revision_count or 0),
+                "mark_revisions_remaining": max(0, 3 - int(session.mark_revision_count or 0)),
                 "total_marks": result.total_marks if result else None,
                 "obtained_marks": result.obtained_marks if result else None,
                 "percentage": result.percentage if result else None,
-                "grade": (result.grade or _letter_grade(result.percentage)) if result and result.is_published else None,
+                "grade": (result.grade or _letter_grade(result.percentage)) if result and result.evaluated_at is not None else None,
             }
             for session, student, result in rows
         ],
@@ -1026,10 +1032,14 @@ def get_staff_result_history(
                 "student_name": student.full_name,
                 "submitted_at": session.submitted_at,
                 "published": bool(result.is_published),
+                "result_ready": result.evaluated_at is not None,
+                "evaluated_at": result.evaluated_at,
+                "mark_revision_count": int(session.mark_revision_count or 0),
+                "mark_revisions_remaining": max(0, 3 - int(session.mark_revision_count or 0)),
                 "total_marks": result.total_marks,
                 "obtained_marks": result.obtained_marks,
                 "percentage": result.percentage,
-                "grade": (result.grade or _letter_grade(result.percentage)) if result.is_published else None,
+                "grade": (result.grade or _letter_grade(result.percentage)) if result.evaluated_at is not None else None,
             }
             for result, session, exam, student in rows
         ],
