@@ -33,8 +33,8 @@ export default function StudentResultsPage() {
   const [sortBy, setSortBy] = useState("latest");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const loadResults = useCallback(async () => {
-    setLoading(true); setError("");
+  const loadResults = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true); setError("");
     const token = localStorage.getItem("examguard_access_token");
     if (!token) { router.replace("/login"); return; }
     try {
@@ -104,9 +104,15 @@ export default function StudentResultsPage() {
         new Date(a.published_at || a.end_time || a.submitted_at || 0).getTime()
       ));
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to load results."); }
-    finally { setLoading(false); }
+    finally { if (!quiet) setLoading(false); }
   }, [router]);
   useEffect(() => { loadResults(); }, [loadResults]);
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === "visible") void loadResults(true); };
+    const timer = window.setInterval(refresh, 5000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [loadResults]);
   const completedCount = useMemo(() => items.filter(item => item.category === "completed").length, [items]);
   const visibleItems = useMemo(() => [...items]
     .filter((item) => !searchTerm.trim() || [
