@@ -786,7 +786,8 @@ def test_student_performance_includes_assignments_from_all_staff_but_tracking_is
     }
     tracking_student = tracking_students[student.id]
     platform_student = platform_students[student.id]
-    assert unassigned_student.id not in tracking_students
+    assert unassigned_student.id in tracking_students
+    assert tracking_students[unassigned_student.id]["total_assigned_examinations"] == 0
     assert platform_students[unassigned_student.id]["total_assigned_examinations"] == 0
 
     assert tracking_student["total_assigned_examinations"] == 1
