@@ -6,10 +6,50 @@ import os
 from openai import OpenAI
 
 
+def _summarize_all_source_text(client, model: str, source_text: str) -> str:
+    """Summarize long material in chunks so every selected PDF contributes."""
+    if len(source_text) <= 100000:
+        return source_text
+
+    chunks = [source_text[index:index + 50000] for index in range(0, len(source_text), 50000)]
+    summaries = []
+    for index, chunk in enumerate(chunks, start=1):
+        response = client.chat.completions.create(
+            model=model,
+            temperature=0.1,
+            max_tokens=2500,
+            messages=[
+                {"role": "system", "content": "Summarize source material for examination question writing. Preserve definitions, formulas, named concepts, examples, dates, and factual distinctions. Do not add facts."},
+                {"role": "user", "content": f"Summarize document section {index} faithfully:\\n{chunk}"},
+            ],
+        )
+        summaries.append(response.choices[0].message.content or "")
+    combined = "\\n\\n".join(summaries)
+    while len(combined) > 100000:
+        smaller = []
+        for index in range(0, len(combined), 50000):
+            response = client.chat.completions.create(
+                model=model,
+                temperature=0.1,
+                max_tokens=2500,
+                messages=[
+                    {"role": "system", "content": "Compress these factual source summaries while preserving all distinct examinable information. Do not add facts."},
+                    {"role": "user", "content": combined[index:index + 50000]},
+                ],
+            )
+            smaller.append(response.choices[0].message.content or "")
+        combined = "\\n\\n".join(smaller)
+    return combined
+
+
 def generate_exam_questions_from_text(exam, source_text: str) -> list[dict]:
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
         raise RuntimeError("AI question generation is not configured. Add OPENAI_API_KEY to the backend environment.")
+
+    model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    client = OpenAI(api_key=api_key)
+    source_text = _summarize_all_source_text(client, model, source_text)
 
     rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
     group_counts = rules.get("group_counts") if isinstance(rules.get("group_counts"), dict) else None
@@ -49,6 +89,15 @@ def generate_exam_questions_from_text(exam, source_text: str) -> list[dict]:
             + json.dumps(target_groups)
             + ". The counts represent a reusable question pool, not one student's paper."
         )
+    elif marks_mode == "question_groups" and marks_by_group:
+        eligible_groups = [key for key, value in marks_by_group.items() if isinstance(value, (int, float)) and value > 0]
+        if not eligible_groups:
+            raise ValueError("Enter valid marks for at least one question type/difficulty group.")
+        distribution_instruction = (
+            "Generate questions only from these eligible type/difficulty groups: "
+            + json.dumps(eligible_groups)
+            + ". Distribute the requested question pool as evenly as possible across these groups."
+        )
     else:
         distribution_instruction = (
             "Choose a balanced and appropriate mix of the supported question types "
@@ -80,12 +129,11 @@ For image_upload, describe the image/task the student must submit in question_te
 Do not create questions requiring facts absent from the PDF. Do not repeat questions. Keep wording clear and unambiguous.
 All answer keys must be supported by the PDF. Do not include explanations outside the JSON.
 PDF TEXT:
-{source_text[:120000]}
+{source_text}
 """
 
-    client = OpenAI(api_key=api_key)
     response = client.chat.completions.create(
-        model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+        model=model,
         temperature=0.2,
         response_format={"type": "json_object"},
         messages=[
