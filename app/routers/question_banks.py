@@ -250,7 +250,8 @@ def delete_examiner_pdf_question_bank(
     db.commit()
     return {"message": "PDF question bank deleted."}
 
-\n@router.patch("/{bank_id}")
+
+@router.patch("/{bank_id}")
 def update_question_bank(
     bank_id: int,
     data: QuestionBankCreate,
