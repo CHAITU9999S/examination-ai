@@ -10,6 +10,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 type Bank = {
   id: number;
+  created_by?: number | null;
   name: string;
   subject?: string | null;
   description?: string | null;
@@ -39,6 +40,7 @@ function formatDate(value?: string | null) {
 export default function QuestionBanksPage() {
   const router = useRouter();
   const [banks, setBanks] = useState<Bank[]>([]);
+  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("newest");
   const [loading, setLoading] = useState(true);
@@ -64,6 +66,7 @@ export default function QuestionBanksPage() {
       if (!profileResponse.ok || !response.ok) throw new Error(data.detail || "Unable to load question banks.");
       if (profile.role !== "admin" && profile.role !== "examiner") { router.replace("/login"); return; }
       setDashboardHref(profile.role === "admin" ? "/admin/dashboard" : "/examiner/dashboard");
+      setCurrentUserId(Number(profile.id));
       setBanks(Array.isArray(data) ? data : []);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to load question banks.");
@@ -152,7 +155,7 @@ export default function QuestionBanksPage() {
                         </div>
                       </div>
                       <div className="mt-4 border-t border-white/10 pt-3 text-sm">
-                        <p className="text-slate-300">Created by: <span className="font-medium text-white">{bank.created_by_name}</span> <span className="capitalize text-slate-400">({bank.created_by_role})</span></p>
+                        <p className="text-slate-300">{Number(bank.created_by) === currentUserId ? "By you" : <>Created by: <span className="font-medium text-white">{bank.created_by_name}</span> <span className="capitalize text-slate-400">({bank.created_by_role})</span></>}</p>
                         <p className="mt-1 text-xs text-slate-400">Created: {formatDate(bank.created_at)}</p>
                       </div>
                     </div>
