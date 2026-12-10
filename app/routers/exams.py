@@ -2851,5 +2851,5 @@ def get_exam_details(
         "created_by": exam.created_by,
         "created_by_name": creator.full_name if creator else "Unknown",
         "created_by_role": creator.role if creator else None,
-        "can_edit": exam.created_by == current_user.id,
+        "can_edit": current_user.role == UserRole.EXAMINER.value and exam.created_by == current_user.id,
     }
