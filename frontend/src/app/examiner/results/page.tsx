@@ -131,10 +131,12 @@ export default function ExaminerResultsPage() {
         throw new Error("Unable to load examination result history.");
       }
       setStaffRole(profile.role === "admin" ? "admin" : "examiner");
-      setSessions(Array.isArray(sessionData.sessions) ? sessionData.sessions : []);
       const exams = Array.isArray(examsData) ? examsData : Array.isArray(examsData?.exams) ? examsData.exams : [];
-      setOwnedExams(profile.role === "admin" ? exams : exams.filter((exam: OwnedExam) => Number(exam.created_by) === Number(profile.id)));
-      setHistory(Array.isArray(historyData.results) ? historyData.results : []);
+      const scopedExams = profile.role === "admin" ? exams : exams.filter((exam: OwnedExam) => Number(exam.created_by) === Number(profile.id));
+      const scopedExamIds = new Set(scopedExams.map((exam: OwnedExam) => Number(exam.id)));
+      setSessions((Array.isArray(sessionData.sessions) ? sessionData.sessions : []).filter((session: ReviewSession) => profile.role === "admin" || scopedExamIds.has(Number(session.exam_id))));
+      setOwnedExams(scopedExams);
+      setHistory((Array.isArray(historyData.results) ? historyData.results : []).filter((item: HistoricalResult) => profile.role === "admin" || scopedExamIds.has(Number((item as HistoricalResult & { exam_id?: number }).exam_id))));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load sessions.");
     } finally {
@@ -215,7 +217,6 @@ export default function ExaminerResultsPage() {
       if (sortBy === "oldest") return String(a.submitted_at || "").localeCompare(String(b.submitted_at || ""));
       return String(b.submitted_at || "").localeCompare(String(a.submitted_at || ""));
     }), [sessions, searchTerm, sortBy]);
-  const currentlyPausedSessions = visibleSessions.filter((session) => session.pause_report?.is_currently_paused);
   const visibleHistory = useMemo(() => [...history]
     .filter((item) => !searchTerm.trim() || [
       item.exam_title, item.student_name, item.creator_name, item.assigned_by_name,
