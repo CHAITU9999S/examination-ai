@@ -125,7 +125,7 @@ export default function StudentResultsPage() {
       <div className="mx-auto max-w-7xl px-6 py-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div><h1 className="text-3xl font-bold">Examination Results</h1><p className="mt-2 text-slate-400">Only examinations assigned to you whose scheduled end time has passed.</p></div>
-          <button type="button" onClick={loadResults} disabled={loading} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50">{loading ? "Refreshing..." : "Refresh"}</button>
+          <button type="button" onClick={() => void loadResults()} disabled={loading} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50">{loading ? "Refreshing..." : "Refresh"}</button>
         </div>
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
           <button type="button" onClick={() => setActiveCategory("published")} className={"rounded-xl border p-5 text-left transition " + (activeCategory === "published" ? "border-emerald-400/50 bg-emerald-500/10" : "border-white/10 bg-slate-900 hover:border-emerald-400/30")}><p className="text-sm text-emerald-200">Published</p><p className="mt-2 text-3xl font-bold tabular-nums text-emerald-300">{publishedItems.length}</p><p className="mt-1 text-xs text-slate-400">Results available to view</p></button>
