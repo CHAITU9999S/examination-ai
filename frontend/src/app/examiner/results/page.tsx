@@ -311,7 +311,7 @@ export default function ExaminerResultsPage() {
                 </div>
               </article>
             );
-            return <>
+            return (
               <div className="rounded-2xl border border-white/10 bg-slate-900 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div><h2 className="text-xl font-bold">Evaluation</h2><p className="mt-1 text-sm text-slate-400">Choose a status to view only the examinations in that evaluation category.</p></div>
@@ -325,7 +325,7 @@ export default function ExaminerResultsPage() {
                     <p className="py-8 text-center text-slate-400">{evaluationView === "pending" ? "No examinations are currently pending evaluation." : "No completed evaluations are available yet."}</p> :
                     <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">{(evaluationView === "pending" ? pending : evaluated).map((exam) => renderExam(exam, evaluationView === "completed"))}</div>}
               </div>
-
+            );
           })()}
         </section>
         {message && <div role="status" className="mt-6 rounded-xl border border-green-500/30 bg-green-500/10 px-5 py-4 text-sm text-green-300">{message}</div>}
