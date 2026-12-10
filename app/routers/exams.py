@@ -1031,6 +1031,10 @@ def assign_exam_questions(
 
     # Individual question marks are allowed outside the type/difficulty mode.
     
+    mandatory_by_question = {
+        row.question_id: bool(row.is_mandatory)
+        for row in db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).all()
+    }
     try:
         db.query(ExamQuestion).filter(
             ExamQuestion.exam_id == exam_id,
@@ -1047,6 +1051,7 @@ def assign_exam_questions(
                     question_id=question_id,
                     question_order=order,
                     question_time_limit_seconds=configured_time_limits.get(group_key),
+                    is_mandatory=mandatory_by_question.get(question_id, False),
                 )
             )
 
@@ -2679,6 +2684,11 @@ def publish_exam(
         )
 
     exam.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    try:
+        generate_session_question_ids(exam=exam, student_id=current_user.id, db=db)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=f"The examination cannot be published yet: {error}")
+
     _audit_exam_action(db, current_user.id, "examination_published", {
         "exam_id": exam.id,
         "title": exam.title,
