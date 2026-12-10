@@ -112,6 +112,9 @@ class UserResponse(BaseSchema):
     department: str | None = None
     role: UserRole
     is_active: bool | None = True
+    created_by_user_id: int | None = None
+    created_by_name: str | None = None
+    created_by_role: str | None = None
 
 
 class UserProfileResponse(UserResponse):
