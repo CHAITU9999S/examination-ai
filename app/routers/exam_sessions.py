@@ -103,7 +103,7 @@ def expire_session_if_needed(
 
     if session.status == "not_started":
         prestart_expires_at = normalize_to_naive_utc(session.prestart_expires_at)
-        if prestart_expires_at is not None and now >= prestart_expires_at:
+        if prestart_expires_at is not None and now > prestart_expires_at:
             session.status = "expired"
             session.exam_token_refresh_hash = None
             db.commit()
@@ -114,24 +114,9 @@ def expire_session_if_needed(
     if session.status != "in_progress":
         return True
 
-    # A paused attempt does not consume allocated examination time. It can,
-    # however, no longer be resumed once the published availability window closes.
+    # A paused attempt retains its allocated duration. The schedule end
+    # prevents new attempts, but does not truncate a session that started on time.
     if session.is_paused:
-        exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
-        if exam_end is not None and now >= exam_end:
-            session.status = "expired"
-            session.exam_token_refresh_hash = None
-            db.add(ProctorEvent(
-                session_id=session.id,
-                event_type="pause_expired",
-                description="The paused examination expired because its availability window closed. The attempt can no longer be resumed.",
-                suspicion_points=0,
-                cumulative_suspicion_score=float(session.suspicion_score or 0),
-                created_at=now,
-            ))
-            db.commit()
-            db.refresh(session)
-            return True
         if get_remaining_seconds(session, now) == 0:
             session.status = "submitted"
             session.submitted_at = now
@@ -327,7 +312,7 @@ def _advance_prestart_stage(session: ExamSession, exam: Exam, now: datetime) -> 
     if session.status != "not_started":
         return False
     prestart_deadline = normalize_to_naive_utc(session.prestart_expires_at)
-    if prestart_deadline is not None and now >= prestart_deadline:
+    if prestart_deadline is not None and now > prestart_deadline:
         return False
     changed = False
     if session.prestart_stage == "summary" and session.summary_started_at:
@@ -505,10 +490,10 @@ def start_exam(
             detail="Exam has not started yet.",
         )
 
-    if exam_end and now >= exam_end:
+    if exam_end and now > exam_end:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Exam schedule has ended.",
+            detail="Exam schedule has ended. New attempts must start by the scheduled end time.",
         )
 
     session = db.query(ExamSession).filter(
@@ -527,7 +512,7 @@ def start_exam(
             if not session.prestart_stage:
                 session.prestart_stage = "face_capture"
             if session.prestart_expires_at is None:
-                session.prestart_expires_at = exam_end
+                session.prestart_expires_at = exam_end + timedelta(seconds=137)
         try:
             get_or_create_session_question_ids(session, exam, db)
         except ValueError as error:
@@ -545,7 +530,7 @@ def start_exam(
             expires_at=None,
             status="not_started",
             prestart_stage="face_capture",
-            prestart_expires_at=exam_end,
+            prestart_expires_at=exam_end + timedelta(seconds=137),
             selected_question_ids=selected_ids,
             visited_question_ids=[],
         )
