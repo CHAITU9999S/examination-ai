@@ -73,9 +73,9 @@ const navigationGroups: NavigationGroup[] = [
     ],
   },
   {
-    title: "Proctoring Review",
-    description: "Review suspicious activity and pause/resume records for examinations created by your account.",
-    slug: "proctoring-review",
+    title: "Flagged Sessions",
+    description: "Review examination sessions flagged for blocking, tab switching, camera, face, gaze, and other suspicious activity.",
+    slug: "flagged-sessions",
     href: "/staff/proctoring",
     items: [],
   },
