@@ -913,7 +913,7 @@ export default function ExamQuestionBankPage() {
                   <label className="flex items-center gap-2 text-sm text-slate-300 sm:col-span-2"><input type="checkbox" checked={examConfig.randomize_questions} onChange={(e) => setExamConfig((v) => v ? { ...v, randomize_questions: e.target.checked } : v)} />Randomized question selection</label>
                   <div className="sm:col-span-2 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
                     <h4 className="font-semibold text-white">Mandatory Questions (Optional)</h4>
-                    <p className="mt-1 text-xs text-slate-400">Set the required number, type and difficulty. Then select that exact number of matching questions below. They will appear in every student's paper.</p>
+                    <p className="mt-1 text-xs text-slate-400">Set the required number, type and difficulty. AI-generated questions from PDFs that match these conditions are marked mandatory automatically. For Question Bank-only exams, select matching existing questions below. Mandatory questions appear in every student's paper.</p>
                     <div className="mt-3 grid gap-3 sm:grid-cols-3">
                       <label className="text-sm text-slate-300">Number required
                         <input type="number" min="0" max={Number(examConfig.total_questions || 0)} step="1" value={String(examConfig.selection_rules?.mandatory_question_count ?? 0)} onChange={(e) => setExamConfig((v) => v ? { ...v, selection_rules: { ...(v.selection_rules || {}), mandatory_question_count: Number(e.target.value || 0), mandatory_questions_enabled: Number(e.target.value || 0) > 0 } } : v)} className={fieldClass + " mt-2"} />
@@ -1064,7 +1064,7 @@ export default function ExamQuestionBankPage() {
             <div>
               <h2 className="text-xl font-semibold">Current Question Bank</h2>
               <p className="mt-1 text-sm text-slate-400">{questions.length} question(s)</p>
-              {Number(examConfig?.selection_rules?.mandatory_question_count || 0) > 0 && <p className="mt-2 text-xs text-amber-200">Selected {questions.filter((question) => question.is_mandatory).length} of {Number(examConfig?.selection_rules?.mandatory_question_count)} required mandatory questions · {String(examConfig?.selection_rules?.mandatory_question_type)} · {String(examConfig?.selection_rules?.mandatory_question_difficulty)}. Select only questions matching these conditions.</p>}
+              {Number(examConfig?.selection_rules?.mandatory_question_count || 0) > 0 && <p className="mt-2 text-xs text-amber-200">Reserved {questions.filter((question) => question.is_mandatory).length} of {Number(examConfig?.selection_rules?.mandatory_question_count)} required mandatory questions · {String(examConfig?.selection_rules?.mandatory_question_type)} · {String(examConfig?.selection_rules?.mandatory_question_difficulty)}. PDF-generated matching questions are reserved automatically; for Question Bank-only exams, select matching questions below.</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {configMarksMode === "total" && <button type="button" onClick={() => void saveQuestionMarks()} disabled={working || questionMarksLocked} className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Save Individual Question Marks</button>}
