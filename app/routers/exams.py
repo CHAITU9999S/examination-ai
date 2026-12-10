@@ -1181,6 +1181,7 @@ def list_exam_questions(
                 "negative_marks": get_question_negative_marks(exam, question),
                 "tags": question.tags or [],
                 "question_time_limit_seconds": assignment.question_time_limit_seconds,
+                "is_mandatory": bool(assignment.is_mandatory),
                 "source_question_id": question.source_question_id,
                 "expected_answer": question.expected_answer,
                 "model_answer_text": question.model_answer_text,
@@ -1199,6 +1200,40 @@ def list_exam_questions(
             for assignment, question in assignments
         ],
     }
+
+
+@router.patch("/{exam_id}/questions/{question_id}/mandatory")
+def update_mandatory_question(
+    exam_id: int,
+    question_id: int,
+    data: dict = Body(...),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    """Mark or unmark a question as mandatory for every student paper."""
+    exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
+    if exam is None:
+        raise HTTPException(status_code=404, detail="Examination not found.")
+    if exam.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the examination creator can change mandatory questions.")
+    _ensure_exam_bank_not_started(exam)
+    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+        raise HTTPException(status_code=409, detail="Mandatory questions cannot change after a student session has been created.")
+    is_mandatory = data.get("is_mandatory")
+    if not isinstance(is_mandatory, bool):
+        raise HTTPException(status_code=400, detail="is_mandatory must be true or false.")
+    assignment = db.query(ExamQuestion).filter(
+        ExamQuestion.exam_id == exam_id,
+        ExamQuestion.question_id == question_id,
+    ).first()
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Question is not assigned to this examination.")
+    assignment.is_mandatory = is_mandatory
+    _audit_exam_action(db, current_user.id, "exam_mandatory_question_updated", {
+        "exam_id": exam_id, "question_id": question_id, "is_mandatory": is_mandatory,
+    })
+    db.commit()
+    return {"message": "Mandatory question setting saved.", "question_id": question_id, "is_mandatory": is_mandatory}
 
 
 # ==========================================
