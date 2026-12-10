@@ -624,7 +624,7 @@ def _delete_account_preserving_history(
     ).first()
     if target is None:
         raise HTTPException(status_code=404, detail="User account not found.")
-    if target.id == current_examiner.id:
+    if target.id == current_admin.id:
         raise HTTPException(status_code=400, detail="You cannot delete your own account.")
     if expected_role and target.role != expected_role:
         raise HTTPException(status_code=404, detail="User account not found.")
@@ -756,7 +756,7 @@ def _delete_account_preserving_history(
         _anonymize_deleted_account(target)
         record_admin_activity(
             db=db,
-            actor_user_id=current_examiner.id,
+            actor_user_id=current_admin.id,
             target_user_id=target.id,
             action="user_account_deleted",
             details={
@@ -1140,11 +1140,11 @@ def delete_all_questions_once(
             ).delete(synchronize_session=False)
 
         setting.setting_value = "true"
-        setting.updated_by = current_examiner.id
+        setting.updated_by = current_admin.id
         setting.updated_at = datetime.utcnow()
         record_admin_activity(
             db=db,
-            actor_user_id=current_examiner.id,
+            actor_user_id=current_admin.id,
             target_user_id=None,
             action="all_questions_deleted_once",
             details={
@@ -1194,7 +1194,7 @@ def update_user_status(
             detail="User account not found."
         )
 
-    if target_user.id == current_examiner.id and not status_data.is_active:
+    if target_user.id == current_admin.id and not status_data.is_active:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="You cannot deactivate your own account."
@@ -1227,7 +1227,7 @@ def update_user_status(
         if previous_status != status_data.is_active:
             record_admin_activity(
                 db=db,
-                actor_user_id=current_examiner.id,
+                actor_user_id=current_admin.id,
                 target_user_id=target_user.id,
                 action=(
                     "user_activated"
