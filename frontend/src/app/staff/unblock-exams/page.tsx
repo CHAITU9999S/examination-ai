@@ -102,8 +102,12 @@ export default function UnblockExamsPage() {
   async function decide(item: RequestItem, decision: "grant" | "deny") {
     const token = localStorage.getItem("examguard_access_token");
     if (!token) return setError("Please sign in again.");
-    const reason = window.prompt(decision === "grant" ? "Optional reason for granting access:" : "Reason for denying access:");
+    const reason = window.prompt(decision === "grant" ? "Required reason for granting access:" : "Required reason for denying access:");
     if (reason === null) return;
+    if (!reason.trim()) {
+      setError("A reason is required for every unblock decision.");
+      return;
+    }
     setBusyId(item.id);
     setError("");
     setMessage("");
@@ -191,7 +195,7 @@ export default function UnblockExamsPage() {
                   </div>)}
                 </div>
               </details>
-              {item.decision_reason && <p className="mt-3 text-sm text-slate-400">Decision note: {item.decision_reason}</p>}
+              {item.decision_reason && <p className="mt-3 text-sm text-slate-400">Unblocker's reason: {item.decision_reason}</p>}
               {item.status === "pending" && <div className="mt-5 flex flex-wrap gap-3">
                 <button disabled={busyId === item.id || item.unblock_grants_used >= 3} onClick={() => void decide(item, "grant")} className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">Grant access</button>
                 <button disabled={busyId === item.id} onClick={() => void decide(item, "deny")} className="rounded-lg border border-red-400/40 px-5 py-2.5 text-sm font-semibold text-red-200 hover:bg-red-500/10 disabled:opacity-50">Deny access</button>
