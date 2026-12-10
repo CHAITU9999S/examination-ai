@@ -91,7 +91,7 @@ def process_ai_grading_jobs(db=None, batch_size=5):
                             or (question.model_answer_text or "").strip()
                         )
                     )
-                    if has_reference:
+                    if has_reference and answer.awarded_marks is None:
                         answer.awarded_marks = float(answer.ai_suggested_marks)
                         db.commit()
                         session = db.query(ExamSession).filter(
