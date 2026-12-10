@@ -922,7 +922,7 @@ def test_heartbeat_rejects_inconsistent_monitoring_metrics(
     assert "monitoring metrics are invalid" in response["message"]
 
 
-def test_admin_can_record_audited_integrity_decision_without_changing_marks(
+def test_admin_cannot_record_integrity_decisions(
     client,
     db_session,
     proctoring_data,
@@ -952,13 +952,8 @@ def test_admin_can_record_audited_integrity_decision_without_changing_marks(
         headers=proctoring_headers(token),
         json={"decision": "disqualify", "reason": "Multiple people visible in evidence."},
     )
-    assert response.status_code == 200
-    assert response.json()["integrity_decision"]["decision"] == "disqualify"
-    assert len(response.json()["integrity_decision_history"]) == 1
-
-    db_session.refresh(data["session"])
-    assert data["session"].status == "submitted"
-    assert data["session"].last_heartbeat_signals["integrity_decision"]["decision"] == "disqualify"
+    assert response.status_code == 403
+    assert "Examiner" in response.json()["detail"]
 
 
 def test_disqualification_requires_a_reason(
@@ -970,20 +965,20 @@ def test_disqualification_requires_a_reason(
     data["session"].status = "submitted"
     data["session"].submitted_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db_session.commit()
-    admin = User(
-        full_name="Reason Required Admin",
-        email="reason-required-admin@example.com",
+    examiner = User(
+        full_name="Reason Required Examiner",
+        email="reason-required-examiner@example.com",
         password_hash="test-password-hash",
-        role="admin",
+        role="examiner",
         is_active=True,
     )
-    db_session.add(admin)
+    db_session.add(examiner)
     db_session.flush()
-    data["exam"].created_by = admin.id
+    data["exam"].created_by = examiner.id
     db_session.commit()
-    db_session.refresh(admin)
+    db_session.refresh(examiner)
     from app.auth import create_access_token
-    token = create_access_token({"sub": str(admin.id)})
+    token = create_access_token({"sub": str(examiner.id)})
     response = client.post(
         f"/exam-sessions/{data['session'].id}/proctoring/integrity-decision",
         headers=proctoring_headers(token),
