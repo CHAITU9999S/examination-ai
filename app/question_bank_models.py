@@ -1,6 +1,6 @@
 """Named question banks that can be reused across examinations."""
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, UniqueConstraint, LargeBinary
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, LargeBinary
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -51,5 +51,7 @@ class ExaminerPDFQuestionBank(Base):
     file_data = Column(LargeBinary, nullable=False)
     # SHA-256 of the original PDF bytes, used to prevent duplicate uploads.
     content_sha256 = Column(String(64), nullable=True, index=True)
+    # Cache extracted text/OCR so the same PDF is not processed repeatedly.
+    extracted_text = Column(Text, nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     created_at = Column(DateTime(), nullable=False, server_default=func.now())
