@@ -11,7 +11,7 @@ from app.services.evaluation_service import calculate_session_result
 from app.services.result_publication import maybe_publish_exam_results
 from app.services.subjective_grading import generate_ai_grading_suggestion
 from app.services.subjective_grading import is_ai_grading_enabled
-import os
+from app.services.ai_provider import get_ai_api_key
 
 
 def process_ai_grading_jobs(db=None, batch_size=5):
@@ -26,10 +26,10 @@ def process_ai_grading_jobs(db=None, batch_size=5):
             return {"processed": 0, "reason": "Database is unavailable."}
         db = SessionLocal()
 
-    if not is_ai_grading_enabled() or not (os.getenv("MENTORS_API_KEY") or "").strip():
+    if not is_ai_grading_enabled() or not get_ai_api_key(allow_openai_fallback=True):
         if owns_session:
             db.close()
-        return {"processed": 0, "reason": "AI grading is disabled or the provider key is unavailable."}
+        return {"processed": 0, "reason": "AI grading is disabled or no supported provider key is configured."}
 
     processed = 0
     completed = 0
