@@ -7,7 +7,7 @@ import re
 from datetime import datetime
 
 from fastapi import HTTPException, status
-from openai import OpenAI, OpenAIError
+from openai import OpenAIError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from app.models import (
     QuestionBank,
 )
 from app.services.exam_marks import get_question_maximum_marks
+from app.services.ai_provider import create_ai_client, get_ai_api_key, get_ai_model
 
 
 # ==========================================
@@ -28,16 +29,11 @@ DEFAULT_MODEL = "gpt-4o-mini"
 
 
 def is_ai_grading_enabled():
-    """Enable AI grading automatically when a provider key is configured.
-
-    AI_GRADING_ENABLED remains an explicit override: setting it to false
-    disables AI grading even when a provider key is present. If it is not
-    set, the presence of MENTORS_API_KEY opts the deployment into AI grading.
-    """
+    """Enable AI grading when configured, unless explicitly disabled."""
     configured_value = os.getenv("AI_GRADING_ENABLED")
     if configured_value is not None:
         return configured_value.strip().lower() in {"1", "true", "yes", "on"}
-    return bool((os.getenv("MENTORS_API_KEY") or "").strip())
+    return bool(get_ai_api_key(allow_openai_fallback=True))
 
 
 SUPPORTED_QUESTION_TYPES = {
@@ -301,24 +297,15 @@ def generate_ai_grading_suggestion(
             detail="AI grading is disabled until it is explicitly enabled by the application administrator.",
         )
 
-    # All AI evaluation requests must authenticate with the mentor-provided
-    # credential. Do not fall back to OpenAI or any generic provider key.
-    api_key = os.getenv("MENTORS_API_KEY")
-
-    if not api_key:
+    # Use the same provider configuration as PDF OCR and question generation.
+    # The mentor-provided endpoint takes precedence; OpenAI is the fallback.
+    if not get_ai_api_key(allow_openai_fallback=True):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="AI grading is unavailable because the backend MENTORS_API_KEY is not configured.",
+            detail="AI grading is unavailable. Configure MENTORS_API_KEY or OPENAI_API_KEY.",
         )
 
-    model = (
-        os.getenv("MENTORS_API_MODEL")
-        or os.getenv("AI_GRADING_MODEL")
-        or DEFAULT_MODEL
-    ).strip()
-
-    if not model:
-        model = DEFAULT_MODEL
+    model = get_ai_model("AI_GRADING_MODEL")
 
     expected_answer = question.expected_answer or ""
     model_answer = question.model_answer_text or ""
@@ -385,15 +372,10 @@ Required JSON format:
     )
 
     try:
-        client_options = {
-            "api_key": api_key,
-            "timeout": 30.0,
-            "max_retries": 1,
-        }
-        provider_base_url = os.getenv("MENTORS_API_BASE_URL")
-        if provider_base_url:
-            client_options["base_url"] = provider_base_url
-        client = OpenAI(**client_options)
+        client = create_ai_client(
+            allow_openai_fallback=True,
+            timeout=60.0,
+        )
 
         user_content = [{"type": "text", "text": user_prompt}]
         if question.question_image_data:
@@ -574,11 +556,11 @@ def auto_generate_ai_suggestions(
     This keeps provider latency and temporary failures out of the submission
     request while preserving work across application restarts.
     """
-    if not is_ai_grading_enabled() or not (os.getenv("MENTORS_API_KEY") or "").strip():
+    if not is_ai_grading_enabled() or not get_ai_api_key(allow_openai_fallback=True):
         return {
             "queued": 0,
             "skipped": True,
-            "reason": "AI grading is disabled or MENTORS_API_KEY is not configured.",
+            "reason": "AI grading is disabled or no supported AI provider key is configured.",
         }
 
     from app.models import AIGradingJob
