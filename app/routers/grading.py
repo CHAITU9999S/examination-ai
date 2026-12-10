@@ -1067,9 +1067,11 @@ def get_session_answer_review(
         "submitted_at": session.submitted_at,
         "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
         "result_published": bool(result and result.is_published),
+        "result_ready": bool(result and result.evaluated_at is not None),
+        "result_evaluated_at": result.evaluated_at if result else None,
         "result_obtained_marks": result.obtained_marks if result else None,
         "result_total_marks": result.total_marks if result else None,
-        "result_grade": (result.grade or ("A+" if float(result.percentage or 0) >= 90 else "A" if float(result.percentage or 0) >= 80 else "B" if float(result.percentage or 0) >= 70 else "C" if float(result.percentage or 0) >= 60 else "D" if float(result.percentage or 0) >= 50 else "F")) if result and result.is_published else None,
+        "result_grade": (result.grade or ("A+" if float(result.percentage or 0) >= 90 else "A" if float(result.percentage or 0) >= 80 else "B" if float(result.percentage or 0) >= 70 else "C" if float(result.percentage or 0) >= 60 else "D" if float(result.percentage or 0) >= 50 else "F")) if result and result.evaluated_at is not None else None,
         "questions": review_items,
     }
 
