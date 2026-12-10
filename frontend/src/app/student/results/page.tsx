@@ -31,6 +31,7 @@ export default function StudentResultsPage() {
   const [items, setItems] = useState<ExamResultItem[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState("latest");
+  const [activeCategory, setActiveCategory] = useState<"published" | "pending" | "expired">("published");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const loadResults = useCallback(async (quiet = false) => {
@@ -61,41 +62,29 @@ export default function StudentResultsPage() {
       const now = Date.now();
       const visibleBySession = new Map<number, ExamResultItem>();
       for (const exam of overviewItems) {
-        if (exam.result_published || (exam.end_time && new Date(exam.end_time).getTime() <= now)) {
-          if (exam.session_id) visibleBySession.set(Number(exam.session_id), exam);
+        const scheduleEnded = Boolean(exam.end_time && new Date(exam.end_time).getTime() <= now);
+        if (scheduleEnded && exam.session_id) {
+          visibleBySession.set(Number(exam.session_id), { ...exam, result_published: Boolean(exam.result_published) });
+        } else if (scheduleEnded && exam.category === "expired") {
+          visibleBySession.set(-Number(exam.id), exam);
         }
       }
-      // /results/me is the authoritative published-results feed. Merge it into
-      // the overview so a published result is never hidden by a future/missing
-      // schedule end time or a stale overview response.
+      // The assignment overview is authoritative: only assigned examinations
+      // whose scheduled end time has passed can appear in Results.
       for (const published of publishedItems) {
         const sessionId = Number(published.session_id);
         if (!sessionId) continue;
         const existing = visibleBySession.get(sessionId);
+        if (!existing || !existing.end_time || new Date(existing.end_time).getTime() > now) continue;
         visibleBySession.set(sessionId, {
-          ...(existing || {
-            id: Number(published.exam_id),
-            title: published.exam_title || "Examination",
-            subject: published.subject || null,
-            creator_name: "Unknown",
-            duration_minutes: 0,
-            total_questions: 0,
-            question_breakdown: [],
-            maximum_marks: Number(published.total_marks || 0),
-            negative_marking: false,
-            total_possible_negative_marks: 0,
-            randomize_questions: false,
-            proctoring_enabled: false,
-            instructions: [],
-            category: "completed",
-            session_id: sessionId,
-          }),
+          ...existing,
           obtained_marks: published.obtained_marks,
+          negative_marks: published.negative_marks,
           result_total_marks: published.total_marks,
           percentage: published.percentage,
           grade: published.grade,
           result_published: true,
-          submitted_at: published.submitted_at || existing?.submitted_at || null,
+          submitted_at: published.submitted_at || existing.submitted_at || null,
           published_at: published.published_at,
         });
       }
@@ -113,18 +102,20 @@ export default function StudentResultsPage() {
     window.addEventListener("focus", refresh);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [loadResults]);
-  const completedCount = useMemo(() => items.filter(item => item.category === "completed").length, [items]);
-  const visibleItems = useMemo(() => [...items]
+  const publishedItems = useMemo(() => items.filter(item => item.result_published), [items]);
+  const pendingItems = useMemo(() => items.filter(item => !item.result_published && item.category === "completed"), [items]);
+  const expiredItems = useMemo(() => items.filter(item => item.category === "expired"), [items]);
+  const categoryItems = activeCategory === "published" ? publishedItems : activeCategory === "pending" ? pendingItems : expiredItems;
+  const visibleItems = useMemo(() => [...categoryItems]
     .filter((item) => !searchTerm.trim() || [
       item.title, item.subject, item.creator_name, item.assigned_by_name,
     ].some((value) => String(value || "").toLowerCase().includes(searchTerm.trim().toLowerCase())))
     .sort((a, b) => {
       if (sortBy === "oldest") return new Date(a.end_time || 0).getTime() - new Date(b.end_time || 0).getTime();
       if (sortBy === "name") return a.title.localeCompare(b.title);
-      if (sortBy === "completed") return Number(b.category === "completed") - Number(a.category === "completed");
       if (sortBy === "marks") return Number(b.obtained_marks || 0) - Number(a.obtained_marks || 0);
       return new Date(b.end_time || 0).getTime() - new Date(a.end_time || 0).getTime();
-    }), [items, searchTerm, sortBy]);
+    }), [categoryItems, searchTerm, sortBy]);
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       <header className="border-b border-white/10 bg-slate-900"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
@@ -133,18 +124,18 @@ export default function StudentResultsPage() {
       </div></header>
       <div className="mx-auto max-w-7xl px-6 py-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div><h1 className="text-3xl font-bold">Examination Results</h1><p className="mt-2 text-slate-400">Scheduled examinations whose end time has passed, including completed and expired attempts.</p></div>
+          <div><h1 className="text-3xl font-bold">Examination Results</h1><p className="mt-2 text-slate-400">Only examinations assigned to you whose scheduled end time has passed.</p></div>
           <button type="button" onClick={loadResults} disabled={loading} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50">{loading ? "Refreshing..." : "Refresh"}</button>
         </div>
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          <div className="rounded-xl border border-sky-400/20 bg-sky-500/5 p-5"><p className="text-sm text-sky-200">Examinations with ended schedules</p><p className="mt-2 text-3xl font-bold tabular-nums text-sky-300">{items.length}</p></div>
-          <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-5"><p className="text-sm text-emerald-200">Completed</p><p className="mt-2 text-3xl font-bold tabular-nums text-emerald-300">{completedCount}</p></div>
-          <div className="rounded-xl border border-violet-400/20 bg-violet-500/5 p-5"><p className="text-sm text-violet-200">Results published</p><p className="mt-2 text-3xl font-bold tabular-nums text-violet-300">{items.filter(item => item.result_published).length}</p></div>
+          <button type="button" onClick={() => setActiveCategory("published")} className={"rounded-xl border p-5 text-left transition " + (activeCategory === "published" ? "border-emerald-400/50 bg-emerald-500/10" : "border-white/10 bg-slate-900 hover:border-emerald-400/30")}><p className="text-sm text-emerald-200">Published</p><p className="mt-2 text-3xl font-bold tabular-nums text-emerald-300">{publishedItems.length}</p><p className="mt-1 text-xs text-slate-400">Results available to view</p></button>
+          <button type="button" onClick={() => setActiveCategory("pending")} className={"rounded-xl border p-5 text-left transition " + (activeCategory === "pending" ? "border-amber-400/50 bg-amber-500/10" : "border-white/10 bg-slate-900 hover:border-amber-400/30")}><p className="text-sm text-amber-200">Pending</p><p className="mt-2 text-3xl font-bold tabular-nums text-amber-300">{pendingItems.length}</p><p className="mt-1 text-xs text-slate-400">Submitted, awaiting publication</p></button>
+          <button type="button" onClick={() => setActiveCategory("expired")} className={"rounded-xl border p-5 text-left transition " + (activeCategory === "expired" ? "border-rose-400/50 bg-rose-500/10" : "border-white/10 bg-slate-900 hover:border-rose-400/30")}><p className="text-sm text-rose-200">Expired</p><p className="mt-2 text-3xl font-bold tabular-nums text-rose-300">{expiredItems.length}</p><p className="mt-1 text-xs text-slate-400">Schedule ended without submission</p></button>
         </div>
         {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">{error}</div>}
         <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-6">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-slate-400">{visibleItems.length} of {items.length} examination(s)</p>
+            <p className="text-sm text-slate-400">{visibleItems.length} of {categoryItems.length} {activeCategory} examination(s)</p>
             <div className="flex flex-wrap gap-3">
               <input type="search" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Search exam, subject, creator, or assigner" aria-label="Search examination results" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white" />
               <select value={sortBy} onChange={(event) => setSortBy(event.target.value)} aria-label="Sort examination results" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white">
@@ -153,10 +144,10 @@ export default function StudentResultsPage() {
             </div>
           </div>
           {loading ? <p className="py-12 text-center text-slate-400">Loading examination history...</p> :
-            visibleItems.length === 0 ? <p className="py-12 text-center text-slate-400">{items.length === 0 ? "No examination schedules have ended yet." : "No results match your search."}</p> :
+            visibleItems.length === 0 ? <p className="py-12 text-center text-slate-400">{categoryItems.length === 0 ? "No examinations are in this category." : "No examinations match your search."}</p> :
             <div className="grid gap-5 xl:grid-cols-2">{visibleItems.map(exam => <article key={exam.id} className="rounded-xl border border-white/10 bg-slate-800/60 p-5">
               <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-bold">{exam.title}</h2><p className="mt-1 text-sm text-slate-400">{exam.subject || "Subject not specified"}</p></div>
-                <span className={"rounded-full px-3 py-1 text-xs " + (exam.category === "completed" ? "bg-emerald-500/10 text-emerald-300" : "bg-red-500/10 text-red-300")}>{exam.category === "completed" ? "Completed" : "Expired"}</span>
+                <span className={"rounded-full px-3 py-1 text-xs " + (exam.result_published ? "bg-emerald-500/10 text-emerald-300" : exam.category === "completed" ? "bg-amber-500/10 text-amber-300" : "bg-red-500/10 text-red-300")}>{exam.result_published ? "Published" : exam.category === "completed" ? "Pending" : "Expired"}</span>
               </div>
               <div className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
                 <p><span className="text-slate-500">Created by:</span> {exam.creator_name} {exam.creator_role ? "(" + exam.creator_role + ")" : ""}</p>
