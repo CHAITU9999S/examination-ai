@@ -1,6 +1,7 @@
 """Examination PDF sources and AI question generation."""
 
 import asyncio
+import hashlib
 import io
 import json
 import os
@@ -18,6 +19,7 @@ from app.services.ai_question_generation import generate_exam_questions_from_tex
 from app.services.question_validation import validate_question
 from app.services.exam_config import normalize_to_naive_utc
 from app.services.exam_marks import get_question_maximum_marks
+from app.services.ai_provider import create_ai_client, get_ai_api_key, get_ai_model
 
 
 router = APIRouter(prefix="/exams", tags=["Examination PDF Sources"])
@@ -43,20 +45,22 @@ def _owned_exam(db: Session, exam_id: int, user):
 
 def _ocr_pdf_pages(contents: bytes, filename: str, page_indexes: list[int]) -> dict[int, str]:
     """Extract text from scanned PDF pages using the configured vision model."""
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        raise HTTPException(status_code=503, detail=f"{filename}: OCR for scanned pages requires OPENAI_API_KEY.")
+    if not get_ai_api_key(allow_openai_fallback=True):
+        raise HTTPException(
+            status_code=503,
+            detail=f"{filename}: OCR for scanned pages requires MENTORS_API_KEY or OPENAI_API_KEY.",
+        )
     if len(page_indexes) > 80:
         raise HTTPException(status_code=413, detail=f"{filename}: OCR is limited to 80 scanned pages per PDF.")
 
+    document = None
     try:
         import base64
         import pypdfium2 as pdfium
-        from openai import OpenAI
 
         document = pdfium.PdfDocument(contents)
-        client = OpenAI(api_key=api_key)
-        model = os.getenv("OPENAI_VISION_MODEL", "gpt-4o-mini")
+        client = create_ai_client(allow_openai_fallback=True, timeout=90.0)
+        model = get_ai_model("OPENAI_VISION_MODEL")
         extracted_pages: dict[int, str] = {}
         for page_index in page_indexes:
             page = document[page_index]
@@ -72,6 +76,13 @@ def _ocr_pdf_pages(contents: bytes, filename: str, page_indexes: list[int]) -> d
                 max_tokens=3500,
                 messages=[
                     {
+                        "role": "system",
+                        "content": (
+                            "You are a precise OCR engine. Transcribe visible content only. "
+                            "Never solve questions, infer missing text, or invent unreadable characters."
+                        ),
+                    },
+                    {
                         "role": "user",
                         "content": [
                             {
@@ -79,24 +90,26 @@ def _ocr_pdf_pages(contents: bytes, filename: str, page_indexes: list[int]) -> d
                                 "text": (
                                     "Transcribe all readable text from this examination source PDF page. "
                                     "Preserve headings, lists, equations, numbers, tables and answer-relevant details. "
-                                    "Do not summarize, infer missing text, or add explanations. Return only the transcription."
+                                    "Mark genuinely unreadable portions as [unreadable]. Return only the transcription."
                                 ),
                             },
                             {"type": "image_url", "image_url": {"url": image_url}},
                         ],
-                    }
+                    },
                 ],
             )
             extracted_pages[page_index] = (response.choices[0].message.content or "").strip()
-        document.close()
         return extracted_pages
     except HTTPException:
         raise
     except Exception as error:
         raise HTTPException(
             status_code=502,
-            detail=f"{filename}: OCR could not process the scanned pages. Check the vision model configuration and try again.",
+            detail=f"{filename}: OCR could not process the scanned pages. Check the configured AI provider and try again.",
         ) from error
+    finally:
+        if document is not None:
+            document.close()
 
 
 def _read_pdf(contents: bytes, filename: str) -> str:
@@ -157,6 +170,17 @@ async def generate_questions_from_exam_pdfs(
         if len(selected_ids) != len(set(selected_ids)):
             raise HTTPException(status_code=400, detail="Select each PDF only once.")
 
+        existing_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+        previously_used_pdf_ids = {
+            int(value) for value in (existing_rules.get("pdf_source_ids") or [])
+            if str(value).isdigit()
+        }
+        if previously_used_pdf_ids.intersection(selected_ids):
+            raise HTTPException(
+                status_code=409,
+                detail="This PDF has already been processed for this examination. Choose a different PDF or remove the previous source before generating again.",
+            )
+
         saved_pdfs = []
         if selected_ids:
             saved_pdfs = db.query(ExaminerPDFQuestionBank).filter(
@@ -179,12 +203,23 @@ async def generate_questions_from_exam_pdfs(
                 raise HTTPException(status_code=415, detail=f"{filename}: upload a PDF file.")
             contents = await upload.read(MAX_PDF_BYTES + 1)
             extracted = await asyncio.to_thread(_read_pdf, contents, filename)
+            content_sha256 = hashlib.sha256(contents).hexdigest()
+            duplicate_pdf = db.query(ExaminerPDFQuestionBank).filter(
+                ExaminerPDFQuestionBank.created_by == current_user.id,
+                ExaminerPDFQuestionBank.content_sha256 == content_sha256,
+            ).first()
+            if duplicate_pdf is not None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"{filename}: this PDF is already in your PDF library as '{duplicate_pdf.name}'. Select that saved PDF instead of uploading it again.",
+                )
             pdf_name = Path(filename).stem[:150] or "Examination PDF"
             saved = ExaminerPDFQuestionBank(
                 name=pdf_name,
                 original_filename=filename,
                 content_type="application/pdf",
                 file_data=contents,
+                content_sha256=content_sha256,
                 created_by=current_user.id,
             )
             db.add(saved)
@@ -261,12 +296,28 @@ async def generate_questions_from_exam_pdfs(
             max(0, mandatory_requested - manual_mandatory_count)
             if mandatory_requested is not None else None
         )
+        existing_question_texts = {
+            " ".join((row.question_text or "").casefold().split())
+            for row in db.query(QuestionBank.question_text).filter(
+                QuestionBank.id.in_(list(existing_ids) or [-1])
+            ).all()
+        }
+        seen_generated_texts = set()
         created_ids = []
         for item in generated:
             if not isinstance(item, dict):
                 raise HTTPException(status_code=502, detail="AI returned an invalid question.")
             q_type = str(item.get("question_type") or "")
             difficulty = str(item.get("difficulty") or "").lower()
+            normalized_question_text = " ".join(str(item.get("question_text") or "").casefold().split())
+            if not normalized_question_text:
+                raise HTTPException(status_code=502, detail="AI returned an empty question.")
+            if normalized_question_text in existing_question_texts or normalized_question_text in seen_generated_texts:
+                raise HTTPException(
+                    status_code=422,
+                    detail="AI generated a duplicate question. No questions were saved; retry generation with a different PDF source.",
+                )
+            seen_generated_texts.add(normalized_question_text)
             if q_type not in ALLOWED_TYPES or difficulty not in ALLOWED_DIFFICULTIES:
                 raise HTTPException(status_code=502, detail="AI returned an unsupported question type or difficulty.")
             group_key = f"{difficulty}|{q_type}"
