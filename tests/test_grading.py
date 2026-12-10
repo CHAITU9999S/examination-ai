@@ -6,7 +6,7 @@ from PIL import Image
 import pytest
 
 from app.auth import create_access_token
-from app.models import AIGradingJob, Answer, Exam, ExamSession, Option, QuestionBank, Result, User
+from app.models import AIGradingJob, Answer, Exam, ExamAssignment, ExamSession, Option, QuestionBank, Result, User
 from app.services.subjective_grading import auto_generate_ai_suggestions, is_ai_grading_enabled
 
 
@@ -43,6 +43,13 @@ def grading_data(db_session):
     db_session.add(exam)
     db_session.commit()
     db_session.refresh(exam)
+    db_session.add(ExamAssignment(
+        exam_id=exam.id,
+        student_id=student.id,
+        assigned_by=examiner.id,
+        is_active=True,
+    ))
+    db_session.commit()
 
     question = QuestionBank(
         question_text="Explain a database.",
@@ -371,8 +378,8 @@ def _mock_openai_response(monkeypatch, payload):
             )
 
     monkeypatch.setattr(
-        "app.services.subjective_grading.OpenAI",
-        FakeOpenAI,
+        "app.services.subjective_grading.create_ai_client",
+        lambda **kwargs: FakeOpenAI(),
     )
 
 
@@ -502,7 +509,7 @@ def test_ai_grading_requires_uploaded_image_for_image_upload_answers(
     )
 
     assert response.status_code == 400
-    assert "directly to examiner review" in response.json()["detail"].lower()
+    assert "no readable text or uploaded answer image" in response.json()["detail"].lower()
 
 
 def test_examiner_review_queue_groups_answers_by_question(
@@ -598,27 +605,42 @@ def test_examiner_can_publish_complete_result_and_student_can_view_it(
     assert question_result["examiner_feedback"] == "Correct core concept; add an example."
 
 
-def test_published_result_cannot_be_changed(
+def test_published_result_can_be_revised_after_publication(
     client,
     db_session,
     grading_data,
 ):
     data = grading_data
-    data["answer"].awarded_marks = 4.0
-    db_session.commit()
+    initial_grade = client.post(
+        f"/grading/answers/{data['answer'].id}/grade",
+        headers=auth_headers(data["examiner"]),
+        json={"awarded_marks": 4.0},
+    )
+    assert initial_grade.status_code == 200
 
     publish_response = client.post(
         f"/grading/sessions/{data['session'].id}/publish",
         headers=auth_headers(data["examiner"]),
     )
     assert publish_response.status_code == 200
+    db_session.refresh(data["answer"])
+    result = db_session.query(Result).filter(
+        Result.session_id == data["session"].id,
+    ).one()
+    original_published_at = result.published_at
 
     edit_response = client.post(
         f"/grading/answers/{data['answer'].id}/grade",
         headers=auth_headers(data["examiner"]),
         json={"awarded_marks": 2.0},
     )
-    assert edit_response.status_code == 409
+    assert edit_response.status_code == 200
+    db_session.refresh(data["answer"])
+    db_session.refresh(result)
+    assert data["answer"].awarded_marks == pytest.approx(2.0)
+    assert result.obtained_marks == pytest.approx(2.0)
+    assert result.is_published is True
+    assert result.published_at == original_published_at
 
 
 def test_examiner_can_list_submitted_sessions_for_review(
@@ -724,10 +746,9 @@ def test_answer_marks_allow_three_evaluations_only(client, db_session, grading_d
         headers=auth_headers(data["examiner"]),
     )
     assert history.status_code == 200
-    assert history.json()["revisions_used"] == 2
-    assert history.json()["evaluation_count"] == 3
+    assert history.json()["revisions_used"] == 3
     assert history.json()["revisions_remaining"] == 0
-    assert [item["revision_number"] for item in history.json()["history"]] == [1, 2]
+    assert [item["revision_number"] for item in history.json()["history"]] == [1, 2, 3]
 
 
 def test_examiner_can_view_face_photo_for_their_own_exam(client, db_session, grading_data):
