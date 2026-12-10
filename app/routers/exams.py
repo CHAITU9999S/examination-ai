@@ -757,6 +757,11 @@ def get_student_examination_overview(
     # Performance overview is based only on this student's published results.
     published_results = db.query(Result).join(
         ExamSession, ExamSession.id == Result.session_id
+    ).join(
+        ExamAssignment,
+        (ExamAssignment.exam_id == ExamSession.exam_id)
+        & (ExamAssignment.student_id == ExamSession.student_id)
+        & (ExamAssignment.is_active.is_(True)),
     ).filter(
         ExamSession.student_id == current_user.id,
         Result.is_published.is_(True),
