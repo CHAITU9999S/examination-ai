@@ -331,6 +331,8 @@ def list_bank_questions(
     current_user=Depends(require_role("admin", "examiner")),
 ):
     bank = _get_bank(db, bank_id)
+    if current_user.role == "examiner" and bank.created_by != current_user.id:
+        raise HTTPException(status_code=404, detail="Question bank not found.")
     rows = db.query(QuestionCollectionItem, Question).join(
         Question, Question.id == QuestionCollectionItem.question_id
     ).filter(QuestionCollectionItem.collection_id == bank.id).order_by(
