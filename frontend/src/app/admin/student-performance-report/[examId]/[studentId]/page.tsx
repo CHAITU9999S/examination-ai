@@ -61,6 +61,7 @@ interface StudentReport {
   };
   paper_is_preview: boolean;
   result_published: boolean;
+  result_ready?: boolean;
   mark_revision_count?: number;
   mark_revisions_remaining?: number;
   mark_revision_history?: Array<{ revision_number:number; revision_type:string; marks_snapshot:Array<{question_id:number;maximum_marks:number|null;awarded_marks:number|null}>; changed_by:number; created_at:string }>;
