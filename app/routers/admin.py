@@ -104,6 +104,7 @@ def create_staff_account(
         ),
         password_hash=hash_password(user_data.password),
         role=user_data.role.value,
+        created_by_user_id=current_admin.id,
         is_active=True
     )
 
@@ -1572,6 +1573,7 @@ def examiner_create_student(
         department=user_data.department.strip() if user_data.department and user_data.department.strip() else None,
         password_hash=hash_password(user_data.password),
         role=UserRole.STUDENT.value,
+        created_by_user_id=current_examiner.id,
         is_active=True,
     )
     db.add(student)
