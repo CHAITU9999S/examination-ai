@@ -157,6 +157,13 @@ async def generate_questions_from_exam_pdfs(
         mandatory_type = rules.get("mandatory_question_type")
         mandatory_difficulty = str(rules.get("mandatory_question_difficulty") or "").lower()
         mandatory_created = 0
+        if mandatory_count:
+            # When PDF-based AI generation is used (including the combined
+            # source mode), the mandatory set must come from the AI-generated
+            # questions, not from previously checked Question Bank entries.
+            for assignment in existing:
+                if assignment.is_mandatory:
+                    assignment.is_mandatory = False
         created_ids = []
         for item in generated:
             if not isinstance(item, dict):
