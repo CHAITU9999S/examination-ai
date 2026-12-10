@@ -97,8 +97,8 @@ def submit_expired_exam_sessions():
             ))
         db.commit()
 
-        # Paused attempts retain their own allocated duration. The schedule end
-        # only prevents new starts; it does not cut short a valid attempt.
+        # Active attempts retain their individual duration. Paused attempts
+        # follow the configured rule that they must resume before availability ends.
         paused_sessions = db.query(ExamSession).filter(
             ExamSession.status == "in_progress",
             ExamSession.is_paused.is_(True),
