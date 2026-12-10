@@ -25,6 +25,11 @@ interface Statistics {
   active_users: number;
   inactive_users: number;
   total_exams: number;
+  total_sessions: number;
+  upcoming_exams: number;
+  ongoing_exams: number;
+  completed_exams: number;
+  flagged_sessions: number;
 }
 
 interface NavigationItem {
@@ -178,6 +183,11 @@ export default function AdminDashboardPage() {
     { label: "Active Users", value: statistics?.active_users, countColor: "text-green-300" },
     { label: "Inactive Users", value: statistics?.inactive_users, countColor: "text-rose-300" },
     { label: "Examinations", value: statistics?.total_exams, countColor: "text-cyan-300" },
+    { label: "Upcoming Examinations", value: statistics?.upcoming_exams, countColor: "text-sky-300" },
+    { label: "Ongoing Examinations", value: statistics?.ongoing_exams, countColor: "text-emerald-300" },
+    { label: "Completed Examinations", value: statistics?.completed_exams, countColor: "text-indigo-300" },
+    { label: "Exam Sessions", value: statistics?.total_sessions, countColor: "text-orange-300" },
+    { label: "Flagged Sessions", value: statistics?.flagged_sessions, countColor: "text-rose-300" },
     { label: "Question Banks", value: questionBankCount ?? undefined, countColor: "text-fuchsia-300" },
   ];
 
