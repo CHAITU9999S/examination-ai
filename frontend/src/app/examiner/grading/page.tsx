@@ -86,14 +86,12 @@ export default function ExaminerGradingPage() {
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [markRevisionInfo, setMarkRevisionInfo] = useState<{
     revisions_used: number;
-    evaluation_count: number;
+    revision_limit: number;
     revisions_remaining: number;
     history: Array<{
       revision_number: number;
-      previous_marks: number | null;
-      new_marks: number;
-      previous_feedback?: string | null;
-      new_feedback?: string | null;
+      revision_type: string;
+      marks_snapshot: Array<{ question_id: number; maximum_marks: number | null; awarded_marks: number | null }>;
       revised_by: number;
       created_at: string;
     }>;
@@ -991,21 +989,25 @@ export default function ExaminerGradingPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h3 className="font-semibold">Mark Revision History</h3>
                   <span className="text-xs text-cyan-300">
-                    {markRevisionInfo ? `${markRevisionInfo.evaluation_count}/3 evaluations completed` : "Loading history..."}
+                    {markRevisionInfo ? `${markRevisionInfo.revisions_used}/3 paper revisions used · ${markRevisionInfo.revisions_remaining} remaining` : "Loading history..."}
                   </span>
                 </div>
                 {markRevisionInfo?.history?.length ? (
                   <div className="mt-3 space-y-2">
                     {markRevisionInfo.history.map((revision) => (
                       <div key={revision.revision_number} className="rounded-lg bg-slate-900 p-3 text-xs text-slate-300">
-                        <p className="font-semibold">Revision {revision.revision_number}: {revision.previous_marks ?? "—"} → {revision.new_marks} marks</p>
+                        <p className="font-semibold">Revision {revision.revision_number}: {revision.revision_type.replaceAll("_", " ")}</p>
                         <p className="mt-1 text-slate-500">{formatISTDateTime(revision.created_at)} · Staff account #{revision.revised_by}</p>
-                        {revision.new_feedback && <p className="mt-1">{revision.new_feedback}</p>}
+                        <div className="mt-2 grid gap-1 sm:grid-cols-2">
+                          {revision.marks_snapshot.map((item) => (
+                            <p key={item.question_id}>Question {item.question_id}: {item.awarded_marks ?? "—"} / {item.maximum_marks ?? "—"}</p>
+                          ))}
+                        </div>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <p className="mt-2 text-xs text-slate-400">No mark revisions have been recorded for this answer.</p>
+                  <p className="mt-2 text-xs text-slate-400">No paper mark revisions have been recorded.</p>
                 )}
               </div>
 
