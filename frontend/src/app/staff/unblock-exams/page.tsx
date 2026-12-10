@@ -35,6 +35,7 @@ const tabs = [
 export default function UnblockExamsPage() {
   const [items, setItems] = useState<RequestItem[]>([]);
   const [dashboardHref, setDashboardHref] = useState("/examiner/dashboard");
+  const [role, setRole] = useState<"admin" | "examiner" | null>(null);
   const [tab, setTab] = useState<(typeof tabs)[number]["key"]>("pending");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -56,6 +57,7 @@ export default function UnblockExamsPage() {
       });
       if (profileResponse.ok) {
         const profile = await profileResponse.json();
+        setRole(profile.role === "admin" || profile.role === "examiner" ? profile.role : null);
         setDashboardHref(profile.role === "admin" ? "/admin/dashboard" : "/examiner/dashboard");
       }
       const response = await fetch(`${API_URL}/unblock-requests`, {
@@ -134,8 +136,8 @@ export default function UnblockExamsPage() {
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <Link href={dashboardHref} className="text-sm text-cyan-300 hover:underline">← Dashboard</Link>
-            <h1 className="mt-3 text-3xl font-bold">Unblock Examination</h1>
-            <p className="mt-2 text-slate-400">Review blocked attempts, examine the event history, and decide whether the student can resume.</p>
+            <h1 className="mt-3 text-3xl font-bold">Manage Examination Access</h1>
+            <p className="mt-2 text-slate-400">{role === "admin" ? "View block requests, examination evidence, and the examiner’s recorded access decisions." : "Review blocked attempts for examinations created by your account, examine the event history, and decide whether the student can resume."}</p>
           </div>
           <button onClick={() => void load()} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10">Refresh</button>
         </header>
@@ -196,7 +198,7 @@ export default function UnblockExamsPage() {
                 </div>
               </details>
               {item.decision_reason && <p className="mt-3 text-sm text-slate-400">Unblocker's reason: {item.decision_reason}</p>}
-              {item.status === "pending" && <div className="mt-5 flex flex-wrap gap-3">
+              {role === "examiner" && item.status === "pending" && <div className="mt-5 flex flex-wrap gap-3">
                 <button disabled={busyId === item.id || item.unblock_grants_used >= 3} onClick={() => void decide(item, "grant")} className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">Grant access</button>
                 <button disabled={busyId === item.id} onClick={() => void decide(item, "deny")} className="rounded-lg border border-red-400/40 px-5 py-2.5 text-sm font-semibold text-red-200 hover:bg-red-500/10 disabled:opacity-50">Deny access</button>
               </div>}
