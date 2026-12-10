@@ -1697,3 +1697,55 @@ def examiner_student_retained_data(
             })
     return {"student": {"id": student.id, "full_name": student.full_name},
         "total": len(items), "items": items}
+
+
+
+@router.delete(
+    "/examiner/students/{user_id}/retained-data/{session_id}",
+    response_model=MessageResponse,
+)
+def examiner_delete_retained_student_submission(
+    user_id: int,
+    session_id: int,
+    current_examiner: User = Depends(require_role("examiner")),
+    db: Session = Depends(get_db),
+):
+    """Allow Examiners to delete one completed retained submission for a student."""
+    student = db.query(User).filter(
+        User.id == user_id,
+        User.role == UserRole.STUDENT.value,
+    ).first()
+    if student is None:
+        raise HTTPException(status_code=404, detail="Student account not found.")
+
+    session = db.query(ExamSession).filter(
+        ExamSession.id == session_id,
+        ExamSession.student_id == student.id,
+    ).first()
+    if session is None or not _session_is_completed(db, session):
+        raise HTTPException(
+            status_code=404,
+            detail="Completed retained examination record not found.",
+        )
+
+    try:
+        _delete_session_history(db, [session.id])
+        record_admin_activity(
+            db=db,
+            actor_user_id=current_examiner.id,
+            target_user_id=student.id,
+            action="student_retained_submission_deleted_by_examiner",
+            details={"session_id": session_id},
+        )
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This retained submission is still referenced and cannot be deleted safely.",
+        )
+
+    return MessageResponse(message="Retained examination record deleted successfully.")
