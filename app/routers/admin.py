@@ -21,6 +21,7 @@ from app.schemas import (
     UserResponse,
     UserRole,
     UserStatusUpdate,
+    UserProfileUpdate,
 )
 from app.services.admin_service import (
     get_dashboard_statistics,
@@ -1545,3 +1546,192 @@ def delete_user_with_records(
         detail="This account type cannot be deleted.",
     )
 
+
+
+# Examiner Student Management: institution-wide, student-only account controls.
+@router.get("/examiner/students", response_model=list[UserResponse])
+def examiner_list_students(
+    current_examiner: User = Depends(require_role("examiner")),
+    db: Session = Depends(get_db),
+):
+    return db.query(User).filter(
+        User.role == UserRole.STUDENT.value,
+        User.is_deleted.is_(False),
+    ).order_by(User.full_name.asc(), User.id.asc()).all()
+
+
+@router.post("/examiner/students", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def examiner_create_student(
+    user_data: AdminUserCreate,
+    current_examiner: User = Depends(require_role("examiner")),
+    db: Session = Depends(get_db),
+):
+    normalized_email = str(user_data.email).strip().lower()
+    if db.query(User.id).filter(func.lower(User.email) == normalized_email).first():
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    student = User(
+        full_name=user_data.full_name.strip(),
+        email=normalized_email,
+        department=user_data.department.strip() if user_data.department and user_data.department.strip() else None,
+        password_hash=hash_password(user_data.password),
+        role=UserRole.STUDENT.value,
+        is_active=True,
+    )
+    db.add(student)
+    try:
+        db.flush()
+        record_admin_activity(
+            db=db, actor_user_id=current_examiner.id, target_user_id=student.id,
+            action="student_created_by_examiner",
+            details={"email": normalized_email, "role": UserRole.STUDENT.value},
+        )
+        db.commit()
+        db.refresh(student)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    return student
+
+
+@router.patch("/examiner/students/{user_id}", response_model=UserResponse)
+def examiner_update_student(
+    user_id: int,
+    changes: UserProfileUpdate,
+    current_examiner: User = Depends(require_role("examiner")),
+    db: Session = Depends(get_db),
+):
+    student = db.query(User).filter(
+        User.id == user_id, User.role == UserRole.STUDENT.value, User.is_deleted.is_(False)
+    ).first()
+    if student is None:
+        raise HTTPException(status_code=404, detail="Student account not found.")
+    updates = changes.model_dump(exclude_unset=True)
+    if "full_name" in updates and updates["full_name"] is not None:
+        student.full_name = updates["full_name"].strip()
+    if "email" in updates and updates["email"] is not None:
+        normalized_email = str(updates["email"]).strip().lower()
+        duplicate = db.query(User.id).filter(
+            func.lower(User.email) == normalized_email, User.id != student.id
+        ).first()
+        if duplicate:
+            raise HTTPException(status_code=409, detail="An account with this email already exists.")
+        student.email = normalized_email
+    if "department" in updates:
+        student.department = updates["department"].strip() if updates["department"] else None
+    if "date_of_birth" in updates:
+        student.date_of_birth = updates["date_of_birth"]
+    record_admin_activity(
+        db=db, actor_user_id=current_examiner.id, target_user_id=student.id,
+        action="student_details_updated_by_examiner",
+        details={"updated_fields": sorted(updates)},
+    )
+    db.commit()
+    db.refresh(student)
+    return student
+
+
+@router.patch("/examiner/students/{user_id}/status", response_model=UserResponse)
+def examiner_update_student_status(
+    user_id: int,
+    status_data: UserStatusUpdate,
+    current_examiner: User = Depends(require_role("examiner")),
+    db: Session = Depends(get_db),
+):
+    student = db.query(User).filter(
+        User.id == user_id, User.role == UserRole.STUDENT.value, User.is_deleted.is_(False)
+    ).first()
+    if student is None:
+        raise HTTPException(status_code=404, detail="Student account not found.")
+    previous = bool(student.is_active)
+    student.is_active = status_data.is_active
+    if previous and not status_data.is_active:
+        student.active_session_id = None
+        student.account_refresh_token_hash = None
+    if previous != status_data.is_active:
+        record_admin_activity(
+            db=db, actor_user_id=current_examiner.id, target_user_id=student.id,
+            action="student_activated_by_examiner" if status_data.is_active else "student_deactivated_by_examiner",
+            details={"previous_status": previous, "new_status": status_data.is_active},
+        )
+    db.commit()
+    db.refresh(student)
+    return student
+
+
+@router.delete("/examiner/students/{user_id}", response_model=MessageResponse)
+def examiner_delete_student(
+    user_id: int,
+    current_examiner: User = Depends(require_role("examiner")),
+    db: Session = Depends(get_db),
+):
+    return _delete_account_preserving_history(
+        user_id, current_examiner, db, expected_role=UserRole.STUDENT.value
+    )
+
+
+@router.get("/examiner/students/{user_id}/activity")
+def examiner_student_activity(
+    user_id: int,
+    current_examiner: User = Depends(require_role("examiner")),
+    db: Session = Depends(get_db),
+):
+    student = db.query(User).filter(User.id == user_id, User.role == UserRole.STUDENT.value).first()
+    if student is None:
+        raise HTTPException(status_code=404, detail="Student account not found.")
+    rows = db.query(AdminActivityLog).filter(
+        or_(AdminActivityLog.actor_user_id == student.id, AdminActivityLog.target_user_id == student.id)
+    ).order_by(AdminActivityLog.created_at.desc(), AdminActivityLog.id.desc()).limit(300).all()
+    items = [{
+        "id": f"audit-{row.id}", "action": row.action, "details": row.details or {},
+        "created_at": _utc_iso(row.created_at),
+    } for row in rows]
+    sessions = db.query(ExamSession, Exam).join(Exam, Exam.id == ExamSession.exam_id).filter(
+        ExamSession.student_id == student.id
+    ).order_by(ExamSession.id.desc()).limit(300).all()
+    for session, exam in sessions:
+        if session.started_at:
+            items.append({"id": f"session-start-{session.id}", "action": "examination_started",
+                "details": {"exam_title": exam.title, "session_id": session.id},
+                "created_at": _utc_iso(session.started_at)})
+        if session.submitted_at:
+            items.append({"id": f"session-submit-{session.id}", "action": "examination_submitted",
+                "details": {"exam_title": exam.title, "session_id": session.id, "status": session.status},
+                "created_at": _utc_iso(session.submitted_at)})
+        events = db.query(ProctorEvent).filter(ProctorEvent.session_id == session.id).order_by(
+            ProctorEvent.created_at.desc()
+        ).limit(100).all()
+        for event in events:
+            items.append({"id": f"proctor-{event.id}", "action": event.event_type,
+                "details": {"exam_title": exam.title, "description": event.description,
+                    "suspicion_points": event.suspicion_points},
+                "created_at": _utc_iso(event.created_at)})
+    items.sort(key=lambda item: item["created_at"] or "", reverse=True)
+    return {"student": {"id": student.id, "full_name": student.full_name, "email": student.email},
+        "total": len(items), "items": items[:500]}
+
+
+@router.get("/examiner/students/{user_id}/retained-data")
+def examiner_student_retained_data(
+    user_id: int,
+    current_examiner: User = Depends(require_role("examiner")),
+    db: Session = Depends(get_db),
+):
+    student = db.query(User).filter(User.id == user_id, User.role == UserRole.STUDENT.value).first()
+    if student is None:
+        raise HTTPException(status_code=404, detail="Student account not found.")
+    rows = db.query(ExamSession, Exam).join(Exam, Exam.id == ExamSession.exam_id).filter(
+        ExamSession.student_id == student.id
+    ).order_by(ExamSession.id.desc()).all()
+    items = []
+    for session, exam in rows:
+        if _session_is_completed(db, session):
+            result = db.query(Result).filter(Result.session_id == session.id).first()
+            items.append({
+                "session_id": session.id, "exam_id": exam.id, "exam_title": exam.title,
+                "status": session.status, "started_at": _utc_iso(session.started_at),
+                "submitted_at": _utc_iso(session.submitted_at),
+                "result_id": result.id if result else None,
+                "score": getattr(result, "total_marks", None) if result else None,
+            })
+    return {"student": {"id": student.id, "full_name": student.full_name},
+        "total": len(items), "items": items}

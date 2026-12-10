@@ -28,6 +28,11 @@ const navigation = [
     href: "/admin/sections/examinations",
   },
   {
+    title: "Student Management",
+    description: "Create and manage all student accounts across the institution, including activity and retained records.",
+    href: "/examiner/students",
+  },
+  {
     title: "Results",
     description: "Review submitted answers, evaluate examinations, and publish student results.",
     href: "/examiner/results",
