@@ -6,7 +6,9 @@ from fastapi import HTTPException
 from sqlalchemy import and_, or_
 
 from app.database import SessionLocal
-from app.models import AIGradingJob
+from app.models import AIGradingJob, Answer, ExamSession, QuestionBank
+from app.services.evaluation_service import calculate_session_result
+from app.services.result_publication import maybe_publish_exam_results
 from app.services.subjective_grading import generate_ai_grading_suggestion
 from app.services.subjective_grading import is_ai_grading_enabled
 import os
@@ -75,6 +77,30 @@ def process_ai_grading_jobs(db=None, batch_size=5):
                     current_user=None,
                 )
                 db.expire_all()
+
+                # Expected-answer questions are finalized by AI, not left
+                # waiting for a separate Examiner approval. Questions without
+                # a reference answer are never queued by auto_generate_ai_suggestions.
+                answer = db.query(Answer).filter(Answer.id == answer_id).with_for_update().first()
+                if answer is not None and answer.ai_suggested_marks is not None:
+                    question = db.query(QuestionBank).filter(QuestionBank.id == answer.question_id).first()
+                    has_reference = bool(
+                        question
+                        and (
+                            (question.expected_answer or "").strip()
+                            or (question.model_answer_text or "").strip()
+                        )
+                    )
+                    if has_reference:
+                        answer.awarded_marks = float(answer.ai_suggested_marks)
+                        db.commit()
+                        session = db.query(ExamSession).filter(
+                            ExamSession.id == answer.session_id
+                        ).first()
+                        if session is not None:
+                            calculate_session_result(db, session.id)
+                            maybe_publish_exam_results(db, session.exam_id)
+
                 job = db.query(AIGradingJob).filter(
                     AIGradingJob.id == job_id,
                 ).first()
