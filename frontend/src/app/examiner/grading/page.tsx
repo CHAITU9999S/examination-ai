@@ -131,8 +131,8 @@ export default function ExaminerGradingPage() {
     };
   }, [router]);
 
-  const loadPendingAnswers = useCallback(async () => {
-    setLoading(true);
+  const loadPendingAnswers = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError("");
 
     try {
@@ -171,12 +171,19 @@ export default function ExaminerGradingPage() {
           : "Unable to load answers."
       );
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, [getHeaders, router]);
 
   useEffect(() => {
     loadPendingAnswers();
+  }, [loadPendingAnswers]);
+
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === "visible") void loadPendingAnswers(true); };
+    const timer = window.setInterval(refresh, 5000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [loadPendingAnswers]);
 
   useEffect(() => {
