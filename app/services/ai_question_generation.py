@@ -53,7 +53,21 @@ def generate_exam_questions_from_text(exam, source_text: str) -> list[dict]:
 
     rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
     group_counts = rules.get("group_counts") if isinstance(rules.get("group_counts"), dict) else None
+    mandatory_count = int(rules.get("mandatory_question_count") or (1 if rules.get("mandatory_questions_enabled") else 0))
+    mandatory_type = rules.get("mandatory_question_type")
+    mandatory_difficulty = str(rules.get("mandatory_question_difficulty") or "").lower()
+    mandatory_group = f"{mandatory_difficulty}|{mandatory_type}" if mandatory_count else None
+    if mandatory_count < 0 or mandatory_count > int(exam.total_questions or 0):
+        raise ValueError("The mandatory question count must be between zero and the configured paper size.")
+    if mandatory_count and (mandatory_type not in {"MCQ", "multi_select", "short_answer", "long_answer", "image_upload"} or mandatory_difficulty not in {"easy", "medium", "hard"}):
+        raise ValueError("Choose a valid mandatory question type and difficulty before generating AI questions.")
+
     if group_counts:
+        configured_mandatory_group_count = int(group_counts.get(mandatory_group, 0)) if mandatory_count else 0
+        if mandatory_count and configured_mandatory_group_count < mandatory_count:
+            raise ValueError(
+                f"The examination question distribution must reserve at least {mandatory_count} question(s) for {mandatory_group}. Increase that group's count before generating AI questions."
+            )
         target_groups = {
             key: max(int(count) * 2, int(count))
             for key, count in group_counts.items()
@@ -109,6 +123,12 @@ def generate_exam_questions_from_text(exam, source_text: str) -> list[dict]:
             distribution_instruction += " Respect this difficulty distribution as eligibility guidance: " + json.dumps(rules["difficulty_counts"]) + "."
         if isinstance(rules.get("question_type_counts"), dict):
             distribution_instruction += " Respect these question types as eligibility guidance: " + json.dumps(rules["question_type_counts"]) + "."
+    if mandatory_count:
+        distribution_instruction += (
+            f" Include at least {mandatory_count} distinct questions in the mandatory group "
+            f"{mandatory_group}. These questions must be suitable as the fixed mandatory questions "
+            "that every student receives. The backend will reserve exactly the configured count."
+        )
 
     prompt = f"""
 Create original examination questions using only the factual content in the supplied PDF text.
@@ -128,6 +148,7 @@ For short_answer and long_answer, provide expected_answer and model_answer_text;
 For image_upload, describe the image/task the student must submit in question_text and provide an expected_answer description.
 Do not create questions requiring facts absent from the PDF. Do not repeat questions. Keep wording clear and unambiguous.
 All answer keys must be supported by the PDF. Do not include explanations outside the JSON.
+For the mandatory group, generate at least the requested number of distinct questions with the exact configured type and difficulty. Do not substitute another type or difficulty.
 PDF TEXT:
 {source_text}
 """
