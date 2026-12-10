@@ -35,7 +35,7 @@ function SessionEvaluationPageContent(){
  const router=useRouter();const search=useSearchParams();
  const examId=String(params.examId||"");const sessionId=String(params.sessionId||"");
  const [viewerRole,setViewerRole]=useState<"admin"|"examiner"|null>(null);
- const readOnly=search.get("view")==="1"||viewerRole==="admin";
+ const readOnly=search.get("view")==="1"||viewerRole!=="examiner";
  const dashboardHref=viewerRole==="examiner"?"/examiner/dashboard":"/admin/dashboard";
  useEffect(()=>{
   let cancelled=false;
