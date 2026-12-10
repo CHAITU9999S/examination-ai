@@ -155,6 +155,13 @@ def get_authorized_exam(
 ):
     """Find an exam this staff member is allowed to change."""
 
+    role = getattr(current_user.role, "value", current_user.role)
+    if role != "examiner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only an Examiner can change marks or publish examination results.",
+        )
+
     exam = get_visible_exam(exam_id, current_user, db)
 
     if exam.created_by != current_user.id:
