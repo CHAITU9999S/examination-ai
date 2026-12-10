@@ -496,7 +496,7 @@ export default function ExaminerExamsPage() {
                   </select>
                 </label>
               </div>
-              <p className="mt-2 text-xs text-cyan-200">Set the count to 0 to leave mandatory questions disabled. All selected mandatory questions will be included in every student's paper.</p>
+              <p className="mt-2 text-xs text-cyan-200">Set the count to 0 to disable this feature. AI-generated PDF questions that match these conditions will be marked mandatory automatically and included in every student's paper.</p>
             </section>
             <div className="grid items-start gap-5 xl:grid-cols-3">
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
