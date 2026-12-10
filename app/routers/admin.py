@@ -12,7 +12,7 @@ from app.dependencies import get_current_admin, require_role
 from app.models import (
     AdminActivityLog, Answer, AnswerMarkRevision, Exam, ExamAssignment,
     ExamConfigurationRevision, ExamQuestion, ExamQuestionMarksRevision,
-    ExamSession, Option, PlatformSetting, ProctorEvent, QuestionBank, Result, User,
+    ExamSession, LoginHistory, Option, PlatformSetting, ProctorEvent, QuestionBank, Result, User,
 )
 from app.question_bank_models import QuestionCollection, QuestionCollectionItem
 from app.schemas import (
@@ -186,6 +186,30 @@ def list_all_role_activity_logs(
         for log, actor_user, target_user in rows
     ]
 
+    # Successful sign-ins are part of the audit timeline for every account role.
+    login_rows = (
+        db.query(LoginHistory, User)
+        .join(User, LoginHistory.user_id == User.id)
+        .order_by(LoginHistory.logged_in_at.desc(), LoginHistory.id.desc())
+        .limit(1000)
+        .all()
+    )
+    for login, user in login_rows:
+        activity.append({
+            "id": f"login-{login.id}",
+            "role": user.role,
+            "actor_user_id": user.id,
+            "actor_name": user.full_name,
+            "actor_email": user.email,
+            "actor_role": user.role,
+            "actor_identity": f"{user.full_name} ({user.role}) · {user.email} · User ID {user.id}",
+            "is_current_user": user.id == current_admin.id,
+            "target_name": "Account sign-in",
+            "action": "logged_in",
+            "details": {"ip_address": login.ip_address, "user_agent": login.user_agent},
+            "created_at": _utc_iso(login.logged_in_at),
+        })
+
     # Student examination lifecycle and proctoring events are recorded on their
     # sessions rather than in the Admin/Examiner audit table.
     sessions = (
@@ -292,6 +316,26 @@ def list_examiner_own_and_student_activity_logs(
         }
         for log, actor_user, target_user in rows
     ]
+
+    # Include this Examiner's own successful sign-ins in My Activity.
+    login_rows = db.query(LoginHistory).filter(
+        LoginHistory.user_id == current_examiner.id
+    ).order_by(LoginHistory.logged_in_at.desc(), LoginHistory.id.desc()).limit(500).all()
+    for login in login_rows:
+        activity.append({
+            "id": f"examiner-login-{login.id}",
+            "role": "examiner",
+            "actor_user_id": current_examiner.id,
+            "actor_name": current_examiner.full_name,
+            "actor_email": current_examiner.email,
+            "actor_role": current_examiner.role,
+            "actor_identity": f"{current_examiner.full_name} (examiner) · {current_examiner.email} · User ID {current_examiner.id}",
+            "is_current_user": True,
+            "target_name": "Account sign-in",
+            "action": "logged_in",
+            "details": {"ip_address": login.ip_address, "user_agent": login.user_agent},
+            "created_at": _utc_iso(login.logged_in_at),
+        })
 
     sessions = (
         db.query(ExamSession, User, Exam)
