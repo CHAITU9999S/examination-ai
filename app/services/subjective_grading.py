@@ -575,6 +575,9 @@ def auto_generate_ai_suggestions(
         QuestionBank.question_type.in_(["short_answer", "long_answer", "image_upload"]),
         Answer.ai_suggested_marks.is_(None),
         Answer.answer_text.isnot(None),
+        # Only questions with an expected/model answer are AI-finalizable.
+        # Questions without a reference remain in the Examiner's pending queue.
+        (QuestionBank.expected_answer.isnot(None) | QuestionBank.model_answer_text.isnot(None)),
     ).order_by(Answer.id.asc()).all()
 
     queued = 0
