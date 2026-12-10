@@ -131,7 +131,21 @@ async def generate_questions_from_exam_pdfs(
         )
         existing = db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).all()
         existing_ids = {row.question_id for row in existing}
-        manual_mandatory_count = sum(1 for row in existing if row.is_mandatory)
+        manual_mandatory_rows = [row for row in existing if row.is_mandatory]
+        manual_mandatory_count = len(manual_mandatory_rows)
+        selection_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+        if selection_rules.get("mandatory_questions_enabled") or selection_rules.get("mandatory_question_count"):
+            mandatory_type_constraint = selection_rules.get("mandatory_question_type")
+            mandatory_difficulty_constraint = str(selection_rules.get("mandatory_question_difficulty") or "").lower()
+            manual_questions = db.query(QuestionBank).filter(
+                QuestionBank.id.in_([row.question_id for row in manual_mandatory_rows] or [-1])
+            ).all()
+            for manual_question in manual_questions:
+                manual_type = getattr(manual_question.question_type, "value", manual_question.question_type)
+                if mandatory_type_constraint and manual_type != mandatory_type_constraint:
+                    raise HTTPException(status_code=422, detail="A manually selected mandatory question does not match the mandatory question type constraint.")
+                if mandatory_difficulty_constraint and str(manual_question.difficulty or "").lower() != mandatory_difficulty_constraint:
+                    raise HTTPException(status_code=422, detail="A manually selected mandatory question does not match the mandatory difficulty constraint.")
         try:
             generated = await asyncio.to_thread(
                 generate_exam_questions_from_text, exam, combined_text, manual_mandatory_count
