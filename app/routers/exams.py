@@ -1233,6 +1233,27 @@ def update_mandatory_question(
     ).first()
     if assignment is None:
         raise HTTPException(status_code=404, detail="Question is not assigned to this examination.")
+    if is_mandatory:
+        question = db.query(QuestionBank).filter(QuestionBank.id == question_id).first()
+        rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+        q_type = getattr(question.question_type, "value", question.question_type)
+        difficulty = str(getattr(question.difficulty, "value", question.difficulty)).lower()
+        group_counts = rules.get("group_counts")
+        if isinstance(group_counts, dict) and int(group_counts.get(f"{difficulty}|{q_type}", 0)) <= 0:
+            raise HTTPException(status_code=400, detail="This question type and difficulty are not included in the examination settings.")
+        if rules.get("difficulty") and not rules.get("difficulty_counts") and difficulty != str(rules["difficulty"]).lower():
+            raise HTTPException(status_code=400, detail="This question does not match the configured examination difficulty.")
+        if isinstance(rules.get("difficulty_counts"), dict) and int(rules["difficulty_counts"].get(difficulty, 0)) <= 0:
+            raise HTTPException(status_code=400, detail="This question does not match the configured difficulty distribution.")
+        if isinstance(rules.get("question_type_counts"), dict) and int(rules["question_type_counts"].get(q_type, 0)) <= 0:
+            raise HTTPException(status_code=400, detail="This question does not match the configured question-type distribution.")
+        if assignment.is_mandatory is not True:
+            mandatory_count = db.query(ExamQuestion.id).filter(
+                ExamQuestion.exam_id == exam_id,
+                ExamQuestion.is_mandatory.is_(True),
+            ).count()
+            if mandatory_count >= int(exam.total_questions or 0):
+                raise HTTPException(status_code=400, detail="Mandatory questions cannot exceed the number of questions in each student's paper.")
     assignment.is_mandatory = is_mandatory
     _audit_exam_action(db, current_user.id, "exam_mandatory_question_updated", {
         "exam_id": exam_id, "question_id": question_id, "is_mandatory": is_mandatory,
