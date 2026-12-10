@@ -585,6 +585,12 @@ def auto_generate_ai_suggestions(
     for answer in answers:
         if not (answer.answer_text or "").strip():
             continue
+        question = answer.question
+        if not question or not (
+            (question.expected_answer or "").strip()
+            or (question.model_answer_text or "").strip()
+        ):
+            continue
         job = db.query(AIGradingJob).filter(
             AIGradingJob.answer_id == answer.id,
         ).first()
