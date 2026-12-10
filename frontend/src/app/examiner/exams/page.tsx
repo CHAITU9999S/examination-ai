@@ -154,6 +154,10 @@ export default function ExaminerExamsPage() {
     setSuspiciousLimits(defaultSuspiciousLimits);
     setRandomizeQuestions(true);
     setMandatoryQuestionsEnabled(false);
+    setMandatoryQuestionCount("");
+    setMandatoryQuestionType("");
+    setMandatoryQuestionDifficulty("");
+    setMandatoryQuestionMarks("");
     setUseGroupCounts(false);
     setGroupCounts(defaultGroupCounts);
   }
