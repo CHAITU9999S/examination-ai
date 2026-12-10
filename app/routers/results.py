@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.services.exam_marks import get_question_maximum_marks
 from app.dependencies import get_current_user
-from app.models import Answer, Exam, ExamAssignment, ExamSession, Option, ProctorEvent, QuestionBank, Result, User
+from app.models import Answer, Exam, ExamAssignment, ExamPaperMarkRevision, ExamSession, Option, ProctorEvent, QuestionBank, Result, User
 from app.services.proctoring_service import PAUSE_EVENT_TYPES, build_pause_report
 from app.services.exam_config import normalize_to_naive_utc
 
@@ -565,8 +565,8 @@ def get_admin_student_assigned_paper(
         raise HTTPException(status_code=404, detail="Examination not found.")
     exam_end = normalize_to_naive_utc(exam.end_time)
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    if exam_end is None or now_utc < exam_end:
-        raise HTTPException(status_code=403, detail="Student performance reports are available only after the examination schedule ends.")
+    # Admin can inspect a submitted student's internal evaluation immediately;
+    # student-facing publication restrictions remain enforced by the student APIs.
 
     session = db.query(ExamSession).filter(
         ExamSession.exam_id == exam_id,
@@ -592,6 +592,9 @@ def get_admin_student_assigned_paper(
     result = db.query(Result).filter(
         Result.session_id == session.id,
     ).first() if session is not None else None
+    paper_revisions = db.query(ExamPaperMarkRevision).filter(
+        ExamPaperMarkRevision.session_id == session.id
+    ).order_by(ExamPaperMarkRevision.revision_number.asc()).all() if session is not None else []
     pause_events = db.query(ProctorEvent).filter(
         ProctorEvent.session_id == session.id,
         ProctorEvent.event_type.in_(PAUSE_EVENT_TYPES),
@@ -679,6 +682,18 @@ def get_admin_student_assigned_paper(
         "pause_report": pause_report,
         "paper_is_preview": False,
         "result_published": bool(result and result.is_published),
+        "mark_revision_count": int(session.mark_revision_count or 0) if session is not None else 0,
+        "mark_revisions_remaining": max(0, 3 - int(session.mark_revision_count or 0)) if session is not None else 3,
+        "mark_revision_history": [
+            {
+                "revision_number": item.revision_number,
+                "revision_type": item.revision_type,
+                "marks_snapshot": item.marks_snapshot,
+                "changed_by": item.changed_by,
+                "created_at": item.created_at,
+            }
+            for item in paper_revisions
+        ],
         "obtained_marks": obtained_marks,
         "total_marks": total_marks,
         "percentage": float(result.percentage) if result and result.percentage is not None else None,
@@ -711,8 +726,6 @@ def get_admin_student_paper_image(
         raise HTTPException(status_code=404, detail="Examination not found.")
     exam_end = normalize_to_naive_utc(exam.end_time)
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    if exam_end is None or now_utc < exam_end:
-        raise HTTPException(status_code=403, detail="Student performance report images are available only after the examination schedule ends.")
     session = db.query(ExamSession).filter(
         ExamSession.exam_id == exam_id,
         ExamSession.student_id == student_id,
