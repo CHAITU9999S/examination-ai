@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import func
@@ -8,6 +9,7 @@ from app.models import (
     Exam,
     ExamSession,
     QuestionBank,
+    ProctorEvent,
     User,
 )
 
@@ -70,6 +72,44 @@ def get_dashboard_statistics(db: Session):
     total_questions = db.query(func.count(QuestionBank.id)).scalar() or 0
     total_sessions = db.query(func.count(ExamSession.id)).scalar() or 0
 
+    # Overview-only examination status counts. These are read-only summaries;
+    # they do not expose or grant examination mutation permissions.
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    upcoming_exams = db.query(func.count(Exam.id)).filter(
+        Exam.start_time.is_not(None),
+        Exam.start_time > now,
+    ).scalar() or 0
+    ongoing_exams = db.query(func.count(Exam.id)).filter(
+        Exam.start_time.is_not(None),
+        Exam.end_time.is_not(None),
+        Exam.start_time <= now,
+        Exam.end_time >= now,
+    ).scalar() or 0
+    completed_exams = db.query(func.count(Exam.id)).filter(
+        Exam.end_time.is_not(None),
+        Exam.end_time < now,
+    ).scalar() or 0
+
+    flagged_event_types = (
+        "tab_switch",
+        "window_blur",
+        "face_not_detected",
+        "multiple_faces",
+        "gaze_away",
+        "suspicious_movement",
+        "webcam_error",
+        "context_menu_attempt",
+        "copy_attempt",
+        "cut_attempt",
+        "paste_attempt",
+        "text_selection_attempt",
+    )
+    flagged_sessions = db.query(
+        func.count(func.distinct(ProctorEvent.session_id))
+    ).filter(
+        ProctorEvent.event_type.in_(flagged_event_types)
+    ).scalar() or 0
+
     return {
         "total_users": total_users,
         "total_students": total_students,
@@ -80,6 +120,10 @@ def get_dashboard_statistics(db: Session):
         "total_exams": total_exams,
         "total_questions": total_questions,
         "total_sessions": total_sessions,
+        "upcoming_exams": upcoming_exams,
+        "ongoing_exams": ongoing_exams,
+        "completed_exams": completed_exams,
+        "flagged_sessions": flagged_sessions,
         # Preserve the earlier service key for any existing callers.
         "total_exam_sessions": total_sessions,
     }
