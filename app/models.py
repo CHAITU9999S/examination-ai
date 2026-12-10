@@ -19,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     text,
+    func,
 )
 from sqlalchemy.orm import relationship, synonym
 
@@ -172,6 +173,7 @@ class User(Base):
 
     __table_args__ = (
         Index("ix_users_email", "email"),
+        Index("uq_users_email_lower", func.lower(email), unique=True),
     )
 
 
