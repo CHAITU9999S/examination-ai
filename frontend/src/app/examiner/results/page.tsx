@@ -395,7 +395,7 @@ export default function ExaminerResultsPage() {
                             disabled={publishingId === session.session_id || !session.result_ready}
                             className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold hover:bg-blue-500 disabled:opacity-50"
                           >
-                            {publishingId === session.session_id ? "Publishing..." : session.result_ready ? "Publish result" : "Awaiting grading"}
+                            {publishingId === session.session_id ? "Publishing..." : session.result_ready ? "Check group release" : "Awaiting grading"}
                           </button>
                         ) : (
                           <span className="text-slate-400">Awaiting submission</span>
