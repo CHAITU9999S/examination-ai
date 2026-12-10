@@ -27,6 +27,7 @@ export default function AdminUsersPage() {
   const router = useRouter();
 
   const [users, setUsers] = useState<User[]>([]);
+  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [view, setView] = useState<"create" | "manage">("manage");
 
   useEffect(() => {
@@ -75,6 +76,16 @@ export default function AdminUsersPage() {
       const headers = getHeaders();
 
       if (!headers) return;
+
+      const meResponse = await fetch(`${API_URL}/users/me`, {
+        method: "GET",
+        headers,
+        cache: "no-store",
+      });
+      if (meResponse.ok) {
+        const me = await meResponse.json();
+        setCurrentUserId(Number(me.id));
+      }
 
       const response = await fetch(`${API_URL}/admin/users`, {
         method: "GET",
@@ -450,9 +461,11 @@ export default function AdminUsersPage() {
                           {user.email}
                         </p>
                         <p className="mt-1 text-xs text-slate-500">
-                          {user.created_by_name
-                            ? `Created by: ${user.created_by_name} (${user.created_by_role || "User"})`
-                            : "Created during initial setup / creator not recorded"}
+                          {user.created_by_user_id === currentUserId
+                            ? "By you"
+                            : user.created_by_name
+                              ? `Created by: ${user.created_by_name} (${user.created_by_role || "User"})`
+                              : "Created during initial setup / creator not recorded"}
                         </p>
                       </td>
 
