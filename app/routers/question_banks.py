@@ -1,7 +1,7 @@
 import io
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, Response, status
 from pydantic import BaseModel, Field, ValidationError
 from PIL import Image
 from sqlalchemy import func
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import require_role
 from app.models import Question, Option, ExamQuestion, ExamSession, Answer, Exam, User, AdminActivityLog
-from app.question_bank_models import QuestionCollection, QuestionCollectionItem
+from app.question_bank_models import QuestionCollection, QuestionCollectionItem, ExaminerPDFQuestionBank
 from app.schemas import QuestionCreate
 from app.services.question_validation import validate_question
 from app.services.ocr_service import validate_image_bytes
@@ -146,7 +146,111 @@ def list_question_banks(
     return [_serialize_question_bank(db, bank, current_user) for bank in banks]
 
 
-@router.patch("/{bank_id}")
+
+
+@router.get("/pdf")
+def list_examiner_pdf_question_banks(
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    """List only PDF question-bank files uploaded by the signed-in examiner."""
+    rows = db.query(ExaminerPDFQuestionBank).filter(
+        ExaminerPDFQuestionBank.created_by == current_user.id
+    ).order_by(
+        ExaminerPDFQuestionBank.created_at.desc(),
+        ExaminerPDFQuestionBank.id.desc(),
+    ).all()
+    return [{
+        "id": row.id,
+        "name": row.name,
+        "original_filename": row.original_filename,
+        "created_at": row.created_at,
+        "size_bytes": len(row.file_data),
+    } for row in rows]
+
+
+@router.post("/pdf", status_code=status.HTTP_201_CREATED)
+async def upload_examiner_pdf_question_bank(
+    name: str = Form(..., min_length=1, max_length=150),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    """Save a named PDF upload, owned by the signed-in examiner."""
+    clean_name = name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Enter a name for this PDF question bank.")
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=415, detail="Upload a PDF file.")
+    if file.content_type not in {"application/pdf", "application/octet-stream"}:
+        raise HTTPException(status_code=415, detail="The uploaded file must be a PDF.")
+    contents = await file.read(15 * 1024 * 1024 + 1)
+    if len(contents) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDF files must be 15 MB or smaller.")
+    if not contents.startswith(b"%PDF-"):
+        raise HTTPException(status_code=400, detail="The selected file is not a valid PDF.")
+    original_filename = file.filename.replace("\\\\", "/").split("/")[-1][:255]
+    row = ExaminerPDFQuestionBank(
+        name=clean_name,
+        original_filename=original_filename,
+        content_type="application/pdf",
+        file_data=contents,
+        created_by=current_user.id,
+    )
+    db.add(row)
+    db.flush()
+    db.add(AdminActivityLog(
+        actor_user_id=current_user.id,
+        action="pdf_question_bank_uploaded",
+        details={"pdf_bank_id": row.id, "pdf_bank_name": row.name, "filename": original_filename},
+    ))
+    db.commit()
+    db.refresh(row)
+    return {"message": "PDF question bank uploaded.", "pdf_bank_id": row.id}
+
+
+@router.get("/pdf/{pdf_bank_id}/download")
+def download_examiner_pdf_question_bank(
+    pdf_bank_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    row = db.query(ExaminerPDFQuestionBank).filter(
+        ExaminerPDFQuestionBank.id == pdf_bank_id,
+        ExaminerPDFQuestionBank.created_by == current_user.id,
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="PDF question bank not found.")
+    safe_filename = row.original_filename.replace('"', "")
+    return Response(
+        content=row.file_data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{safe_filename}"'},
+    )
+
+
+@router.delete("/pdf/{pdf_bank_id}")
+def delete_examiner_pdf_question_bank(
+    pdf_bank_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    row = db.query(ExaminerPDFQuestionBank).filter(
+        ExaminerPDFQuestionBank.id == pdf_bank_id,
+        ExaminerPDFQuestionBank.created_by == current_user.id,
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="PDF question bank not found.")
+    db.add(AdminActivityLog(
+        actor_user_id=current_user.id,
+        action="pdf_question_bank_deleted",
+        details={"pdf_bank_id": row.id, "pdf_bank_name": row.name},
+    ))
+    db.delete(row)
+    db.commit()
+    return {"message": "PDF question bank deleted."}
+
+\n@router.patch("/{bank_id}")
 def update_question_bank(
     bank_id: int,
     data: QuestionBankCreate,
