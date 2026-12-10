@@ -29,8 +29,11 @@ export default function AdminUsersPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setView(params.get("view") === "create" ? "create" : "manage");
+    const requestedStatus = params.get("status");
+    if (requestedStatus === "active" || requestedStatus === "inactive") setStatusFilter(requestedStatus);
   }, []);
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState("name-asc");
   const [loading, setLoading] = useState(true);
@@ -270,6 +273,7 @@ export default function AdminUsersPage() {
   const filteredUsers = (roleFilter === "all"
     ? users
     : users.filter((user) => String(user.role || "").trim().toLowerCase() === roleFilter))
+    .filter((user) => statusFilter === "all" || (statusFilter === "active" ? user.is_active === true : user.is_active !== true))
     .filter((user) => !searchTerm.trim() || [user.full_name, user.email, user.department, user.role].some((value) => String(value || "").toLowerCase().includes(searchTerm.trim().toLowerCase())))
     .sort((a, b) => {
       if (sortBy === "name-desc") return b.full_name.localeCompare(a.full_name);
