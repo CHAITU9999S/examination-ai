@@ -181,6 +181,8 @@ async def generate_questions_from_exam_pdfs(
                 raise HTTPException(status_code=502, detail="AI returned invalid question marks.")
             if rules.get("marks_mode") == "total" and exam.total_marks is not None:
                 marks = round(float(exam.total_marks) / int(exam.total_questions), 2)
+            if q_type in {"short_answer", "long_answer", "image_upload"} and not str(item.get("expected_answer") or item.get("model_answer_text") or "").strip():
+                raise HTTPException(status_code=502, detail="AI did not provide an expected answer for a generated subjective question.")
             try:
                 validate_question(
                     q_type, item.get("question_text"), marks, options,
@@ -197,7 +199,7 @@ async def generate_questions_from_exam_pdfs(
                 model_answer_text=item.get("model_answer_text") or item.get("expected_answer"),
                 marks=marks,
                 negative_marks=0.0,
-                tags=[str(tag)[:80] for tag in (item.get("tags") or []) if isinstance(tag, str)][:20],
+                tags=[str(tag).strip()[:80] for tag in (item.get("tags") or []) if isinstance(tag, str) and tag.strip()][:20],
                 created_by=current_user.id,
             )
             db.add(question)
