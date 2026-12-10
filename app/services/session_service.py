@@ -381,7 +381,17 @@ def generate_session_question_ids(
         ).all()
     }
     mandatory_questions = [question for question in questions if question.id in mandatory_ids]
-    required_mandatory_count = int(rules.get("mandatory_question_count") or (1 if rules.get("mandatory_questions_enabled") else 0))
+    configured_mandatory_count = rules.get("mandatory_question_count")
+    if configured_mandatory_count not in (None, ""):
+        required_mandatory_count = int(configured_mandatory_count)
+    elif rules.get("mandatory_questions_enabled"):
+        # In Question Bank-only exams the Examiner chooses the mandatory
+        # questions manually, so their selected count becomes the final count.
+        required_mandatory_count = len(mandatory_questions)
+        if required_mandatory_count < 1:
+            raise ValueError("Select at least one mandatory Question Bank question before students start.")
+    else:
+        required_mandatory_count = 0
     if len(mandatory_questions) != required_mandatory_count:
         raise ValueError(f"Select exactly {required_mandatory_count} mandatory question(s) before students start.")
     required_mandatory_type = rules.get("mandatory_question_type")
