@@ -1240,7 +1240,7 @@ def list_reusable_question_banks(
     target = db.query(Exam).filter(Exam.id == exam_id).first()
     if target is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
-    if target.created_by != current_user.id:
+    if current_user.role != UserRole.ADMIN.value and target.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can manage this question bank.")
 
     query = db.query(Exam, ExamQuestion, QuestionBank).join(
@@ -1560,7 +1560,7 @@ def assign_exam_to_students(
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
-    if exam.created_by != current_user.id:
+    if current_user.role != UserRole.ADMIN.value and exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can assign students.")
     # Enforce the schedule deadline on the server, including direct API calls.
     if exam.end_time is not None and datetime.utcnow() >= exam.end_time:
@@ -2296,7 +2296,7 @@ def validate_exam_question_configuration(
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
-    if exam.created_by != current_user.id:
+    if current_user.role != UserRole.ADMIN.value and exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can validate this configuration.")
 
     rows = db.query(QuestionBank).join(
