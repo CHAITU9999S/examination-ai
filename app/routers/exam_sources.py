@@ -152,6 +152,11 @@ async def generate_questions_from_exam_pdfs(
         existing = db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).all()
         existing_ids = {row.question_id for row in existing}
         next_order = max((row.question_order or 0 for row in existing), default=0) + 1
+        rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+        mandatory_count = int(rules.get("mandatory_question_count") or (1 if rules.get("mandatory_questions_enabled") else 0))
+        mandatory_type = rules.get("mandatory_question_type")
+        mandatory_difficulty = str(rules.get("mandatory_question_difficulty") or "").lower()
+        mandatory_created = 0
         created_ids = []
         for item in generated:
             if not isinstance(item, dict):
@@ -210,14 +215,31 @@ async def generate_questions_from_exam_pdfs(
                     q_type == "multi_select" and index in (item.get("correct_option_indices") or [])
                 )
                 db.add(Option(question_id=question.id, option_text=str(option_text), is_correct=bool(correct)))
+            is_mandatory = (
+                mandatory_created < mandatory_count
+                and q_type == mandatory_type
+                and difficulty == mandatory_difficulty
+            )
             db.add(ExamQuestion(
                 exam_id=exam.id,
                 question_id=question.id,
                 question_order=next_order,
                 question_time_limit_seconds=(rules.get("question_time_limits") or {}).get(group_key),
+                is_mandatory=is_mandatory,
             ))
+            if is_mandatory:
+                mandatory_created += 1
             next_order += 1
             created_ids.append(question.id)
+
+        if mandatory_created != mandatory_count:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"AI generated {mandatory_created} of the {mandatory_count} required mandatory questions "
+                    f"for {mandatory_type} at {mandatory_difficulty} difficulty. Adjust the PDF source or exam settings and generate again."
+                ),
+            )
 
         rules = dict(rules)
         rules["pdf_source_ids"] = list(dict.fromkeys(list(rules.get("pdf_source_ids") or []) + selected_ids + new_pdf_ids))
