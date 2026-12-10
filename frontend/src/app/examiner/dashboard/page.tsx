@@ -19,8 +19,8 @@ interface Examiner {
 const navigation = [
   {
     title: "Question Bank",
-    description: "Browse all question banks and manage the question banks you own.",
-    href: "/admin/sections/question-banks",
+    description: "Create, view, edit, and manage your own question banks, and upload named PDF question banks.",
+    href: "/examiner/question-banks",
   },
   {
     title: "Examinations",
@@ -181,8 +181,8 @@ export default function ExaminerDashboardPage() {
           <h2 className="eg-section-heading mb-5">My Assessment Overview</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
-              { label: "All Question Banks", value: overview.allQuestionBanks, href: "/admin/sections/question-banks", countColor: "text-cyan-300" },
-              { label: "My Question Banks", value: overview.myQuestionBanks, href: "/admin/sections/question-banks", countColor: "text-emerald-300" },
+              { label: "All Question Banks", value: overview.allQuestionBanks, href: "/staff/question-banks", countColor: "text-cyan-300" },
+              { label: "My Question Banks", value: overview.myQuestionBanks, href: "/examiner/question-banks", countColor: "text-emerald-300" },
               { label: "Examinations Created", value: overview.myExaminations, href: "/admin/sections/examinations", countColor: "text-violet-300" },
               { label: "Evaluations Completed", value: overview.evaluationCompleted, href: "/examiner/results", countColor: "text-amber-300" },
             ].map((item) => (
