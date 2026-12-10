@@ -181,7 +181,7 @@ export default function UnblockExamsPage() {
                     <p className="mt-2 text-sm text-slate-300">{item.ai_suggestion.explanation}</p>
                     {item.ai_suggestion.evidence_considered?.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-400">{item.ai_suggestion.evidence_considered.map((point, index) => <li key={index}>{point}</li>)}</ul>}
                     <p className="mt-2 text-xs text-slate-500">Model: {item.ai_suggestion.model || "Configured AI model"}</p>
-                  </> : <button disabled={busyId === item.id} onClick={() => void generateSuggestion(item)} className="mt-3 rounded-lg border border-cyan-400/40 px-3 py-2 text-sm text-cyan-200 hover:bg-cyan-500/10 disabled:opacity-50">{busyId === item.id ? "Generating…" : "Generate AI suggestion"}</button>}
+                  </> : role === "examiner" ? <button disabled={busyId === item.id} onClick={() => void generateSuggestion(item)} className="mt-3 rounded-lg border border-cyan-400/40 px-3 py-2 text-sm text-cyan-200 hover:bg-cyan-500/10 disabled:opacity-50">{busyId === item.id ? "Generating…" : "Generate AI suggestion"}</button> : <p className="mt-3 text-sm text-slate-400">AI suggestions are available to the examination creator.</p>}
                   <p className="mt-2 text-xs text-slate-500">Advisory only. The examination creator makes the final decision.</p>
                 </section>
               </div>
