@@ -98,7 +98,6 @@ export default function ExaminerResultsPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [facePhotoUrls, setFacePhotoUrls] = useState<Record<number, string>>({});
-  const [expandedPauseSessionId, setExpandedPauseSessionId] = useState<number | null>(null);
   const [evaluationView, setEvaluationView] = useState<"pending" | "completed">("pending");
 
   const loadSessions = useCallback(async () => {
@@ -365,30 +364,7 @@ export default function ExaminerResultsPage() {
                           <span className="text-slate-300">{session.pause_report.pause_count} pause(s)<span className="mt-1 block text-xs text-slate-400">{formatPauseDuration(session.pause_report.total_paused_seconds)} total</span></span>
                         ) : <span className="text-slate-500">No pauses</span>}
                         {session.pause_report?.history?.length ? (
-                          <div className="mt-2">
-                            <button
-                              type="button"
-                              onClick={() => setExpandedPauseSessionId((current) => current === session.session_id ? null : session.session_id)}
-                              aria-expanded={expandedPauseSessionId === session.session_id}
-                              className="text-xs font-semibold text-cyan-300 underline decoration-cyan-300/40 underline-offset-4 hover:text-cyan-200"
-                            >
-                              {expandedPauseSessionId === session.session_id ? "Hide history" : "View pause history"}
-                            </button>
-                            {expandedPauseSessionId === session.session_id && (
-                              <ol className="mt-3 min-w-[260px] space-y-2">
-                                {session.pause_report.history.map((pause, index) => (
-                                  <li key={`${pause.started_at}-${index}`} className="rounded-lg border border-white/10 bg-slate-800/70 p-3">
-                                    <p className="font-semibold text-slate-200">
-                                      {pause.reason === "network" ? "Network / server disconnection" : "Student manually paused"}
-                                    </p>
-                                    <p className="mt-1 text-xs text-slate-400">Paused: {formatDate(pause.started_at)}</p>
-                                    <p className="text-xs text-slate-400">Resumed: {pause.ended_at ? formatDate(pause.ended_at) : "Not resumed yet"}</p>
-                                    <p className="mt-1 text-xs text-slate-300">Duration: {formatPauseDuration(pause.duration_seconds)} · {pause.status.replaceAll("_", " ")}</p>
-                                  </li>
-                                ))}
-                              </ol>
-                            )}
-                          </div>
+                          <Link href={`/staff/pause-history/${session.session_id}?return_to=${encodeURIComponent("/examiner/results")}`} className="mt-2 inline-flex text-xs font-semibold text-amber-200 underline underline-offset-4 hover:text-amber-100">View pause & resume history</Link>
                         ) : null}
                       </td>
                       <td className="px-4 py-4 text-slate-400">{formatDate(session.submitted_at)}</td>
