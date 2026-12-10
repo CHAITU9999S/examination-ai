@@ -17,6 +17,7 @@ type Attempt = {
 };
 type Student = {student_id:number;student_name:string;student_email:string;department?:string|null;total_assigned_examinations:number;total_taken_examinations:number;attempts:Attempt[]};
 type Group = "upcoming"|"available"|"expired"|"unscheduled";
+type OverviewFilter = Group | "completed" | "evaluated" | "pending" | "passed" | "failed";
 function category(a:Attempt,now:number):Group{
  const start=a.exam_start_time?Date.parse(a.exam_start_time):NaN;
  const end=a.exam_end_time?Date.parse(a.exam_end_time):NaN;
@@ -28,7 +29,7 @@ function category(a:Attempt,now:number):Group{
 function date(v?:string|null){return formatISTDateTime(v,"Not scheduled");}
 export default function TrackStudentPage(){
  const params=useParams<{studentId:string}>(),router=useRouter(),studentId=Number(params.studentId);
- const [student,setStudent]=useState<Student|null>(null),[active,setActive]=useState<Group>("upcoming"),[loading,setLoading]=useState(true),[error,setError]=useState("");
+ const [student,setStudent]=useState<Student|null>(null),[active,setActive]=useState<OverviewFilter>("upcoming"),[loading,setLoading]=useState(true),[error,setError]=useState("");
  const load=useCallback(async()=>{
   setLoading(true);setError("");
   try{
@@ -64,6 +65,9 @@ export default function TrackStudentPage(){
  const passed=completed.filter(a=>/pass/i.test(a.grade||"")).length;
  const failed=completed.filter(a=>/fail/i.test(a.grade||"")).length;
  const labels:Record<Group,string>={upcoming:"Upcoming",available:"Available",expired:"Expired / Unattempted",unscheduled:"Unscheduled"};
+ const overviewCounts:Record<OverviewFilter,number>={upcoming:groups.upcoming.length,available:groups.available.length,expired:groups.expired.filter(a=>!a.is_taken).length,unscheduled:groups.unscheduled.length,completed:completed.length,evaluated:evaluated.length,pending,passed,failed};
+ const overviewCards:Array<{key:OverviewFilter;label:string}>= [{key:"upcoming",label:"Upcoming"},{key:"available",label:"Available"},{key:"completed",label:"Completed"},{key:"expired",label:"Expired / unattempted"},{key:"unscheduled",label:"Unscheduled"},{key:"evaluated",label:"Evaluated"},{key:"pending",label:"Evaluation pending"},{key:"passed",label:"Passed"},{key:"failed",label:"Failed"}];
+ const visibleAttempts=active==="completed"?completed:active==="evaluated"?evaluated:active==="pending"?completed.filter(a=>!evaluated.includes(a)):active==="passed"?completed.filter(a=>/pass/i.test(a.grade||"")):active==="failed"?completed.filter(a=>/fail/i.test(a.grade||"")):groups[active];
  if(loading)return <main className="min-h-screen bg-slate-950 p-10 text-center text-slate-300">Loading student overview...</main>;
  return <main className="min-h-screen bg-slate-950 text-white">
   <header className="border-b border-white/10 bg-slate-900"><div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-5"><div><Link href="/admin/dashboard" className="text-2xl font-bold">ExamGuard <span className="text-blue-400">AI</span></Link><p className="mt-1 text-sm text-slate-400">Track Users / Student</p></div><AdminSectionNavigation previousHref="/admin/track-users/students" previousLabel="Students"/></div></header>
@@ -80,7 +84,7 @@ export default function TrackStudentPage(){
     </section>
     <section className="mt-7 rounded-2xl border border-white/10 bg-slate-900 p-5">
      <div className="flex flex-wrap gap-2">{(Object.keys(labels) as Group[]).map(key=><button key={key} onClick={()=>setActive(key)} className={active===key?"rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold":"rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-300"}>{labels[key]} ({groups[key].length})</button>)}</div>
-     <div className="mt-5 space-y-3">{groups[active].length===0?<p className="py-10 text-center text-slate-400">No examinations in this section.</p>:groups[active].map(a=><Link key={a.assignment_id} href={`/admin/track-users/students/${studentId}/examinations/${a.exam_id}`} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-slate-800/60 p-4 hover:bg-white/5"><span><span className="block font-semibold">{a.exam_title}</span><span className="mt-1 block text-xs text-slate-400">{a.exam_subject||"No subject"} · {date(a.exam_start_time)} – {date(a.exam_end_time)}</span><span className="mt-1 block text-xs text-slate-500">Created by: {a.creator_name||"Unknown"} · {a.status_label}</span></span><span className="text-sm font-semibold text-cyan-300">Examination details →</span></Link>)}</div>
+     <div className="mt-5 space-y-3">{groups[active].length===0?<p className="py-10 text-center text-slate-400">No examinations in this section.</p>:visibleAttempts.map(a=><Link key={a.assignment_id} href={`/admin/track-users/students/${studentId}/examinations/${a.exam_id}`} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-slate-800/60 p-4 hover:bg-white/5"><span><span className="block font-semibold">{a.exam_title}</span><span className="mt-1 block text-xs text-slate-400">{a.exam_subject||"No subject"} · {date(a.exam_start_time)} – {date(a.exam_end_time)}</span><span className="mt-1 block text-xs text-slate-500">Created by: {a.creator_name||"Unknown"} · {a.status_label}</span></span><span className="text-sm font-semibold text-cyan-300">Examination details →</span></Link>)}</div>
     </section>
    </>}
   </div>
