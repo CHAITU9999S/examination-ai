@@ -262,7 +262,7 @@ def copy_selected_bank_questions_to_exam(
     exam_id: int,
     data: ExamQuestionSelection,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Copy selected questions from any staff question banks into an exam."""
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
@@ -442,7 +442,7 @@ async def add_question_to_bank_with_images(
     question_image: UploadFile | None = File(default=None),
     expected_answer_image: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Create a bank question and store its optional images in PostgreSQL."""
 
@@ -550,7 +550,7 @@ def update_bank_question(
     question_id: int,
     data: QuestionCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     question = db.query(Question).join(
@@ -608,7 +608,7 @@ def delete_bank_question(
     bank_id: int,
     question_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     question = db.query(Question).join(
@@ -648,7 +648,7 @@ def add_question_to_bank(
     bank_id: int,
     data: QuestionCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     question_type = getattr(data.question_type, "value", data.question_type)
@@ -705,7 +705,7 @@ def add_existing_question_to_bank(
     bank_id: int,
     question_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     question = db.query(Question).filter(
@@ -729,7 +729,7 @@ def remove_question_from_bank(
     bank_id: int,
     question_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     item = db.query(QuestionCollectionItem).filter_by(
@@ -749,7 +749,7 @@ def use_bank_questions_in_exam(
     exam_id: int,
     question_ids: list[int],
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     from app.models import Exam
