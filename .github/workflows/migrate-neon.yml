@@ -84,7 +84,7 @@ jobs:
           from alembic.config import Config
           from alembic.runtime.migration import MigrationContext
           from alembic.script import ScriptDirectory
-          from sqlalchemy import create_engine
+          from sqlalchemy import create_engine, text
 
           config = Config("alembic.ini")
           scripts = ScriptDirectory.from_config(config)
@@ -98,10 +98,23 @@ jobs:
           try:
               with engine.connect() as connection:
                   current = set(MigrationContext.configure(connection).get_current_heads())
-              heads = set(scripts.get_heads())
-
+                  duplicate_email_groups = connection.execute(text("""
+                      SELECT COUNT(*)
+                      FROM (
+                          SELECT lower(trim(email))
+                          FROM users
+                          GROUP BY lower(trim(email))
+                          HAVING COUNT(*) > 1
+                      ) AS duplicate_emails
+                  """)).scalar_one()
               print("Neon current revision(s):", sorted(current) or "No Alembic revision recorded")
               print("Repository migration head(s):", sorted(heads))
+              print("Case-insensitive duplicate email groups:", duplicate_email_groups)
+              if duplicate_email_groups:
+                  raise SystemExit(
+                      "BLOCKED: Resolve duplicate email accounts before applying "
+                      "the global email uniqueness migration."
+                  )
 
               if current == heads:
                   print("RESULT: Neon is up to date. No migration is pending.")
@@ -113,6 +126,40 @@ jobs:
                   for revision in pending:
                       print(f"  - {revision.revision}: {revision.doc or 'No description'}")
                   print("This was a read-only check. Neon was not changed.")
+          finally:
+              engine.dispose()
+          PY
+
+      - name: Check existing Neon emails before applying migrations
+        if: ${{ inputs.operation == 'apply' }}
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+
+          database_url = os.environ["DATABASE_URL"]
+          if database_url.startswith("postgres://"):
+              database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
+          elif database_url.startswith("postgresql://"):
+              database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+          engine = create_engine(database_url, pool_pre_ping=True)
+          try:
+              with engine.connect() as connection:
+                  duplicates = connection.execute(text("""
+                      SELECT COUNT(*)
+                      FROM (
+                          SELECT lower(trim(email))
+                          FROM users
+                          GROUP BY lower(trim(email))
+                          HAVING COUNT(*) > 1
+                      ) AS duplicate_emails
+                  """)).scalar_one()
+              print("Case-insensitive duplicate email groups:", duplicates)
+              if duplicates:
+                  raise SystemExit(
+                      "BLOCKED: Resolve duplicate email accounts before applying "
+                      "the global email uniqueness migration."
+                  )
           finally:
               engine.dispose()
           PY
