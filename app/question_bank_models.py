@@ -49,5 +49,7 @@ class ExaminerPDFQuestionBank(Base):
     original_filename = Column(String(255), nullable=False)
     content_type = Column(String(100), nullable=False, default="application/pdf")
     file_data = Column(LargeBinary, nullable=False)
+    # SHA-256 of the original PDF bytes, used to prevent duplicate uploads.
+    content_sha256 = Column(String(64), nullable=True, index=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     created_at = Column(DateTime(), nullable=False, server_default=func.now())
