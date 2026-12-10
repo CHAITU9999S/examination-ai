@@ -27,8 +27,8 @@ def upgrade():
 
     bind = op.get_bind()
     rows = bind.execute(
-        sa.text("SELECT id, file_data FROM examiner_pdf_question_banks")
-    ).fetchall()
+        sa.text("SELECT id, file_data FROM examiner_pdf_question_banks ORDER BY id")
+    )
     for row in rows:
         raw_pdf = row.file_data
         if raw_pdf is None:
