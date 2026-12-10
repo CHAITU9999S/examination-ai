@@ -126,6 +126,8 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+      - name: Show all Alembic migration heads for diagnostics
+        run: alembic heads
       - name: Apply all migrations to a fresh PostgreSQL database
         run: alembic upgrade head
       - name: Confirm migration head
