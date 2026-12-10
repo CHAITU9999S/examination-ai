@@ -1,5 +1,6 @@
 """Examination PDF sources and AI question generation."""
 
+import asyncio
 import io
 import json
 import os
@@ -129,7 +130,7 @@ async def generate_questions_from_exam_pdfs(
             for index, (name, text) in enumerate(zip(source_names, source_texts))
         )
         try:
-            generated = generate_exam_questions_from_text(exam, combined_text)
+            generated = await asyncio.to_thread(generate_exam_questions_from_text, exam, combined_text)
         except RuntimeError as error:
             raise HTTPException(status_code=503, detail=str(error))
         except ValueError as error:
