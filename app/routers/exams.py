@@ -681,7 +681,7 @@ def get_student_examination_overview(
             category = "completed"
         elif is_expired:
             category = "expired"
-        elif not has_schedule:
+        elif not has_schedule or (start_at is not None and now < start_at):
             category = "upcoming"
         else:
             category = "available"
@@ -754,7 +754,38 @@ def get_student_examination_overview(
             "published_at": as_utc(result.published_at) if result else None,
         })
 
-    return {"examinations": items, "server_time": datetime.now(timezone.utc)}
+    # Performance overview is based only on this student's published results.
+    published_results = db.query(Result).join(
+        ExamSession, ExamSession.id == Result.session_id
+    ).filter(
+        ExamSession.student_id == current_user.id,
+        Result.is_published.is_(True),
+    ).all()
+    percentages = [
+        float(item.percentage)
+        for item in published_results
+        if item.percentage is not None
+    ]
+    category_counts = {
+        category: sum(1 for item in items if item["category"] == category)
+        for category in ("available", "upcoming", "completed", "expired")
+    }
+    performance = {
+        "assigned_examinations": len(items),
+        "available_examinations": category_counts["available"],
+        "upcoming_examinations": category_counts["upcoming"],
+        "completed_examinations": category_counts["completed"],
+        "expired_examinations": category_counts["expired"],
+        "published_results": len(published_results),
+        "average_percentage": round(sum(percentages) / len(percentages), 2) if percentages else None,
+        "highest_percentage": round(max(percentages), 2) if percentages else None,
+        "total_obtained_marks": round(sum(float(item.obtained_marks or 0) for item in published_results), 2),
+    }
+    return {
+        "examinations": items,
+        "performance": performance,
+        "server_time": datetime.now(timezone.utc),
+    }
 
 # ==========================================
 # ADD A QUESTION TO AN EXAMINATION BANK
