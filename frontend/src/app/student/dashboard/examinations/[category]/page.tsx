@@ -50,7 +50,6 @@ export default function StudentDashboardSectionPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState("date");
   const [startingExamId, setStartingExamId] = useState<number | null>(null);
 
   const getHeaders = useCallback(() => {
@@ -95,11 +94,11 @@ export default function StudentDashboardSectionPage() {
   const visibleExams = useMemo(() => {
     const filtered = exams.filter(exam => (exam.title + " " + (exam.subject || "") + " " + exam.creator_name + " " + (exam.assigned_by_name || "")).toLowerCase().includes(search.toLowerCase()));
     return filtered.sort((a, b) => {
-      if (sort === "name") return a.title.localeCompare(b.title);
-      if (sort === "latest") return (b.start_time || "").localeCompare(a.start_time || "");
-      return (a.start_time || "").localeCompare(b.start_time || "");
+      const aTime = a.start_time ? new Date(a.start_time).getTime() : Number.MAX_SAFE_INTEGER;
+      const bTime = b.start_time ? new Date(b.start_time).getTime() : Number.MAX_SAFE_INTEGER;
+      return aTime - bTime || a.id - b.id;
     });
-  }, [exams, search, sort]);
+  }, [exams, search]);
 
   async function startExam(exam: Exam) {
     if (startingExamId !== null) return;
@@ -144,7 +143,6 @@ export default function StudentDashboardSectionPage() {
           <div><h1 className="text-3xl font-bold">{section.title}</h1><p className="mt-2 text-slate-400">{section.description}</p><p className="mt-3 text-sm text-cyan-300">{exams.length} examination(s)</p></div>
           <div className="flex flex-wrap gap-3">
             <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search examinations" aria-label="Search examinations" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white" />
-            <select value={sort} onChange={event => setSort(event.target.value)} aria-label="Sort examinations" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white"><option value="date">Earliest schedule</option><option value="latest">Latest schedule</option><option value="name">Name A to Z</option></select>
             <button type="button" onClick={loadExams} disabled={loading} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10 disabled:opacity-50">Refresh</button>
           </div>
         </div>
