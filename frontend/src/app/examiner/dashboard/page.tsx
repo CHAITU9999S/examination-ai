@@ -43,6 +43,11 @@ const navigation = [
     href: "/examiner/results",
   },
   {
+    title: "Activity Logs",
+    description: "Review your recorded actions together with student activity in examinations created by your account.",
+    href: "/examiner/activity-logs",
+  },
+  {
     title: "Flagged Sessions",
     description: "Review flagged examinations created by your account, inspect proctoring evidence, and manage student access requests with a recorded reason.",
     href: "/staff/proctoring",
