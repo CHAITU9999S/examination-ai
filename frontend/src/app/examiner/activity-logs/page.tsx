@@ -7,13 +7,27 @@ import { formatISTDateTime } from "@/lib/utils";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 type Role = "examiner" | "student";
-type Log = { id: string; role: Role; actor_user_id: number; actor_name: string; target_name: string | null; action: string; details: Record<string, unknown>; created_at: string | null };
+type View = "my" | "students";
+type Log = {
+  id: string;
+  role: Role;
+  actor_user_id: number;
+  actor_name: string;
+  actor_email?: string | null;
+  actor_role?: string | null;
+  actor_identity?: string;
+  is_current_user?: boolean;
+  target_name: string | null;
+  action: string;
+  details: Record<string, unknown>;
+  created_at: string | null;
+};
 const actionLabel = (value: string) => value.split("_").map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
 
 export default function ExaminerActivityLogsPage() {
   const router = useRouter();
   const [logs, setLogs] = useState<Log[]>([]);
-  const [role, setRole] = useState<"all" | Role>("all");
+  const [view, setView] = useState<View>("my");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -24,7 +38,9 @@ export default function ExaminerActivityLogsPage() {
     const token = localStorage.getItem("examguard_access_token");
     if (!token) { router.replace("/login"); return; }
     try {
-      const response = await fetch(`${API_URL}/admin/examiner/activity-logs`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      const response = await fetch(`${API_URL}/admin/examiner/activity-logs`, {
+        headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+      });
       if (response.status === 401 || response.status === 403) { router.replace("/login"); return; }
       const data = await response.json().catch(() => []);
       if (!response.ok) throw new Error(data.detail || "Unable to load activity logs.");
@@ -36,19 +52,62 @@ export default function ExaminerActivityLogsPage() {
   }, [router]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const counts = useMemo(() => ({
+    my: logs.filter(item => item.role === "examiner").length,
+    students: logs.filter(item => item.role === "student").length,
+  }), [logs]);
+
   const shown = useMemo(() => logs
-    .filter(item => role === "all" || item.role === role)
-    .filter(item => !search.trim() || [item.actor_name, item.role, item.action, actionLabel(item.action), item.target_name || "", JSON.stringify(item.details || {})].some(value => String(value).toLowerCase().includes(search.trim().toLowerCase())))
-    .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()), [logs, role, search]);
+    .filter(item => view === "my" ? item.role === "examiner" : item.role === "student")
+    .filter(item => !search.trim() || [
+      item.actor_name, item.actor_email || "", item.actor_identity || "",
+      item.actor_role || item.role, item.actor_user_id, item.action,
+      actionLabel(item.action), item.target_name || "", JSON.stringify(item.details || {}),
+    ].some(value => String(value).toLowerCase().includes(search.trim().toLowerCase())))
+    .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()),
+  [logs, view, search]);
+
+  const tabs: { key: View; label: string; count: number }[] = [
+    { key: "my", label: "My Activity", count: counts.my },
+    { key: "students", label: "Students Activity", count: counts.students },
+  ];
 
   return <main className="min-h-screen bg-slate-950 text-white">
-    <header className="border-b border-white/10 bg-slate-900"><div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-5"><div><Link href="/examiner/dashboard" className="text-2xl font-bold">ExamGuard <span className="text-blue-400">AI</span></Link><p className="mt-1 text-sm text-slate-400">Examiner / Activity Logs</p></div><Link href="/examiner/dashboard" className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10">← Dashboard</Link></div></header>
+    <header className="border-b border-white/10 bg-slate-900"><div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-5">
+      <div><Link href="/examiner/dashboard" className="text-2xl font-bold">ExamGuard <span className="text-blue-400">AI</span></Link><p className="mt-1 text-sm text-slate-400">Examiner / Activity Logs</p></div>
+      <Link href="/examiner/dashboard" className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10">← Dashboard</Link>
+    </div></header>
     <div className="mx-auto max-w-7xl px-6 py-10">
-      <div className="flex flex-wrap items-center justify-between gap-4"><div><h1 className="text-3xl font-bold">Activity Logs</h1><p className="mt-2 text-slate-400">Your recorded actions and student activity in examinations created by your account.</p></div><button onClick={load} disabled={loading} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50">{loading ? "Refreshing..." : "Refresh"}</button></div>
-      <div className="mt-7 grid gap-3 sm:grid-cols-2"><article className="rounded-xl border border-white/10 bg-slate-900 p-4"><p className="text-sm text-slate-400">Your activity</p><p className="mt-2 text-2xl font-bold text-cyan-300">{logs.filter(item => item.role === "examiner").length}</p></article><article className="rounded-xl border border-white/10 bg-slate-900 p-4"><p className="text-sm text-slate-400">Student activity</p><p className="mt-2 text-2xl font-bold text-emerald-300">{logs.filter(item => item.role === "student").length}</p></article></div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div><h1 className="text-3xl font-bold">Activity Logs</h1><p className="mt-2 text-slate-400">View your own actions and student activity for examinations created by your account.</p></div>
+        <button onClick={load} disabled={loading} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50">{loading ? "Refreshing..." : "Refresh"}</button>
+      </div>
       {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">{error}</div>}
-      <div className="mt-8 flex flex-wrap gap-3"><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search user, action, exam, or details" className="min-w-[240px] flex-1 rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white" /><select value={role} onChange={event => setRole(event.target.value as "all" | Role)} className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white"><option value="all">All activity</option><option value="examiner">My activity</option><option value="student">Student activity</option></select></div>
-      <section className="mt-4 rounded-xl border border-white/10 bg-slate-900 p-5">{loading ? <p className="py-12 text-center text-slate-400">Loading activity...</p> : shown.length === 0 ? <p className="py-12 text-center text-slate-400">{logs.length === 0 ? "No activity has been recorded yet." : "No activity matches your filters."}</p> : <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead><tr className="border-b border-white/10 text-slate-400">{["Date and time", "Role", "User", "Activity", "Target", "Details"].map(label => <th key={label} className="px-4 py-3 font-medium">{label}</th>)}</tr></thead><tbody>{shown.map(log => <tr key={log.id} className="border-b border-white/5 align-top last:border-0"><td className="whitespace-nowrap px-4 py-4 text-slate-300">{log.created_at ? formatISTDateTime(log.created_at, "Unknown time") : "Unknown time"}</td><td className="px-4 py-4 capitalize text-cyan-300">{log.role}</td><td className="px-4 py-4"><p className="font-semibold">{log.actor_name}</p><p className="mt-1 text-xs text-slate-400">{log.actor_email || "Email not recorded"}</p><p className="mt-1 text-xs text-slate-500">User ID: {log.actor_user_id}</p></td><td className="px-4 py-4">{actionLabel(log.action)}</td><td className="px-4 py-4 text-slate-300">{log.target_name || "—"}</td><td className="max-w-md px-4 py-4 text-xs text-slate-400"><pre className="whitespace-pre-wrap break-words">{JSON.stringify(log.details || {}, null, 2)}</pre></td></tr>)}</tbody></table></div>}</section>
+      <div className="mt-8 grid gap-3 sm:grid-cols-2">
+        {tabs.map(tab => <button key={tab.key} onClick={() => setView(tab.key)} aria-pressed={view === tab.key}
+          className={`rounded-xl border p-5 text-left transition ${view === tab.key ? "border-blue-400 bg-blue-500/15" : "border-white/10 bg-slate-900 hover:bg-slate-800"}`}>
+          <span className="block text-sm text-slate-300">{tab.label}</span><span className="mt-2 block text-2xl font-bold">{tab.count}</span>
+        </button>)}
+      </div>
+      <div className="mt-7"><input type="search" value={search} onChange={event => setSearch(event.target.value)}
+        placeholder="Search name, email, user ID, action, exam, or details"
+        className="w-full rounded-lg border border-white/15 bg-slate-800 px-3 py-2.5 text-sm text-white"/></div>
+      <section className="mt-4 rounded-xl border border-white/10 bg-slate-900 p-5">
+        <div className="mb-4"><h2 className="text-lg font-semibold">{tabs.find(tab => tab.key === view)?.label}</h2><p className="mt-1 text-sm text-slate-400">Each record identifies the person who performed the action.</p></div>
+        {loading ? <p className="py-12 text-center text-slate-400">Loading activity...</p> :
+          shown.length === 0 ? <p className="py-12 text-center text-slate-400">{logs.length === 0 ? "No activity has been recorded yet." : "No activity matches this view or search."}</p> :
+          <div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-left text-sm">
+            <thead><tr className="border-b border-white/10 text-slate-400">{["Date and time", "Performed by", "Role", "Activity", "Target", "Details"].map(label => <th key={label} className="px-4 py-3 font-medium">{label}</th>)}</tr></thead>
+            <tbody>{shown.map(log => <tr key={log.id} className="border-b border-white/5 align-top last:border-0">
+              <td className="whitespace-nowrap px-4 py-4 text-slate-300">{log.created_at ? formatISTDateTime(log.created_at, "Unknown time") : "Unknown time"}</td>
+              <td className="px-4 py-4"><p className="font-semibold">{log.actor_name || "Unknown user"}</p><p className="mt-1 text-xs text-slate-400">{log.actor_email || "Email not recorded"}</p><p className="mt-1 text-xs text-slate-500">User ID: {log.actor_user_id}</p></td>
+              <td className="px-4 py-4 capitalize text-cyan-300">{log.actor_role || log.role}</td>
+              <td className="px-4 py-4">{actionLabel(log.action)}</td><td className="px-4 py-4 text-slate-300">{log.target_name || "—"}</td>
+              <td className="max-w-md px-4 py-4 text-xs text-slate-400"><pre className="whitespace-pre-wrap break-words">{JSON.stringify(log.details || {}, null, 2)}</pre></td>
+            </tr>)}</tbody>
+          </table></div>}
+      </section>
     </div>
   </main>;
 }
