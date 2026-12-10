@@ -63,6 +63,12 @@ export default function AdminExamsPage() {
     finally { setLoading(false); }
   }, [router]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("status");
+    if (requested === "upcoming") setActiveSection("upcoming");
+    else if (requested === "ongoing") setActiveSection("available");
+    else if (requested === "completed") setActiveSection("expired");
+  }, []);
   const categorized = useMemo(() => {
     const now = Date.now();
     const category = (exam: Exam) => {
