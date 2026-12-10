@@ -1249,6 +1249,14 @@ def update_mandatory_question(
             raise HTTPException(status_code=400, detail=f"Mandatory questions must be of type {required_type}.")
         if required_difficulty and difficulty != required_difficulty:
             raise HTTPException(status_code=400, detail=f"Mandatory questions must have {required_difficulty} difficulty.")
+        required_marks = rules.get("mandatory_question_marks")
+        if required_marks not in (None, ""):
+            try:
+                actual_marks = get_question_maximum_marks(exam, question)
+                if abs(float(actual_marks) - float(required_marks)) > 0.01:
+                    raise HTTPException(status_code=400, detail=f"Mandatory questions must be worth {required_marks} marks.")
+            except ValueError as error:
+                raise HTTPException(status_code=400, detail=str(error))
         group_counts = rules.get("group_counts")
         if isinstance(group_counts, dict) and int(group_counts.get(f"{difficulty}|{q_type}", 0)) <= 0:
             raise HTTPException(status_code=400, detail="This question type and difficulty are not included in the examination settings.")
