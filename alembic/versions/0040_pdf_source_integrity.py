@@ -1,7 +1,7 @@
 """Backfill SHA-256 fingerprints for examiner PDF sources.
 
 Revision ID: 0040_pdf_source_integrity
-Revises: 0039_exam_paper_result_revisions
+Revises: 0039_exam_paper_result_revisions, 0023_examiner_pdf_question_banks
 """
 import hashlib
 
@@ -10,7 +10,10 @@ import sqlalchemy as sa
 
 
 revision = "0040_pdf_source_integrity"
-down_revision = "0039_exam_paper_result_revisions"
+down_revision = (
+    "0039_exam_paper_result_revisions",
+    "0023_examiner_pdf_question_banks",
+)
 branch_labels = None
 depends_on = None
 
