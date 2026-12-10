@@ -17,6 +17,7 @@ from app.models import (
 )
 from app.services.subjective_grading import auto_generate_ai_suggestions
 from app.services.exam_marks import get_question_maximum_marks, get_question_negative_marks
+from app.services.result_publication import maybe_publish_exam_results
 
 
 # ==========================================
@@ -553,8 +554,12 @@ def evaluate_exam_session(
         session_id,
     )
 
+    session = _get_session_or_404(db, session_id)
+    publication = maybe_publish_exam_results(db, session.exam_id)
+
     return {
         "objective_evaluation": objective_result,
         "ai_grading": ai_grading,
         "result": result,
+        "publication": publication,
     }
