@@ -43,14 +43,9 @@ const navigation = [
     href: "/examiner/results",
   },
   {
-    title: "Proctoring Review",
-    description: "Review flagged sessions, proctoring events, and the separate pause and resume history.",
+    title: "Flagged Sessions",
+    description: "Review flagged examinations created by your account, inspect proctoring evidence, and manage student access requests with a recorded reason.",
     href: "/staff/proctoring",
-  },
-  {
-    title: "Unblock Examination",
-    description: "Review blocked student attempts, examine their proctoring reports, and grant or deny access.",
-    href: "/staff/unblock-exams",
   },
   {
     title: "Account Management",
