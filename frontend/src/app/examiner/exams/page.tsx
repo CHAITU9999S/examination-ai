@@ -76,9 +76,11 @@ export default function ExaminerExamsPage() {
   const [maxTabWarnings, setMaxTabWarnings] = useState("3");
   const [suspiciousLimits, setSuspiciousLimits] = useState<Record<string, string>>(defaultSuspiciousLimits);
   const [randomizeQuestions, setRandomizeQuestions] = useState(true);
-  const [mandatoryQuestionCount, setMandatoryQuestionCount] = useState("0");
-  const [mandatoryQuestionType, setMandatoryQuestionType] = useState("MCQ");
-  const [mandatoryQuestionDifficulty, setMandatoryQuestionDifficulty] = useState("medium");
+  const [mandatoryQuestionsEnabled, setMandatoryQuestionsEnabled] = useState(false);
+  const [mandatoryQuestionCount, setMandatoryQuestionCount] = useState("");
+  const [mandatoryQuestionType, setMandatoryQuestionType] = useState("");
+  const [mandatoryQuestionDifficulty, setMandatoryQuestionDifficulty] = useState("");
+  const [mandatoryQuestionMarks, setMandatoryQuestionMarks] = useState("");
   const [useGroupCounts, setUseGroupCounts] = useState(false);
   const [groupCounts, setGroupCounts] = useState<Record<string, string>>(defaultGroupCounts);
 
@@ -307,21 +309,28 @@ export default function ExaminerExamsPage() {
       selectionRules.group_counts = parsedGroupCounts;
     }
     if (marksMode === "question_groups") selectionRules.marks_by_group = parsedGroupMarks;
-    const mandatoryCount = Number(mandatoryQuestionCount || 0);
-    if (!Number.isInteger(mandatoryCount) || mandatoryCount < 0 || mandatoryCount > questionCount) {
-      setError("Mandatory question count must be between 0 and the total number of questions.");
+    const mandatoryCount = mandatoryQuestionCount.trim() === "" ? null : Number(mandatoryQuestionCount);
+    if (mandatoryQuestionsEnabled && mandatoryCount !== null && (!Number.isInteger(mandatoryCount) || mandatoryCount < 1 || mandatoryCount > questionCount)) {
+      setError("Enter a whole-number mandatory count between 1 and the total number of questions, or leave it blank for AI to decide.");
       return;
     }
-    if (mandatoryCount > 0) {
-      selectionRules.mandatory_question_count = mandatoryCount;
-      selectionRules.mandatory_question_type = mandatoryQuestionType;
-      selectionRules.mandatory_question_difficulty = mandatoryQuestionDifficulty;
+    const mandatoryMarks = mandatoryQuestionMarks.trim() === "" ? null : Number(mandatoryQuestionMarks);
+    if (mandatoryQuestionsEnabled && mandatoryMarks !== null && (!Number.isFinite(mandatoryMarks) || mandatoryMarks <= 0)) {
+      setError("Mandatory question marks must be a positive number, or leave them blank for AI to decide.");
+      return;
+    }
+    selectionRules.mandatory_questions_enabled = mandatoryQuestionsEnabled;
+    if (mandatoryQuestionsEnabled) {
+      if (mandatoryCount !== null) selectionRules.mandatory_question_count = mandatoryCount;
+      if (mandatoryQuestionType) selectionRules.mandatory_question_type = mandatoryQuestionType;
+      if (mandatoryQuestionDifficulty) selectionRules.mandatory_question_difficulty = mandatoryQuestionDifficulty;
+      if (mandatoryMarks !== null) selectionRules.mandatory_question_marks = mandatoryMarks;
     } else {
       delete selectionRules.mandatory_question_count;
       delete selectionRules.mandatory_question_type;
       delete selectionRules.mandatory_question_difficulty;
+      delete selectionRules.mandatory_question_marks;
     }
-    selectionRules.mandatory_questions_enabled = mandatoryCount > 0;
     if (useQuestionTimers && Object.keys(parsedQuestionTimes).length) {
       selectionRules.question_time_limits = parsedQuestionTimes;
     }
@@ -480,23 +489,31 @@ export default function ExaminerExamsPage() {
             </div>
             <section className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
               <h3 className="font-semibold text-white">Mandatory Questions (Optional)</h3>
-              <p className="mt-1 text-sm text-slate-400">Choose the number, type and difficulty. When you generate questions from PDFs, AI will create and automatically reserve matching mandatory questions for every student's paper. For Question Bank-only exams, you can select matching existing questions.</p>
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <label className="text-sm text-slate-300">Number of mandatory questions
-                  <input type="number" min="0" max={totalQuestions} step="1" value={mandatoryQuestionCount} onChange={(event) => setMandatoryQuestionCount(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
+              <p className="mt-1 text-sm text-slate-400">Enable this to reserve the same mandatory questions for every student's paper. You may specify any combination of count, type, difficulty and marks, or leave a field blank for AI to decide. Manually selected mandatory Question Bank questions are preserved; AI fills only the remaining mandatory slots in PDF-only and combined examinations.</p>
+              <label className="mt-3 flex items-center gap-3 text-sm text-slate-200">
+                <input type="checkbox" checked={mandatoryQuestionsEnabled} onChange={(event) => setMandatoryQuestionsEnabled(event.target.checked)} className="h-4 w-4" />
+                Enable mandatory questions
+              </label>
+              {mandatoryQuestionsEnabled && <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <label className="text-sm text-slate-300">Number (blank = AI decides)
+                  <input type="number" min="1" max={totalQuestions} step="1" value={mandatoryQuestionCount} onChange={(event) => setMandatoryQuestionCount(event.target.value)} placeholder="AI decides" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
                 </label>
-                <label className="text-sm text-slate-300">Mandatory question type
-                  <select value={mandatoryQuestionType} onChange={(event) => setMandatoryQuestionType(event.target.value)} disabled={Number(mandatoryQuestionCount) === 0} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white disabled:opacity-50">
+                <label className="text-sm text-slate-300">Question type
+                  <select value={mandatoryQuestionType} onChange={(event) => setMandatoryQuestionType(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white">
+                    <option value="">AI decides</option>
                     {questionTypes.map((type) => <option key={type} value={type}>{type}</option>)}
                   </select>
                 </label>
-                <label className="text-sm text-slate-300">Mandatory difficulty
-                  <select value={mandatoryQuestionDifficulty} onChange={(event) => setMandatoryQuestionDifficulty(event.target.value)} disabled={Number(mandatoryQuestionCount) === 0} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white disabled:opacity-50">
+                <label className="text-sm text-slate-300">Difficulty
+                  <select value={mandatoryQuestionDifficulty} onChange={(event) => setMandatoryQuestionDifficulty(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white">
+                    <option value="">AI decides</option>
                     {difficultyLevels.map((level) => <option key={level} value={level}>{level}</option>)}
                   </select>
                 </label>
-              </div>
-              <p className="mt-2 text-xs text-cyan-200">Set the count to 0 to disable this feature. AI-generated PDF questions that match these conditions will be marked mandatory automatically and included in every student's paper.</p>
+                <label className="text-sm text-slate-300">Marks per mandatory question
+                  <input type="number" min="0.01" step="0.01" value={mandatoryQuestionMarks} onChange={(event) => setMandatoryQuestionMarks(event.target.value)} placeholder="AI decides" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
+                </label>
+              </div>}
             </section>
             <div className="grid items-start gap-5 xl:grid-cols-3">
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
