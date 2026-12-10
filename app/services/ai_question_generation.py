@@ -61,6 +61,19 @@ def generate_exam_questions_from_text(exam, source_text: str) -> list[dict]:
         raise ValueError("The mandatory question count must be between zero and the configured paper size.")
     if mandatory_count and (mandatory_type not in {"MCQ", "multi_select", "short_answer", "long_answer", "image_upload"} or mandatory_difficulty not in {"easy", "medium", "hard"}):
         raise ValueError("Choose a valid mandatory question type and difficulty before generating AI questions.")
+    if mandatory_count:
+        if rules.get("difficulty") and str(rules["difficulty"]).lower() != mandatory_difficulty:
+            raise ValueError("The mandatory difficulty conflicts with the examination's overall difficulty setting.")
+        difficulty_counts = rules.get("difficulty_counts") if isinstance(rules.get("difficulty_counts"), dict) else {}
+        if difficulty_counts and int(difficulty_counts.get(mandatory_difficulty, 0)) < mandatory_count:
+            raise ValueError("The configured difficulty distribution does not reserve enough places for the mandatory questions.")
+        type_counts = rules.get("question_type_counts") if isinstance(rules.get("question_type_counts"), dict) else {}
+        if type_counts and int(type_counts.get(mandatory_type, 0)) < mandatory_count:
+            raise ValueError("The configured question-type distribution does not reserve enough places for the mandatory questions.")
+        if rules.get("marks_mode") == "question_groups":
+            eligible_marks_groups = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
+            if mandatory_group not in eligible_marks_groups:
+                raise ValueError("The mandatory question type and difficulty must have configured marks in the examination settings.")
 
     if group_counts:
         configured_mandatory_group_count = int(group_counts.get(mandatory_group, 0)) if mandatory_count else 0
