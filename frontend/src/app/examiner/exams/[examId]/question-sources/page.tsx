@@ -66,6 +66,8 @@ export default function ExaminerExamQuestionSourcesPage() {
       setExamTitle(examData.title || "Examination");
       const savedMode = examData.selection_rules?.question_source_mode;
       if (savedMode === "pdf" || savedMode === "both") setMode(savedMode);
+      const savedPdfIds = Array.isArray(examData.selection_rules?.pdf_source_ids) ? examData.selection_rules.pdf_source_ids.map(Number).filter((id: number) => Number.isInteger(id) && id > 0) : [];
+      setSelectedIds(savedPdfIds);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to load question sources.");
     } finally {
