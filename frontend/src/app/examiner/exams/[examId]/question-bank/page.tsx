@@ -1023,7 +1023,12 @@ export default function ExamQuestionBankPage() {
 
         <section className={cardClass}>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div><h2 className="text-xl font-semibold">Current Question Bank</h2><p className="mt-1 text-sm text-slate-400">{questions.length} question(s)</p></div>
+            <div>
+              <h2 className="text-xl font-semibold">Current Question Bank</h2>
+              <p className="mt-1 text-sm text-slate-400">{questions.length} question(s)</p>
+              {examConfig?.selection_rules?.mandatory_questions_enabled && questions.filter((question) => question.is_mandatory).length === 0 && <p className="mt-2 text-xs text-amber-300">Mandatory Questions is enabled. Mark at least one question as mandatory before publishing this examination.</p>}
+              {questions.filter((question) => question.is_mandatory).length > 0 && <p className="mt-2 text-xs text-amber-200">{questions.filter((question) => question.is_mandatory).length} mandatory question(s) will appear in every student's paper.</p>}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               {configMarksMode === "total" && <button type="button" onClick={() => void saveQuestionMarks()} disabled={working || questionMarksLocked} className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Save Individual Question Marks</button>}
               <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className={fieldClass + " w-auto"}><option value="all">All types</option><option value="MCQ">MCQ</option><option value="multi_select">Multiple select</option><option value="short_answer">Short answer</option><option value="long_answer">Long answer</option><option value="image_upload">Image upload</option></select>
