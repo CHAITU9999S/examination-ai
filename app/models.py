@@ -442,6 +442,9 @@ class ExamSession(Base):
 
     submitted_at = Column(DateTime(), nullable=True)
 
+    # Paper-level Examiner revision allowance; independent for each student.
+    mark_revision_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
+
     # Pausing never changes expires_at; the server deadline remains authoritative.
     is_paused = Column(
         Boolean,
@@ -716,6 +719,23 @@ class AnswerMarkRevision(Base):
 # -----------------------------------------
 # RESULTS TABLE
 # -----------------------------------------
+
+class ExamPaperMarkRevision(Base):
+    __tablename__ = "exam_paper_mark_revisions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("exam_sessions.id", ondelete="CASCADE"), nullable=False)
+    revision_number = Column(Integer, nullable=False)
+    revision_type = Column(String(30), nullable=False, default="examiner_revision")
+    marks_snapshot = Column(JSON, nullable=False)
+    changed_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_at = Column(DateTime(), nullable=False, default=utc_now_naive, server_default=text("CURRENT_TIMESTAMP"))
+
+    __table_args__ = (
+        UniqueConstraint("session_id", "revision_number", name="uq_exam_paper_mark_revision"),
+        Index("ix_exam_paper_mark_revisions_session", "session_id"),
+    )
+
 
 class Result(Base):
     __tablename__ = "results"
