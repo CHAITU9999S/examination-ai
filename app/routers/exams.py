@@ -1,5 +1,5 @@
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 
 from fastapi import APIRouter, Body, Depends, HTTPException, status
@@ -681,8 +681,17 @@ def get_student_examination_overview(
             category = "completed"
         elif is_expired:
             category = "expired"
-        elif not has_schedule or (start_at is not None and now < start_at):
+        elif not has_schedule:
             category = "upcoming"
+        elif start_at is not None and now < start_at:
+            # Exams whose scheduled end is within the next 12 hours are
+            # surfaced in Available so students can prepare for the near-term
+            # sitting; can_start remains false until the scheduled start.
+            category = (
+                "available"
+                if end_at is not None and end_at <= now + timedelta(hours=12)
+                else "upcoming"
+            )
         else:
             category = "available"
 
