@@ -129,8 +129,13 @@ async def generate_questions_from_exam_pdfs(
             f"DOCUMENT {index + 1}: {name}\n{text}"
             for index, (name, text) in enumerate(zip(source_names, source_texts))
         )
+        existing = db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).all()
+        existing_ids = {row.question_id for row in existing}
+        manual_mandatory_count = sum(1 for row in existing if row.is_mandatory)
         try:
-            generated = await asyncio.to_thread(generate_exam_questions_from_text, exam, combined_text)
+            generated = await asyncio.to_thread(
+                generate_exam_questions_from_text, exam, combined_text, manual_mandatory_count
+            )
         except RuntimeError as error:
             raise HTTPException(status_code=503, detail=str(error))
         except ValueError as error:
@@ -149,21 +154,22 @@ async def generate_questions_from_exam_pdfs(
         else:
             allowed_difficulty = None
 
-        existing = db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).all()
-        existing_ids = {row.question_id for row in existing}
         next_order = max((row.question_order or 0 for row in existing), default=0) + 1
         rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
-        mandatory_count = int(rules.get("mandatory_question_count") or (1 if rules.get("mandatory_questions_enabled") else 0))
+        mandatory_enabled = bool(rules.get("mandatory_questions_enabled") or rules.get("mandatory_question_count"))
+        mandatory_requested = rules.get("mandatory_question_count")
+        mandatory_requested = int(mandatory_requested) if mandatory_requested not in (None, "") else None
         mandatory_type = rules.get("mandatory_question_type")
-        mandatory_difficulty = str(rules.get("mandatory_question_difficulty") or "").lower()
+        mandatory_difficulty = str(rules.get("mandatory_question_difficulty") or "").lower() or None
+        mandatory_marks = rules.get("mandatory_question_marks")
         mandatory_created = 0
-        if mandatory_count:
-            # When PDF-based AI generation is used (including the combined
-            # source mode), the mandatory set must come from the AI-generated
-            # questions, not from previously checked Question Bank entries.
-            for assignment in existing:
-                if assignment.is_mandatory:
-                    assignment.is_mandatory = False
+        mandatory_flags = 0
+        if mandatory_requested is not None and manual_mandatory_count > mandatory_requested:
+            raise HTTPException(status_code=422, detail="The manually selected mandatory questions exceed the requested mandatory count.")
+        mandatory_remaining = (
+            max(0, mandatory_requested - manual_mandatory_count)
+            if mandatory_requested is not None else None
+        )
         created_ids = []
         for item in generated:
             if not isinstance(item, dict):
@@ -194,6 +200,20 @@ async def generate_questions_from_exam_pdfs(
                 raise HTTPException(status_code=502, detail="AI returned invalid question marks.")
             if rules.get("marks_mode") == "total" and exam.total_marks is not None:
                 marks = round(float(exam.total_marks) / int(exam.total_questions), 2)
+            ai_marked_mandatory = bool(item.get("is_mandatory"))
+            if ai_marked_mandatory:
+                mandatory_flags += 1
+                if mandatory_type and q_type != mandatory_type:
+                    raise HTTPException(status_code=502, detail="AI returned a mandatory question with the wrong question type.")
+                if mandatory_difficulty and difficulty != mandatory_difficulty:
+                    raise HTTPException(status_code=502, detail="AI returned a mandatory question with the wrong difficulty.")
+                if mandatory_marks not in (None, ""):
+                    try:
+                        marks = float(mandatory_marks)
+                    except (TypeError, ValueError):
+                        raise HTTPException(status_code=422, detail="Mandatory question marks must be a positive number.")
+                    if marks <= 0:
+                        raise HTTPException(status_code=422, detail="Mandatory question marks must be a positive number.")
             if q_type in {"short_answer", "long_answer", "image_upload"} and not str(item.get("expected_answer") or item.get("model_answer_text") or "").strip():
                 raise HTTPException(status_code=502, detail="AI did not provide an expected answer for a generated subjective question.")
             try:
@@ -222,11 +242,11 @@ async def generate_questions_from_exam_pdfs(
                     q_type == "multi_select" and index in (item.get("correct_option_indices") or [])
                 )
                 db.add(Option(question_id=question.id, option_text=str(option_text), is_correct=bool(correct)))
-            is_mandatory = (
-                mandatory_created < mandatory_count
-                and q_type == mandatory_type
-                and difficulty == mandatory_difficulty
-            )
+            is_mandatory = mandatory_enabled and ai_marked_mandatory
+            if is_mandatory:
+                if mandatory_requested is not None and mandatory_created >= mandatory_remaining:
+                    raise HTTPException(status_code=502, detail="AI marked more mandatory questions than the remaining required count.")
+                mandatory_created += 1
             db.add(ExamQuestion(
                 exam_id=exam.id,
                 question_id=question.id,
@@ -234,19 +254,20 @@ async def generate_questions_from_exam_pdfs(
                 question_time_limit_seconds=(rules.get("question_time_limits") or {}).get(group_key),
                 is_mandatory=is_mandatory,
             ))
-            if is_mandatory:
-                mandatory_created += 1
             next_order += 1
             created_ids.append(question.id)
 
-        if mandatory_created != mandatory_count:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    f"AI generated {mandatory_created} of the {mandatory_count} required mandatory questions "
-                    f"for {mandatory_type} at {mandatory_difficulty} difficulty. Adjust the PDF source or exam settings and generate again."
-                ),
-            )
+        if mandatory_enabled:
+            if mandatory_requested is not None and mandatory_created != mandatory_remaining:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"AI generated {mandatory_created} of the {mandatory_remaining} remaining mandatory questions. Please try again or adjust the PDF source.",
+                )
+            if mandatory_requested is None and mandatory_created < 1:
+                raise HTTPException(
+                    status_code=422,
+                    detail="AI could not identify suitable mandatory questions from the PDF. Try another source or specify the mandatory count and constraints.",
+                )
 
         rules = dict(rules)
         rules["pdf_source_ids"] = list(dict.fromkeys(list(rules.get("pdf_source_ids") or []) + selected_ids + new_pdf_ids))
