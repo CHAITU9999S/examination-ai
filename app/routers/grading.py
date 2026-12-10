@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import get_current_user
-from app.models import AdminActivityLog, Answer, AnswerMarkRevision, Exam, ExamAssignment, ExamQuestion, ExamSession, ProctorEvent, QuestionBank, Result, User
+from app.models import AdminActivityLog, Answer, AnswerMarkRevision, Exam, ExamAssignment, ExamPaperMarkRevision, ExamQuestion, ExamSession, ProctorEvent, QuestionBank, Result, User
 from app.services.evaluation_service import (
     calculate_session_result,
     evaluate_objective_answers,
@@ -25,6 +25,7 @@ from app.services.subjective_grading import (
 )
 from app.services.exam_marks import get_question_maximum_marks
 from app.services.proctoring_service import PAUSE_EVENT_TYPES, build_pause_report
+from app.services.result_publication import maybe_publish_exam_results
 
 
 router = APIRouter(
@@ -225,12 +226,9 @@ def _record_mark_revision(
     revision_count = db.query(AnswerMarkRevision).filter(
         AnswerMarkRevision.answer_id == answer.id
     ).count()
-    if revision_count >= 2:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="The three allowed evaluations for this answer have been used.",
-        )
 
+    # The actual limit is enforced once per student's entire paper below.
+    # Per-answer rows are an audit trail only and must not impose their own cap.
     db.add(AnswerMarkRevision(
         answer_id=answer.id,
         revision_number=revision_count + 1,
@@ -251,6 +249,94 @@ def _record_mark_revision(
         },
     ))
     return revision_count + 1
+
+
+def _paper_marks_snapshot(db: Session, session: ExamSession) -> list[dict]:
+    """Capture every question's current marks for a paper-level revision record."""
+    question_ids = list(session.selected_question_ids or [])
+    if not question_ids:
+        question_ids = [
+            row[0] for row in db.query(ExamQuestion.question_id).filter(
+                ExamQuestion.exam_id == session.exam_id
+            ).order_by(ExamQuestion.question_order.asc(), ExamQuestion.id.asc()).all()
+        ]
+    questions = db.query(QuestionBank).filter(QuestionBank.id.in_(question_ids or [-1])).all()
+    question_by_id = {question.id: question for question in questions}
+    answers = db.query(Answer).filter(Answer.session_id == session.id).all()
+    answer_by_question = {answer.question_id: answer for answer in answers}
+    exam = db.query(Exam).filter(Exam.id == session.exam_id).first()
+    snapshot = []
+    for question_id in question_ids:
+        question = question_by_id.get(question_id)
+        if question is None:
+            continue
+        answer = answer_by_question.get(question_id)
+        snapshot.append({
+            "question_id": question_id,
+            "maximum_marks": get_question_maximum_marks(exam, question) if exam else None,
+            "awarded_marks": float(answer.awarded_marks) if answer is not None and answer.awarded_marks is not None else None,
+            "answer_id": answer.id if answer is not None else None,
+        })
+    return snapshot
+
+
+def _assert_paper_revision_available(session: ExamSession) -> None:
+    if int(session.mark_revision_count or 0) >= 3:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The three allowed mark revisions for this student's examination paper have been used.",
+        )
+
+
+def _record_paper_revision(
+    db: Session,
+    session: ExamSession,
+    revised_by: int,
+    revision_type: str,
+) -> int:
+    """Record one paper-wide revision/finalization and its complete mark snapshot."""
+    _assert_paper_revision_available(session)
+    revision_number = int(session.mark_revision_count or 0) + 1
+    session.mark_revision_count = revision_number
+    db.flush()
+    db.add(ExamPaperMarkRevision(
+        session_id=session.id,
+        revision_number=revision_number,
+        revision_type=revision_type,
+        marks_snapshot=_paper_marks_snapshot(db, session),
+        changed_by=revised_by,
+    ))
+    db.add(AdminActivityLog(
+        actor_user_id=revised_by,
+        action="examination_result_revised" if revision_type == "examiner_revision" else "examination_result_examiner_finalized",
+        details={
+            "session_id": session.id,
+            "exam_id": session.exam_id,
+            "revision_number": revision_number,
+            "revision_type": revision_type,
+        },
+    ))
+    return revision_number
+
+
+def _complete_manual_result_update(
+    db: Session,
+    session: ExamSession,
+    current_user: User,
+    was_already_finalized: bool,
+    result_payload: dict,
+):
+    """Apply paper-level revision accounting and trigger cohort publication."""
+    if result_payload.get("status") == "evaluated":
+        if was_already_finalized:
+            _record_paper_revision(db, session, current_user.id, "examiner_revision")
+        elif int(session.mark_revision_count or 0) == 0:
+            # If the Examiner completes the paper before any AI finalization,
+            # that initial Examiner finalization consumes revision one.
+            _record_paper_revision(db, session, current_user.id, "examiner_initial_finalization")
+        db.commit()
+        maybe_publish_exam_results(db, session.exam_id)
+    return result_payload
 
 
 def _get_submitted_answer_context(
