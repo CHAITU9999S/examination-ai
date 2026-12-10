@@ -510,7 +510,7 @@ export default function ExaminerGradingPage() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to publish this result.");
-      setMessage("The result is now published and visible to the student.");
+      setMessage(data.published ? "Results were published together to the eligible student group." : "The result is evaluated. Publication is waiting for the examination-wide completion, evaluation and timing conditions.");
       await loadPendingAnswers();
     } catch (publishError) {
       setError(publishError instanceof Error ? publishError.message : "Unable to publish this result.");
@@ -1303,7 +1303,7 @@ export default function ExaminerGradingPage() {
               <button
                 type="button"
                 onClick={saveFinalMarks}
-                disabled={saving || (markRevisionInfo?.evaluation_count ?? 0) >= 3}
+                disabled={saving || (markRevisionInfo?.revisions_remaining ?? 3) <= 0}
                 className="rounded-lg bg-green-600 px-6 py-3 font-semibold transition hover:bg-green-500 disabled:opacity-50"
               >
                 {saving ? "Saving Marks..." : (markRevisionInfo?.evaluation_count ?? 0) >= 3 ? "Evaluation limit reached" : "Save Final Marks"}
