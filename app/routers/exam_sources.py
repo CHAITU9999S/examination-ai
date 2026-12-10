@@ -193,7 +193,11 @@ async def generate_questions_from_exam_pdfs(
         source_texts = []
         source_names = []
         for pdf in saved_pdfs:
-            source_texts.append(await asyncio.to_thread(_read_pdf, pdf.file_data, pdf.original_filename))
+            extracted_text = pdf.extracted_text
+            if not extracted_text:
+                extracted_text = await asyncio.to_thread(_read_pdf, pdf.file_data, pdf.original_filename)
+                pdf.extracted_text = extracted_text
+            source_texts.append(extracted_text)
             source_names.append(pdf.name)
 
         new_pdf_ids = []
@@ -220,6 +224,7 @@ async def generate_questions_from_exam_pdfs(
                 content_type="application/pdf",
                 file_data=contents,
                 content_sha256=content_sha256,
+                extracted_text=extracted,
                 created_by=current_user.id,
             )
             db.add(saved)
