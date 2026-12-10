@@ -61,7 +61,7 @@ def create_exam(
     data: ExamCreate,
     db: Session = Depends(get_db),
     current_user=Depends(
-        require_role("examiner", "admin")
+        require_role("examiner")
     )
 ):
     try:
@@ -765,7 +765,7 @@ def add_exam_question(
     exam_id: int,
     data: QuestionCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Create a question owned by this exam's creator and add it to its bank."""
 
@@ -899,7 +899,7 @@ def remove_exam_question(
     exam_id: int,
     question_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Remove only this exam's link; keep the original question intact."""
 
@@ -955,7 +955,7 @@ def assign_exam_questions(
     exam_id: int,
     question_ids: list[int] = Body(..., min_length=1),
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Replace an exam's question assignments before any student starts."""
 
@@ -1280,7 +1280,7 @@ def reuse_questions_from_previous_banks(
     exam_id: int,
     data: ReuseQuestionsRequest,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Copy selected previous-bank questions as independent exam snapshots."""
 
@@ -1480,7 +1480,7 @@ def reuse_questions_from_previous_banks(
 def delete_exam_question_bank(
     exam_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Delete one exam's bank links without deleting reused/original records."""
 
@@ -1555,7 +1555,7 @@ def assign_exam_to_students(
     exam_id: int,
     data: AssignStudentsRequest,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
@@ -1747,7 +1747,7 @@ def revoke_exam_assignment(
     exam_id: int,
     student_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Stop a student's access while keeping their account and exam history."""
 
@@ -1805,7 +1805,7 @@ def configure_question_timer(
     question_id: int,
     data: QuestionTimerRequest,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
@@ -1841,7 +1841,7 @@ def configure_question_negative_marks(
     question_id: int,
     data: QuestionNegativeMarksRequest,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
@@ -1893,7 +1893,7 @@ def update_exam_configuration(
     exam_id: int,
     data: ExamCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
     if exam is None:
@@ -2010,7 +2010,7 @@ def remove_exam_assignment(
     exam_id: int,
     student_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Revoke one student's access without deleting exam or attempt history."""
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
@@ -2039,7 +2039,7 @@ def generate_exam_configuration_solution(
     exam_id: int,
     data: ConfigurationSolutionRequest,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Generate a read-only proposal that can make an exact paper possible."""
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
@@ -2437,7 +2437,7 @@ def update_exam_question_marks(
     exam_id: int,
     data: dict = Body(...),
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Change the maximum marks for each question type/difficulty group."""
     exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
@@ -2591,7 +2591,7 @@ def update_exam_question_marks(
 def publish_exam(
     exam_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Record the one-time publication instant for an examination."""
     exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
@@ -2649,7 +2649,7 @@ def update_exam_schedule(
     exam_id: int,
     data: ExamScheduleUpdate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Allow the examination creator to set or change the schedule before a session starts."""
     exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
@@ -2703,7 +2703,7 @@ def update_exam_schedule(
 def delete_exam(
     exam_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Allow only the examination creator to delete the exam and its attempts."""
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
