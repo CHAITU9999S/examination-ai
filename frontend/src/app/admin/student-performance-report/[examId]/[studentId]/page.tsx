@@ -55,6 +55,9 @@ interface StudentReport {
   };
   paper_is_preview: boolean;
   result_published: boolean;
+  mark_revision_count?: number;
+  mark_revisions_remaining?: number;
+  mark_revision_history?: Array<{ revision_number:number; revision_type:string; marks_snapshot:Array<{question_id:number;maximum_marks:number|null;awarded_marks:number|null}>; changed_by:number; created_at:string }>;
   obtained_marks?: number | null;
   total_marks?: number | null;
   percentage?: number | null;
@@ -96,8 +99,8 @@ export default function AdminStudentPerformanceReportPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError("");
     try {
       const token = localStorage.getItem("examguard_access_token");
@@ -123,10 +126,10 @@ export default function AdminStudentPerformanceReportPage() {
       if (!student) throw new Error("This student is not available in Admin Student Performance.");
       setStudentName(student.student_name);
       setReport(data);
-      setQuestionIndex(0);
+      if (!quiet) setQuestionIndex(0);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load the examination report.");
-    } finally { setLoading(false); }
+    } finally { if (!quiet) setLoading(false); }
   }, [examId, router, studentId]);
 
   useEffect(() => {
@@ -137,6 +140,13 @@ export default function AdminStudentPerformanceReportPage() {
     }
     void load();
   }, [examId, load, studentId]);
+
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === "visible") void load(true); };
+    const timer = window.setInterval(refresh, 5000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [load]);
 
   const question = report?.paper?.[questionIndex] || null;
 
@@ -219,6 +229,26 @@ export default function AdminStudentPerformanceReportPage() {
                 </div>
               </div>
             </section>
+            {(report.mark_revision_history || []).length > 0 && (
+              <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-xl font-bold">Paper mark revision history</h2>
+                  <span className="text-sm text-cyan-300">{report.mark_revision_count ?? 0}/3 revisions used</span>
+                </div>
+                <div className="mt-4 space-y-3">
+                  {(report.mark_revision_history || []).map((revision) => (
+                    <details key={revision.revision_number} className="rounded-xl border border-white/10 bg-slate-800/70 p-4">
+                      <summary className="cursor-pointer font-semibold">Revision {revision.revision_number} · {revision.revision_type.replaceAll("_", " ")} · {new Date(revision.created_at).toLocaleString()}</summary>
+                      <div className="mt-3 grid gap-2 text-sm text-slate-300 sm:grid-cols-2">
+                        {revision.marks_snapshot.map((item) => (
+                          <p key={item.question_id}>Question {item.question_id}: {item.awarded_marks ?? "—"} / {item.maximum_marks ?? "—"}</p>
+                        ))}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </section>
+            )}
             {report.pause_report && (
               <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
