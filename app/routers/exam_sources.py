@@ -163,8 +163,6 @@ async def generate_questions_from_exam_pdfs(
         mandatory_difficulty = str(rules.get("mandatory_question_difficulty") or "").lower() or None
         mandatory_marks = rules.get("mandatory_question_marks")
         mandatory_created = 0
-        if mandatory_requested is not None and manual_mandatory_count > mandatory_requested:
-            raise HTTPException(status_code=422, detail="The manually selected mandatory questions exceed the requested mandatory count.")
         mandatory_remaining = (
             max(0, mandatory_requested - manual_mandatory_count)
             if mandatory_requested is not None else None
@@ -261,16 +259,20 @@ async def generate_questions_from_exam_pdfs(
                     status_code=422,
                     detail=f"AI generated {mandatory_created} of the {mandatory_remaining} remaining mandatory questions. Please try again or adjust the PDF source.",
                 )
-            if mandatory_requested is None and mandatory_created < 1:
+            if (
+                mandatory_requested is None
+                and manual_mandatory_count < int(exam.total_questions or 0)
+                and mandatory_created < 1
+            ):
                 raise HTTPException(
                     status_code=422,
                     detail="AI could not identify suitable mandatory questions from the PDF. Try another source or specify the mandatory count and constraints.",
                 )
 
         rules = dict(rules)
-        if mandatory_enabled and mandatory_requested is None:
-            # Persist the AI-selected total so every student receives the
-            # exact same mandatory set in PDF-only and combined examinations.
+        if mandatory_enabled:
+            # Persist the final mandatory total, including manually selected
+            # Question Bank questions and any AI-generated additions.
             rules["mandatory_question_count"] = manual_mandatory_count + mandatory_created
         rules["pdf_source_ids"] = list(dict.fromkeys(list(rules.get("pdf_source_ids") or []) + selected_ids + new_pdf_ids))
         rules["question_source_mode"] = source_mode
