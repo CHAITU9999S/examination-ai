@@ -169,7 +169,7 @@ export default function StudentDashboardPage() {
     finally { setStartingExamId(null); }
   }
   const section = (title: string, count: number, description: string, slug: string, countColor: string) => (
-    <section key={slug} className="rounded-2xl border border-white/10 bg-slate-900 p-6">
+    <Link key={slug} href={"/student/dashboard/examinations/" + slug} aria-label={"View " + title} className="group block rounded-2xl border border-white/10 bg-slate-900 p-6 transition duration-200 hover:-translate-y-1 hover:border-cyan-400/40 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-cyan-300">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold">{title}</h2>
@@ -177,17 +177,15 @@ export default function StudentDashboardPage() {
           <p className={`mt-4 text-3xl font-bold tabular-nums ${countColor}`}>{count}</p>
           <p className="text-xs text-slate-500">Examinations</p>
         </div>
-        <Link href={"/student/dashboard/examinations/" + slug} aria-label={"View " + title}
-          title={"View " + title}
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-cyan-400/40 bg-cyan-500/10 text-cyan-200 transition hover:bg-cyan-500/20 focus:outline-none focus:ring-2 focus:ring-cyan-300">
+        <span aria-hidden="true" className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-cyan-400/40 bg-cyan-500/10 text-cyan-200 transition group-hover:bg-cyan-500/20">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
             <path strokeLinecap="round" strokeLinejoin="round" d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
             <circle cx="12" cy="12" r="2.5" />
           </svg>
           <span className="sr-only">View section</span>
-        </Link>
+        </span>
       </div>
-    </section>
+    </Link>
   );
   return (
     <main className="eg-workspace eg-student-workspace min-h-screen bg-slate-950 text-white">
