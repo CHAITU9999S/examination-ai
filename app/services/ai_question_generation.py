@@ -42,7 +42,7 @@ def _summarize_all_source_text(client, model: str, source_text: str) -> str:
     return combined
 
 
-def generate_exam_questions_from_text(exam, source_text: str) -> list[dict]:
+def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_selected: int = 0) -> list[dict]:
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
         raise RuntimeError("AI question generation is not configured. Add OPENAI_API_KEY to the backend environment.")
@@ -53,34 +53,35 @@ def generate_exam_questions_from_text(exam, source_text: str) -> list[dict]:
 
     rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
     group_counts = rules.get("group_counts") if isinstance(rules.get("group_counts"), dict) else None
-    mandatory_count = int(rules.get("mandatory_question_count") or (1 if rules.get("mandatory_questions_enabled") else 0))
+    mandatory_enabled = bool(rules.get("mandatory_questions_enabled") or rules.get("mandatory_question_count"))
+    mandatory_requested = rules.get("mandatory_question_count")
+    mandatory_requested = int(mandatory_requested) if mandatory_requested not in (None, "") else None
     mandatory_type = rules.get("mandatory_question_type")
-    mandatory_difficulty = str(rules.get("mandatory_question_difficulty") or "").lower()
-    mandatory_group = f"{mandatory_difficulty}|{mandatory_type}" if mandatory_count else None
-    if mandatory_count < 0 or mandatory_count > int(exam.total_questions or 0):
+    mandatory_difficulty = str(rules.get("mandatory_question_difficulty") or "").lower() or None
+    mandatory_marks = rules.get("mandatory_question_marks")
+    mandatory_remaining = (
+        max(0, mandatory_requested - int(mandatory_already_selected or 0))
+        if mandatory_requested is not None else None
+    )
+    if mandatory_requested is not None and (
+        mandatory_requested < 0 or mandatory_requested > int(exam.total_questions or 0)
+    ):
         raise ValueError("The mandatory question count must be between zero and the configured paper size.")
-    if mandatory_count and (mandatory_type not in {"MCQ", "multi_select", "short_answer", "long_answer", "image_upload"} or mandatory_difficulty not in {"easy", "medium", "hard"}):
-        raise ValueError("Choose a valid mandatory question type and difficulty before generating AI questions.")
-    if mandatory_count:
-        if rules.get("difficulty") and str(rules["difficulty"]).lower() != mandatory_difficulty:
-            raise ValueError("The mandatory difficulty conflicts with the examination's overall difficulty setting.")
-        difficulty_counts = rules.get("difficulty_counts") if isinstance(rules.get("difficulty_counts"), dict) else {}
-        if difficulty_counts and int(difficulty_counts.get(mandatory_difficulty, 0)) < mandatory_count:
-            raise ValueError("The configured difficulty distribution does not reserve enough places for the mandatory questions.")
-        type_counts = rules.get("question_type_counts") if isinstance(rules.get("question_type_counts"), dict) else {}
-        if type_counts and int(type_counts.get(mandatory_type, 0)) < mandatory_count:
-            raise ValueError("The configured question-type distribution does not reserve enough places for the mandatory questions.")
-        if rules.get("marks_mode") == "question_groups":
-            eligible_marks_groups = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
-            if mandatory_group not in eligible_marks_groups:
-                raise ValueError("The mandatory question type and difficulty must have configured marks in the examination settings.")
+    if mandatory_requested is not None and int(mandatory_already_selected or 0) > mandatory_requested:
+        raise ValueError("The selected mandatory Question Bank questions already exceed the requested mandatory count.")
+    if mandatory_type and mandatory_type not in {"MCQ", "multi_select", "short_answer", "long_answer", "image_upload"}:
+        raise ValueError("The mandatory question type is invalid.")
+    if mandatory_difficulty and mandatory_difficulty not in {"easy", "medium", "hard"}:
+        raise ValueError("The mandatory difficulty is invalid.")
+    if mandatory_marks not in (None, ""):
+        try:
+            mandatory_marks = float(mandatory_marks)
+        except (TypeError, ValueError):
+            raise ValueError("Mandatory question marks must be a positive number.")
+        if mandatory_marks <= 0:
+            raise ValueError("Mandatory question marks must be a positive number.")
 
     if group_counts:
-        configured_mandatory_group_count = int(group_counts.get(mandatory_group, 0)) if mandatory_count else 0
-        if mandatory_count and configured_mandatory_group_count < mandatory_count:
-            raise ValueError(
-                f"The examination question distribution must reserve at least {mandatory_count} question(s) for {mandatory_group}. Increase that group's count before generating AI questions."
-            )
         target_groups = {
             key: max(int(count) * 2, int(count))
             for key, count in group_counts.items()
@@ -136,12 +137,27 @@ def generate_exam_questions_from_text(exam, source_text: str) -> list[dict]:
             distribution_instruction += " Respect this difficulty distribution as eligibility guidance: " + json.dumps(rules["difficulty_counts"]) + "."
         if isinstance(rules.get("question_type_counts"), dict):
             distribution_instruction += " Respect these question types as eligibility guidance: " + json.dumps(rules["question_type_counts"]) + "."
-    if mandatory_count:
-        distribution_instruction += (
-            f" Include at least {mandatory_count} distinct questions in the mandatory group "
-            f"{mandatory_group}. These questions must be suitable as the fixed mandatory questions "
-            "that every student receives. The backend will reserve exactly the configured count."
-        )
+    if mandatory_enabled:
+        if mandatory_requested is None:
+            distribution_instruction += (
+                f" The Examiner has enabled mandatory questions but left their count unspecified. "
+                f"Choose an appropriate number from 1 up to {max(1, int(exam.total_questions or 1) - int(mandatory_already_selected or 0))}, "
+                "based on the examination size and source coverage. Mark those questions with is_mandatory=true; "
+                "mark all other questions false. "
+            )
+        elif mandatory_remaining:
+            distribution_instruction += (
+                f" Mark exactly {mandatory_remaining} generated questions with is_mandatory=true; "
+                "mark all other generated questions false. These complete the mandatory questions already selected manually. "
+            )
+        else:
+            distribution_instruction += " Mark every generated question is_mandatory=false because the required mandatory set is already selected manually. "
+        if mandatory_type:
+            distribution_instruction += f" Mandatory questions must use question_type={mandatory_type}. "
+        if mandatory_difficulty:
+            distribution_instruction += f" Mandatory questions must use difficulty={mandatory_difficulty}. "
+        if mandatory_marks is not None:
+            distribution_instruction += f" Mandatory questions must have exactly {mandatory_marks:g} marks. "
 
     prompt = f"""
 Create original examination questions using only the factual content in the supplied PDF text.
@@ -154,14 +170,14 @@ Supported difficulty levels: {json.dumps(difficulty_names)}
 {marks_instruction}
 
 Return one JSON object with a "questions" array. Each item must contain:
-question_text, question_type, difficulty, marks, expected_answer, model_answer_text, tags, options, correct_option_index, correct_option_indices.
+question_text, question_type, difficulty, marks, expected_answer, model_answer_text, tags, options, correct_option_index, correct_option_indices, is_mandatory (boolean).
 For MCQ, provide 4 options and one correct_option_index.
 For multi_select, provide 4 or more options and a non-empty correct_option_indices array.
 For short_answer and long_answer, provide expected_answer and model_answer_text; options may be an empty array.
 For image_upload, describe the image/task the student must submit in question_text and provide an expected_answer description.
 Do not create questions requiring facts absent from the PDF. Do not repeat questions. Keep wording clear and unambiguous.
 All answer keys must be supported by the PDF. Do not include explanations outside the JSON.
-For the mandatory group, generate at least the requested number of distinct questions with the exact configured type and difficulty. Do not substitute another type or difficulty.
+Only mark a question mandatory when it satisfies every specified mandatory constraint. Respect the requested mandatory count exactly when one is specified. Never mark an unrequested question mandatory.
 PDF TEXT:
 {source_text}
 """
