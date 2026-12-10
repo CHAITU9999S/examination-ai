@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, Response, status
 from pydantic import BaseModel, Field, ValidationError
 from PIL import Image
+from pypdf import PdfReader
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -185,10 +186,25 @@ async def upload_examiner_pdf_question_bank(
     if file.content_type not in {"application/pdf", "application/octet-stream"}:
         raise HTTPException(status_code=415, detail="The uploaded file must be a PDF.")
     contents = await file.read(15 * 1024 * 1024 + 1)
+    if not contents:
+        raise HTTPException(status_code=400, detail="The selected PDF file is empty.")
     if len(contents) > 15 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="PDF files must be 15 MB or smaller.")
     if not contents.startswith(b"%PDF-"):
         raise HTTPException(status_code=400, detail="The selected file is not a valid PDF.")
+
+    # Check that the file is a readable PDF, not merely a renamed file with a PDF header.
+    try:
+        pdf_reader = PdfReader(io.BytesIO(contents), strict=False)
+        if pdf_reader.is_encrypted:
+            raise HTTPException(status_code=400, detail="Password-protected PDFs are not supported. Upload an unlocked PDF.")
+        if len(pdf_reader.pages) < 1:
+            raise HTTPException(status_code=400, detail="The PDF must contain at least one page.")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=400, detail="The PDF is damaged or cannot be opened. Upload a valid, readable PDF.")
+
     original_filename = file.filename.replace(chr(92), "/").split("/")[-1][:255]
     row = ExaminerPDFQuestionBank(
         name=clean_name,
