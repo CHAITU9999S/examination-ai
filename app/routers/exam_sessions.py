@@ -490,10 +490,10 @@ def start_exam(
             detail="Exam has not started yet.",
         )
 
-    if exam_end and now > exam_end:
+    if exam_end and now >= exam_end:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Exam schedule has ended. New attempts must start by the scheduled end time.",
+            detail="Exam schedule has ended. New attempts must start before the scheduled end time.",
         )
 
     session = db.query(ExamSession).filter(
@@ -512,7 +512,7 @@ def start_exam(
             if not session.prestart_stage:
                 session.prestart_stage = "face_capture"
             if session.prestart_expires_at is None:
-                session.prestart_expires_at = exam_end + timedelta(seconds=137)
+                session.prestart_expires_at = exam_end
         try:
             get_or_create_session_question_ids(session, exam, db)
         except ValueError as error:
@@ -530,7 +530,7 @@ def start_exam(
             expires_at=None,
             status="not_started",
             prestart_stage="face_capture",
-            prestart_expires_at=exam_end + timedelta(seconds=137),
+            prestart_expires_at=exam_end,
             selected_question_ids=selected_ids,
             visited_question_ids=[],
         )
