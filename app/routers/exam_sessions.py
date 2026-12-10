@@ -114,9 +114,24 @@ def expire_session_if_needed(
     if session.status != "in_progress":
         return True
 
-    # A paused attempt retains its allocated duration. The schedule end
-    # prevents new attempts, but does not truncate a session that started on time.
+    # A paused attempt can resume only while the configured availability
+    # window remains open. Active, unpaused attempts keep their full duration.
     if session.is_paused:
+        exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
+        if exam_end is not None and now >= exam_end:
+            session.status = "expired"
+            session.exam_token_refresh_hash = None
+            db.add(ProctorEvent(
+                session_id=session.id,
+                event_type="pause_expired",
+                description="The paused examination expired because its availability window closed. The attempt can no longer be resumed.",
+                suspicion_points=0,
+                cumulative_suspicion_score=float(session.suspicion_score or 0),
+                created_at=now,
+            ))
+            db.commit()
+            db.refresh(session)
+            return True
         if get_remaining_seconds(session, now) == 0:
             session.status = "submitted"
             session.submitted_at = now
