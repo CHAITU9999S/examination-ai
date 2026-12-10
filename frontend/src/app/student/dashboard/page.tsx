@@ -9,6 +9,11 @@ import { authService } from "@/services/authService";
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TWELVE_HOURS = 12 * 60 * 60 * 1000;
 interface Student { id: number; full_name: string; email: string; role: string; }
+interface StudentPerformance {
+  assigned_examinations: number; available_examinations: number; upcoming_examinations: number;
+  completed_examinations: number; expired_examinations: number; published_results: number;
+  average_percentage: number | null; highest_percentage: number | null; total_obtained_marks: number;
+}
 interface QuestionGroup {
   difficulty: string; question_type: string; count: number;
   marks_per_question: number; negative_marks_per_question: number;
@@ -104,6 +109,7 @@ export default function StudentDashboardPage() {
   const router = useRouter();
   const [student, setStudent] = useState<Student | null>(null);
   const [exams, setExams] = useState<Exam[]>([]);
+  const [performance, setPerformance] = useState<StudentPerformance | null>(null);
   const [loading, setLoading] = useState(true);
   const [startingExamId, setStartingExamId] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -131,6 +137,7 @@ export default function StudentDashboardPage() {
       if (profile.role !== "student") { router.replace("/login"); return; }
       if (!Array.isArray(overview.examinations)) throw new Error("Unexpected examination data returned by the server.");
       setStudent(profile); setExams(overview.examinations);
+      setPerformance(overview.performance && typeof overview.performance === "object" ? overview.performance : null);
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to load dashboard."); }
     finally { setLoading(false); }
   }, [getHeaders, router]);
@@ -141,8 +148,8 @@ export default function StudentDashboardPage() {
   }
   const available = useMemo(() => sortByDate(exams.filter(exam => exam.category === "available"), "start_time", "asc"), [exams]);
   const upcoming = useMemo(() => sortByDate(exams.filter(exam => exam.category === "upcoming"), "start_time", "asc"), [exams]);
-  const completed = useMemo(() => sortByDate(exams.filter(exam => exam.category === "completed"), "submitted_at", "desc"), [exams]);
-  const expired = useMemo(() => sortByDate(exams.filter(exam => exam.category === "expired"), "end_time", "desc"), [exams]);
+  const completed = useMemo(() => sortByDate(exams.filter(exam => exam.category === "completed"), "start_time", "asc"), [exams]);
+  const expired = useMemo(() => sortByDate(exams.filter(exam => exam.category === "expired"), "start_time", "asc"), [exams]);
   async function startExam(exam: Exam) {
     if (startingExamId !== null) return;
     setError("");
@@ -204,6 +211,41 @@ export default function StudentDashboardPage() {
             {student && <div className="mt-5 rounded-xl border border-white/10 bg-slate-900/65 p-5"><p className="font-semibold">{student.full_name}</p><p className="mt-1 text-sm text-slate-400">{student.email}</p><p className="mt-1 text-xs capitalize text-blue-400">{student.role}</p></div>}
           </section>
           {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">{error}</div>}
+          <section className="mt-8">
+            <h2 className="eg-section-heading mb-4 mt-8">My Performance Overview</h2>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-2xl border border-cyan-400/20 bg-cyan-500/5 p-5">
+                <p className="text-sm text-cyan-200">Assigned examinations</p>
+                <p className="mt-2 text-3xl font-bold tabular-nums">{performance?.assigned_examinations ?? exams.length}</p>
+                <p className="mt-1 text-xs text-slate-400">All assigned schedules</p>
+              </div>
+              <div className="rounded-2xl border border-emerald-400/20 bg-emerald-500/5 p-5">
+                <p className="text-sm text-emerald-200">Published results</p>
+                <p className="mt-2 text-3xl font-bold tabular-nums">{performance?.published_results ?? exams.filter(exam => exam.result_published).length}</p>
+                <p className="mt-1 text-xs text-slate-400">Results available to you</p>
+              </div>
+              <div className="rounded-2xl border border-violet-400/20 bg-violet-500/5 p-5">
+                <p className="text-sm text-violet-200">Average percentage</p>
+                <p className="mt-2 text-3xl font-bold tabular-nums">{performance?.average_percentage == null ? "—" : performance.average_percentage.toFixed(2) + "%"}</p>
+                <p className="mt-1 text-xs text-slate-400">Published results only</p>
+              </div>
+              <div className="rounded-2xl border border-amber-400/20 bg-amber-500/5 p-5">
+                <p className="text-sm text-amber-200">Highest percentage</p>
+                <p className="mt-2 text-3xl font-bold tabular-nums">{performance?.highest_percentage == null ? "—" : performance.highest_percentage.toFixed(2) + "%"}</p>
+                <p className="mt-1 text-xs text-slate-400">Best published result</p>
+              </div>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-4">
+              {[
+                ["Available", performance?.available_examinations ?? available.length, "text-emerald-300"],
+                ["Upcoming", performance?.upcoming_examinations ?? upcoming.length, "text-sky-300"],
+                ["Completed", performance?.completed_examinations ?? completed.length, "text-violet-300"],
+                ["Expired", performance?.expired_examinations ?? expired.length, "text-amber-300"],
+              ].map(([label, count, color]) => <div key={label} className="rounded-xl border border-white/10 bg-slate-900 px-4 py-3">
+                <p className="text-sm text-slate-400">{label}</p><p className={"mt-1 text-2xl font-bold " + color}>{count}</p>
+              </div>)}
+            </div>
+          </section>
           <section className="mt-8">
             <h2 className="eg-section-heading mb-4 mt-8">My Examination Schedule</h2>
             <div className="grid gap-4 sm:grid-cols-2">
