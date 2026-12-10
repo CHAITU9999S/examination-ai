@@ -139,7 +139,10 @@ async def generate_questions_from_exam_pdfs(
 
         rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
         group_counts = rules.get("group_counts") if isinstance(rules.get("group_counts"), dict) else None
-        allowed_groups = set(group_counts) if group_counts else None
+        allowed_groups = {key for key, count in group_counts.items() if int(count) > 0} if group_counts else None
+        if allowed_groups is None and rules.get("marks_mode") == "question_groups":
+            marks_groups = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
+            allowed_groups = {key for key, value in marks_groups.items() if isinstance(value, (int, float)) and value > 0}
         if rules.get("difficulty") and not rules.get("difficulty_counts") and not rules.get("question_type_counts"):
             allowed_difficulty = str(rules["difficulty"]).lower()
         else:
@@ -161,9 +164,21 @@ async def generate_questions_from_exam_pdfs(
                 raise HTTPException(status_code=502, detail="AI returned a question outside the examination's configured type/difficulty groups.")
             if allowed_difficulty and difficulty != allowed_difficulty:
                 raise HTTPException(status_code=502, detail="AI returned a question outside the configured difficulty.")
-            options = item.get("options") if isinstance(item.get("options"), list) else []
+            if isinstance(rules.get("difficulty_counts"), dict) and difficulty not in rules["difficulty_counts"]:
+                raise HTTPException(status_code=502, detail="AI returned a question outside the configured difficulty distribution.")
+            if isinstance(rules.get("question_type_counts"), dict) and q_type not in rules["question_type_counts"]:
+                raise HTTPException(status_code=502, detail="AI returned a question outside the configured question-type distribution.")
+            if rules.get("marks_mode") == "question_groups" and group_key not in (rules.get("marks_by_group") or {}):
+                raise HTTPException(status_code=502, detail="AI returned a question without configured marks for its type/difficulty group.")
+            raw_options = item.get("options") if isinstance(item.get("options"), list) else []
+            if any(not isinstance(option, str) or not option.strip() for option in raw_options):
+                raise HTTPException(status_code=502, detail="AI returned invalid answer options.")
+            options = [option.strip() for option in raw_options]
             marks_by_group = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
-            marks = float(marks_by_group.get(group_key, item.get("marks", 1)))
+            try:
+                marks = float(marks_by_group.get(group_key, item.get("marks", 1)))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=502, detail="AI returned invalid question marks.")
             if rules.get("marks_mode") == "total" and exam.total_marks is not None:
                 marks = round(float(exam.total_marks) / int(exam.total_questions), 2)
             try:
