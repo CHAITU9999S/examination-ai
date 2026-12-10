@@ -508,7 +508,7 @@ def start_exam(
     if exam_end and now >= exam_end:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Exam schedule has ended. New attempts must start before the scheduled end time.",
+            detail="Exam schedule has ended.",
         )
 
     session = db.query(ExamSession).filter(
