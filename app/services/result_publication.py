@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta
 
 from app.models import Exam, ExamAssignment, ExamSession, Result
+from app.services.exam_config import normalize_to_naive_utc
 
 
 COMPLETED_SESSION_STATUSES = {"submitted", "auto_submitted"}
@@ -10,9 +11,10 @@ COMPLETED_SESSION_STATUSES = {"submitted", "auto_submitted"}
 
 def result_publication_deadline(exam: Exam):
     """Return the common publication instant: schedule end plus exam duration."""
-    if exam.end_time is None or exam.duration_minutes is None:
+    end_time = normalize_to_naive_utc(exam.end_time)
+    if end_time is None or exam.duration_minutes is None:
         return None
-    return exam.end_time + timedelta(minutes=int(exam.duration_minutes))
+    return end_time + timedelta(minutes=int(exam.duration_minutes))
 
 
 def _is_integrity_disqualified(session: ExamSession) -> bool:
