@@ -767,7 +767,7 @@ export default function ExaminerGradingPage() {
                     <button type="button" onClick={() => openAnswer(answer)} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10">Review / Revise</button>
                     {!answer.result_published && (
                       <button type="button" onClick={() => void publishSessionResult(answer.session_id)} disabled={publishingSessionId === answer.session_id} className="rounded-lg bg-green-600 px-4 py-2 text-xs font-semibold text-white hover:bg-green-500 disabled:opacity-50">
-                        {publishingSessionId === answer.session_id ? "Publishing..." : "Publish Result"}
+                        {publishingSessionId === answer.session_id ? "Publishing..." : "Check Group Release"}
                       </button>
                     )}
                   </div>
