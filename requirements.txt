@@ -23,6 +23,7 @@ apscheduler==3.11.0
 # Image processing and OCR support
 Pillow==11.2.1
 pypdf==5.6.1
+pypdfium2==4.30.0
 pytesseract==0.3.13
 
 # AI integration
