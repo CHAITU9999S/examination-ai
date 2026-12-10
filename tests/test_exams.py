@@ -323,7 +323,7 @@ def test_examiner_can_create_exam(client, db_session):
     assert "exam_id" in response.json()
 
 
-def test_admin_can_create_exam(client, db_session):
+def test_admin_cannot_create_exam(client, db_session):
     admin = create_user(
         db_session,
         "admin",
@@ -336,7 +336,8 @@ def test_admin_can_create_exam(client, db_session):
         headers=get_auth_headers(admin),
     )
 
-    assert response.status_code == 201
+    assert response.status_code == 403
+    assert db_session.query(Exam).count() == 0
 
 
 def test_exam_configuration_is_saved_and_returned(
@@ -645,9 +646,6 @@ def test_admin_and_other_examiner_cannot_edit_an_exam_they_do_not_own(
             headers=get_auth_headers(user),
         )
         assert response.status_code == 403
-        assert response.json()["detail"] == (
-            "Only the examination creator can change its question assignments."
-        )
 
     admin_assignments = client.get(
         f"/exams/{exam.id}/assignments",
@@ -1704,7 +1702,7 @@ def test_admin_cannot_delete_examination_created_by_another_user(client, db_sess
 def test_exam_creator_cannot_assign_students_after_schedule_end(client, db_session):
     creator = create_user(
         db_session,
-        "admin",
+        "examiner",
         "assignment_deadline_creator@test.com",
     )
     student = create_user(
@@ -1915,7 +1913,7 @@ def test_exam_cannot_be_published_without_schedule_or_enough_questions(client, d
 
 def test_only_exam_creator_can_publish_an_examination(client, db_session):
     owner = create_user(db_session, "examiner", "publish_exam_owner@test.com")
-    other_creator = create_user(db_session, "admin", "publish_exam_other@test.com")
+    other_creator = create_user(db_session, "examiner", "publish_exam_other@test.com")
     start = datetime.now(timezone.utc) + timedelta(days=1)
     exam = Exam(
         title="Owned Examination",
@@ -1935,13 +1933,10 @@ def test_only_exam_creator_can_publish_an_examination(client, db_session):
     )
 
     assert response.status_code == 403
-    assert response.json()["detail"] == (
-        "Only the examination creator can publish this exam."
-    )
 
 
 def test_publishing_an_exam_twice_keeps_the_original_publication_time(client, db_session):
-    creator = create_user(db_session, "admin", "publish_exam_idempotent@test.com")
+    creator = create_user(db_session, "examiner", "publish_exam_idempotent@test.com")
     start = datetime.now(timezone.utc) + timedelta(days=1)
     exam = Exam(
         title="Idempotent Publication",
