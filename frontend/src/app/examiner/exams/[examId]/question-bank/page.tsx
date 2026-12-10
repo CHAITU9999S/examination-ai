@@ -1064,7 +1064,7 @@ export default function ExamQuestionBankPage() {
             <div>
               <h2 className="text-xl font-semibold">Current Question Bank</h2>
               <p className="mt-1 text-sm text-slate-400">{questions.length} question(s)</p>
-              {Number(examConfig?.selection_rules?.mandatory_question_count || 0) > 0 && <p className="mt-2 text-xs text-amber-200">Selected {questions.filter((question) => question.is_mandatory).length} of {Number(examConfig?.selection_rules?.mandatory_question_count)} required mandatory questions · {String(examConfig?.selection_rules?.mandatory_question_type)} · {String(examConfig?.selection_rules?.mandatory_question_difficulty)}.</p>}
+              {Number(examConfig?.selection_rules?.mandatory_question_count || 0) > 0 && <p className="mt-2 text-xs text-amber-200">Selected {questions.filter((question) => question.is_mandatory).length} of {Number(examConfig?.selection_rules?.mandatory_question_count)} required mandatory questions · {String(examConfig?.selection_rules?.mandatory_question_type)} · {String(examConfig?.selection_rules?.mandatory_question_difficulty)}. Select only questions matching these conditions.</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {configMarksMode === "total" && <button type="button" onClick={() => void saveQuestionMarks()} disabled={working || questionMarksLocked} className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Save Individual Question Marks</button>}
@@ -1095,10 +1095,10 @@ export default function ExamQuestionBankPage() {
                     <button onClick={() => removeQuestion(question.question_id)} disabled={working} className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-40">Remove from Bank</button>
                   </div>
                   <div className="mt-4 flex flex-wrap items-center gap-3">
-                    {Number(examConfig?.selection_rules?.mandatory_question_count || 0) > 0 && question.question_type === String(examConfig?.selection_rules?.mandatory_question_type || "MCQ") && question.difficulty === String(examConfig?.selection_rules?.mandatory_question_difficulty || "medium") && (
+                    {Number(examConfig?.selection_rules?.mandatory_question_count || 0) > 0 && (question.is_mandatory || (question.question_type === String(examConfig?.selection_rules?.mandatory_question_type || "MCQ") && question.difficulty === String(examConfig?.selection_rules?.mandatory_question_difficulty || "medium"))) && (
                       <label className="flex items-center gap-2 text-xs font-semibold text-amber-200">
                         <input type="checkbox" checked={Boolean(question.is_mandatory)} onChange={(event) => void toggleMandatoryQuestion(question.question_id, event.target.checked)} disabled={working || !examConfig?.can_edit || (!question.is_mandatory && questions.filter((item) => item.is_mandatory).length >= Number(examConfig?.selection_rules?.mandatory_question_count || 0))} />
-                        Mandatory — include in every student's paper
+                        {question.is_mandatory ? "Mandatory — included in every student's paper" : "Select as a mandatory question"}
                       </label>
                     )}
                     <label className="text-xs text-slate-400">
