@@ -9,7 +9,7 @@ import AdminSectionNavigation from "../../../../../components/AdminSectionNaviga
 const API_URL=process.env.NEXT_PUBLIC_API_URL||"http://localhost:8000";
 type Attempt={assignment_id:number;exam_id:number;exam_title:string;exam_subject?:string|null;exam_start_time?:string|null;exam_end_time?:string|null;creator_name?:string|null;session_id?:number|null;session_status?:string;status_label:string;is_taken:boolean;total_questions:number;obtained_marks?:number|null;total_marks?:number|null;percentage?:number|null;grade?:string|null;result_published:boolean;marks_status:string};
 type Student={student_id:number;student_name:string;student_email:string;attempts:Attempt[]};
-type UnblockRecord={id:number;session_id:number;status:string;activity_type:string;reason:string;decision_reason?:string|null;created_at?:string|null;decided_at?:string|null;creator_name?:string|null};
+type UnblockRecord={id:number;session_id:number;exam_id:number;student_id:number;status:string;activity_type:string;reason:string;decision_reason?:string|null;created_at?:string|null;decided_at?:string|null;creator_name?:string|null};
 function date(v?:string|null){return formatISTDateTime(v,"Not available");}
 export default function TrackStudentExamPage(){
  const p=useParams<{studentId:string;examId:string}>(),router=useRouter(),studentId=Number(p.studentId),examId=Number(p.examId);
