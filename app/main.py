@@ -18,6 +18,7 @@ from app.routers import (
     grading,
     results,
     unblock_requests,
+    exam_sources,
 )
 from app.services.exam_scheduler import (
     start_exam_scheduler,
@@ -151,6 +152,7 @@ app.include_router(admin.router)
 app.include_router(questions.router)
 app.include_router(question_banks.router)
 app.include_router(exams.router)
+app.include_router(exam_sources.router)
 app.include_router(exam_sessions.router)
 app.include_router(answers.router)
 app.include_router(answers.legacy_router)

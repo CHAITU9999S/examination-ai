@@ -374,10 +374,35 @@ def generate_session_question_ids(
         len(questions),
     )
 
-    question_ids = [
-        question.id
-        for question in questions
-    ]
+    mandatory_ids = {
+        row[0] for row in db.query(ExamQuestion.question_id).filter(
+            ExamQuestion.exam_id == exam.id,
+            ExamQuestion.is_mandatory.is_(True),
+        ).all()
+    }
+    mandatory_questions = [question for question in questions if question.id in mandatory_ids]
+    required_mandatory_count = int(rules.get("mandatory_question_count") or (1 if rules.get("mandatory_questions_enabled") else 0))
+    if len(mandatory_questions) != required_mandatory_count:
+        raise ValueError(f"Select exactly {required_mandatory_count} mandatory question(s) before students start.")
+    required_mandatory_type = rules.get("mandatory_question_type")
+    required_mandatory_difficulty = rules.get("mandatory_question_difficulty")
+    for mandatory_question in mandatory_questions:
+        actual_type = _enum_value(mandatory_question.question_type)
+        actual_difficulty = _enum_value(mandatory_question.difficulty)
+        if required_mandatory_type and actual_type != required_mandatory_type:
+            raise ValueError(f"Every mandatory question must be of type {required_mandatory_type}.")
+        if required_mandatory_difficulty and actual_difficulty != required_mandatory_difficulty:
+            raise ValueError(f"Every mandatory question must have {required_mandatory_difficulty} difficulty.")
+    if len(mandatory_questions) > question_count:
+        raise ValueError("The number of mandatory questions cannot exceed the configured paper size.")
+
+    optional_questions = [question for question in questions if question.id not in mandatory_ids]
+    remaining_count = question_count - len(mandatory_questions)
+    if remaining_count > len(optional_questions):
+        raise ValueError("Not enough non-mandatory questions are available to complete every student's paper.")
+
+    question_ids = [question.id for question in questions]
+    optional_question_ids = [question.id for question in optional_questions]
 
     question_details = {
         question.id: {
@@ -386,9 +411,54 @@ def generate_session_question_ids(
         }
         for question in questions
     }
+    optional_question_details = {
+        question.id: question_details[question.id] for question in optional_questions
+    }
 
     difficulty_counts = rules.get("difficulty_counts")
     question_type_counts = rules.get("question_type_counts")
+
+    # Mandatory questions are reserved for every student. Random selection
+    # applies only to the remaining places in the paper.
+    mandatory_marks = 0.0
+    individual_marks = rules.get("question_marks") if isinstance(rules.get("question_marks"), dict) else {}
+    configured_marks = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
+    mandatory_counts = {}
+    for question in mandatory_questions:
+        q_type = _enum_value(question.question_type)
+        difficulty = _enum_value(question.difficulty)
+        group_key = f"{difficulty}|{q_type}"
+        mandatory_counts[group_key] = mandatory_counts.get(group_key, 0) + 1
+        mandatory_marks += float(individual_marks.get(str(question.id), configured_marks.get(group_key, question.marks or 0)))
+
+    requested_group_counts = rules.get("group_counts")
+    remaining_group_counts = None
+    remaining_difficulty_counts = None
+    remaining_type_counts = None
+    if not requested_group_counts:
+        if isinstance(difficulty_counts, dict):
+            remaining_difficulty_counts = dict(difficulty_counts)
+            for question in mandatory_questions:
+                difficulty = _enum_value(question.difficulty)
+                if difficulty not in remaining_difficulty_counts or remaining_difficulty_counts[difficulty] <= 0:
+                    raise ValueError("A mandatory question is outside the configured difficulty distribution.")
+                remaining_difficulty_counts[difficulty] -= 1
+        if isinstance(question_type_counts, dict):
+            remaining_type_counts = dict(question_type_counts)
+            for question in mandatory_questions:
+                question_type = _enum_value(question.question_type)
+                if question_type not in remaining_type_counts or remaining_type_counts[question_type] <= 0:
+                    raise ValueError("A mandatory question is outside the configured question-type distribution.")
+                remaining_type_counts[question_type] -= 1
+    if requested_group_counts:
+        remaining_group_counts = {}
+        for group, required in requested_group_counts.items():
+            left = int(required) - mandatory_counts.get(group, 0)
+            if left < 0:
+                raise ValueError("Mandatory questions exceed the configured count for " + group + ".")
+            remaining_group_counts[group] = left
+        if sum(remaining_group_counts.values()) != remaining_count:
+            raise ValueError("Mandatory questions do not match the configured type/difficulty question counts.")
 
     # Give each student a different question set whenever the pool allows it.
     # When question-order randomization is disabled, retain the exam's configured
@@ -412,17 +482,15 @@ def generate_session_question_ids(
     # distribution: the creator did not request one.
     group_counts = rules.get("group_counts")
 
-    total_combinations = math.comb(len(question_ids), question_count)
-    if group_counts:
+    total_combinations = math.comb(len(optional_question_ids), remaining_count) if remaining_count else 1
+    if remaining_group_counts is not None:
         available_by_group = {}
-        for question_id in question_ids:
-            details = question_details.get(question_id) or {}
-            difficulty = _enum_value(details.get("difficulty"))
-            question_type = _enum_value(details.get("question_type"))
-            key = f"{difficulty}|{question_type}"
+        for question_id in optional_question_ids:
+            details = optional_question_details.get(question_id) or {}
+            key = f"{_enum_value(details.get('difficulty'))}|{_enum_value(details.get('question_type'))}"
             available_by_group[key] = available_by_group.get(key, 0) + 1
         total_combinations = 1
-        for group, required in group_counts.items():
+        for group, required in remaining_group_counts.items():
             available = available_by_group.get(group, 0)
             if required > available:
                 total_combinations = 0
@@ -430,29 +498,39 @@ def generate_session_question_ids(
             total_combinations *= math.comb(available, required)
 
     def build_candidate(seed_salt):
+        if remaining_count == 0:
+            if exam.total_marks is not None and not math.isclose(mandatory_marks, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
+                raise ValueError("Mandatory question marks do not equal the configured Total Marks.")
+            return [question.id for question in mandatory_questions]
         if exam.total_marks is not None:
-            return _generate_exact_marks_selection(
-                questions=questions,
-                number_of_questions=question_count,
-                total_marks=exam.total_marks,
+            optional_ids = _generate_exact_marks_selection(
+                questions=optional_questions,
+                number_of_questions=remaining_count,
+                total_marks=float(exam.total_marks) - mandatory_marks,
                 seed=f"{exam.id}-{student_id}-{seed_salt}",
-                group_counts=group_counts,
+                group_counts=remaining_group_counts,
                 marks_by_group=rules.get("marks_by_group"),
                 question_marks=rules.get("question_marks"),
                 randomize=exam.randomize_questions is not False,
             )
-        return generate_paper(
-            question_ids=question_ids,
-            student_id=student_id,
-            exam_id=exam.id,
-            number_of_questions=question_count,
-            question_details=question_details,
-            difficulty_counts=difficulty_counts,
-            question_type_counts=question_type_counts,
-            group_counts=group_counts,
-            randomize=exam.randomize_questions is not False,
-            seed_salt=seed_salt,
-        )
+        else:
+            optional_ids = generate_paper(
+                question_ids=optional_question_ids,
+                student_id=student_id,
+                exam_id=exam.id,
+                number_of_questions=remaining_count,
+                question_details=optional_question_details,
+                difficulty_counts=None if remaining_group_counts is not None else remaining_difficulty_counts,
+                question_type_counts=None if remaining_group_counts is not None else remaining_type_counts,
+                group_counts=remaining_group_counts,
+                randomize=exam.randomize_questions is not False,
+                seed_salt=seed_salt,
+            )
+        combined = [question.id for question in mandatory_questions] + optional_ids
+        if exam.randomize_questions is not False:
+            import random
+            random.Random(f"{exam.id}-{student_id}-{seed_salt}-order").shuffle(combined)
+        return combined
 
     selected_ids = None
     # Try many deterministic seeds to find an unused valid paper.

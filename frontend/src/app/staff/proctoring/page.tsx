@@ -51,12 +51,35 @@ interface FlaggedSession {
   event_counts: Record<string, number>;
   events: ProctorEvent[];
   webcam_snapshots_available?: boolean;
+  flagged_types?: string[];
+  block_history?: Array<{
+    request_id: number;
+    activity_type: string;
+    block_reason: string;
+    status: string;
+    unblock_reason?: string | null;
+    unblocked_by?: string | null;
+    blocked_at?: string | null;
+    unblocked_at?: string | null;
+  }>;
 }
 
 function formatDate(value?: string | null) {
   if (!value) return "—";
   return formatISTDateTime(value, "—");
 }
+
+const flaggedCategories = [
+  { id: "all", label: "All Flagged Sessions" },
+  { id: "examination_blocking", label: "Examination Blocking" },
+  { id: "tab_switching", label: "Tab Switching" },
+  { id: "face_not_detected", label: "Face Not Detected" },
+  { id: "multiple_faces", label: "Multiple Faces" },
+  { id: "gaze_away", label: "Gaze Away" },
+  { id: "suspicious_head_movement", label: "Head Movement" },
+  { id: "webcam_issues", label: "Webcam Issues" },
+  { id: "other_suspicious_activity", label: "Other Suspicious Activity" },
+];
 
 export default function StaffProctoringReviewPage() {
   const router = useRouter();
@@ -65,6 +88,7 @@ export default function StaffProctoringReviewPage() {
   const [sessions, setSessions] = useState<FlaggedSession[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState("newest");
+  const [activeCategory, setActiveCategory] = useState("all");
   const [selected, setSelected] = useState<FlaggedSession | null>(null);
   const [analytics, setAnalytics] = useState<CohortAnalytics | null>(null);
   const [analyticsError, setAnalyticsError] = useState("");
@@ -114,7 +138,12 @@ export default function StaffProctoringReviewPage() {
         const historyResponse = await fetch(`${API_URL}/exam-sessions/${requestedSessionId}/proctoring/history`, { headers, cache: "no-store" });
         const historyData = await historyResponse.json().catch(() => ({}));
         if (!historyResponse.ok) throw new Error(historyData.detail || "Unable to load this student's proctoring details.");
-        setSelected(historyData as FlaggedSession);
+        const listSession = list.find((item: FlaggedSession) => item.session_id === Number(requestedSessionId));
+        setSelected({
+          ...(historyData as FlaggedSession),
+          flagged_types: listSession?.flagged_types || [],
+          block_history: listSession?.block_history || [],
+        });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load proctoring review.");
@@ -215,7 +244,15 @@ export default function StaffProctoringReviewPage() {
     });
   }
 
+  const categoryCounts = flaggedCategories.map((category) => ({
+    ...category,
+    count: category.id === "all"
+      ? sessions.length
+      : sessions.filter((session) => (session.flagged_types || []).includes(category.id)).length,
+  }));
+
   const visibleSessions = [...sessions]
+    .filter((session) => activeCategory === "all" || (session.flagged_types || []).includes(activeCategory))
     .filter((session) => !searchTerm.trim() || [session.exam_title, session.student_name, session.session_id].some((value) => String(value || "").toLowerCase().includes(searchTerm.trim().toLowerCase())))
     .sort((a, b) => {
       if (sortBy === "student") return a.student_name.localeCompare(b.student_name);
@@ -233,7 +270,7 @@ export default function StaffProctoringReviewPage() {
             <Link href={dashboardHref} className="text-2xl font-bold">
               ExamGuard <span className="text-blue-400">AI</span>
             </Link>
-            <p className="mt-1 text-sm text-slate-400">{dashboardHref === "/admin/dashboard" ? "Admin" : "Examiner"} / Proctoring Review</p>
+            <p className="mt-1 text-sm text-slate-400">{dashboardHref === "/admin/dashboard" ? "Admin" : "Examiner"} / Flagged Sessions</p>
           </div>
           <AdminSectionNavigation
             previousHref={requestedReturnTo && (requestedReturnTo.startsWith("/admin/exams/") || requestedReturnTo.startsWith("/staff/manage-exams/")) ? requestedReturnTo : dashboardHref === "/admin/dashboard" ? "/admin/sections/examinations" : "/examiner/dashboard"}
@@ -246,9 +283,9 @@ export default function StaffProctoringReviewPage() {
       <div className="mx-auto max-w-7xl px-6 py-10">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold">Examination Sessions for Review</h1>
+            <h1 className="text-3xl font-bold">Flagged Examination Sessions</h1>
             <p className="mt-2 text-slate-400">
-              Review server-recorded events, suspicion scores, and limited event-triggered evidence snapshots where available.
+              Review suspicious examination activity by category, including blocking decisions, tab switching, camera and face events.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -267,7 +304,22 @@ export default function StaffProctoringReviewPage() {
 
         {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">{error}</div>}
 
-        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <section aria-label="Flagged session categories" className="mt-7 flex flex-wrap gap-2">
+          {categoryCounts.map((category) => (
+            <button
+              key={category.id}
+              type="button"
+              onClick={() => setActiveCategory(category.id)}
+              aria-pressed={activeCategory === category.id}
+              className={`rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${activeCategory === category.id ? "border-cyan-300 bg-cyan-500/15 text-cyan-100" : "border-white/10 bg-slate-900 text-slate-300 hover:border-white/25"}`}
+            >
+              {category.label}
+              <span className="ml-2 rounded-full bg-slate-950/70 px-2 py-0.5 text-xs tabular-nums">{category.count}</span>
+            </button>
+          ))}
+        </section>
+
+        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
           <section className="space-y-3">
             {loading ? (
               <p className="py-10 text-center text-slate-400">Loading sessions for review...</p>
@@ -288,7 +340,11 @@ export default function StaffProctoringReviewPage() {
                     });
                     const detail = await detailResponse.json().catch(() => ({}));
                     if (!detailResponse.ok) throw new Error(detail.detail || "Unable to load the complete proctoring history.");
-                    setSelected(detail as FlaggedSession);
+                    setSelected({
+                      ...(detail as FlaggedSession),
+                      flagged_types: session.flagged_types || [],
+                      block_history: session.block_history || [],
+                    });
                   } catch (err) {
                     setError(err instanceof Error ? err.message : "Unable to load the complete proctoring history.");
                   }
@@ -301,6 +357,13 @@ export default function StaffProctoringReviewPage() {
                     <p className="mt-1 text-sm text-slate-400">{session.student_name}</p>
                     <p className="mt-1 text-xs text-slate-400">Created by: {session.creator_name || "Unknown"} · Assigned by: {session.assigned_by_name || "Unknown"}</p>
                     <p className="mt-1 text-xs text-slate-500">Session #{session.session_id} · {session.session_status}</p>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {(session.flagged_types || []).map((type) => (
+                        <span key={type} className="rounded-full border border-rose-400/20 bg-rose-500/10 px-2.5 py-1 text-[10px] font-semibold text-rose-200">
+                          {flaggedCategories.find((category) => category.id === type)?.label || type.replaceAll("_", " ")}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                   <span className="rounded-full bg-red-500/10 px-3 py-1 text-xs font-semibold text-red-300">
                     {session.suspicion_score.toFixed(0)} / 100
@@ -312,7 +375,7 @@ export default function StaffProctoringReviewPage() {
 
           <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
             {!selected ? (
-              <p className="py-10 text-center text-slate-400">Select a session to review its proctoring events.</p>
+              <p className="py-10 text-center text-slate-400">Select a flagged session to review its activity, block history, and proctoring evidence.</p>
             ) : (
               <>
                 <h2 className="text-xl font-bold">{selected.exam_title}</h2>
@@ -370,6 +433,32 @@ export default function StaffProctoringReviewPage() {
                   <p>Submitted: {formatDate(selected.submitted_at)}</p>
                   <p>Automatic tab-switch flag: {selected.auto_flagged ? "Yes" : "No"}</p>
                 </div>
+                <section aria-labelledby="blocking-history-heading" className="mt-7 rounded-xl border border-rose-400/25 bg-rose-500/[0.06] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 id="blocking-history-heading" className="font-semibold text-rose-100">Examination Blocking &amp; Unblocking History</h3>
+                      <p className="mt-1 text-xs text-slate-400">The recorded reason for each block and the reason entered by the person who made the unblock decision.</p>
+                    </div>
+                    <span className="rounded-full bg-slate-800 px-3 py-1 text-xs text-slate-200">{selected.block_history?.length || 0} record(s)</span>
+                  </div>
+                  {!selected.block_history?.length ? (
+                    <p className="mt-3 text-sm text-slate-400">No examination block or unblock records were found for this session.</p>
+                  ) : (
+                    <div className="mt-3 space-y-3">
+                      {selected.block_history.map((block) => (
+                        <article key={block.request_id} className="rounded-lg border border-white/10 bg-slate-900/80 p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-semibold capitalize">{block.activity_type.replaceAll("_", " ")}</p>
+                            <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-200">{block.status.replaceAll("_", " ")}</span>
+                          </div>
+                          <p className="mt-3 text-sm text-slate-300"><span className="font-semibold text-rose-200">Why it was blocked:</span> {block.block_reason || "No block reason was recorded."}</p>
+                          <p className="mt-2 text-sm text-slate-300"><span className="font-semibold text-emerald-200">Unblocker's reason:</span> {block.unblock_reason || "No unblock reason was provided or recorded."}</p>
+                          <p className="mt-3 text-xs text-slate-500">Blocked: {formatDate(block.blocked_at)} · Decision: {formatDate(block.unblocked_at)}{block.unblocked_by ? ` · Decided by: ${block.unblocked_by}` : ""}</p>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </section>
                 <section aria-labelledby="proctoring-pause-history-heading" className="mt-7 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>

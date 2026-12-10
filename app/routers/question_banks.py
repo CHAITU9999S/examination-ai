@@ -1,9 +1,10 @@
 import io
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, Response, status
 from pydantic import BaseModel, Field, ValidationError
 from PIL import Image
+from pypdf import PdfReader
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import require_role
 from app.models import Question, Option, ExamQuestion, ExamSession, Answer, Exam, User, AdminActivityLog
-from app.question_bank_models import QuestionCollection, QuestionCollectionItem
+from app.question_bank_models import QuestionCollection, QuestionCollectionItem, ExaminerPDFQuestionBank
 from app.schemas import QuestionCreate
 from app.services.question_validation import validate_question
 from app.services.ocr_service import validate_image_bytes
@@ -62,7 +63,7 @@ def _ensure_exam_bank_not_started(exam: Exam):
 def create_question_bank(
     data: QuestionBankCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     if not data.name.strip():
         raise HTTPException(status_code=400, detail="Enter a question bank name.")
@@ -128,7 +129,7 @@ def browse_question_banks(
     current_user=Depends(require_role("admin", "examiner")),
 ):
     """Show every Admin and Examiner question bank in read-only browsing."""
-    rows = db.query(QuestionCollection, User).join(
+    rows = db.query(QuestionCollection, User).outerjoin(
         User, User.id == QuestionCollection.created_by
     ).order_by(QuestionCollection.created_at.desc(), QuestionCollection.id.desc()).all()
     return [_serialize_question_bank(db, bank, owner) for bank, owner in rows]
@@ -146,12 +147,132 @@ def list_question_banks(
     return [_serialize_question_bank(db, bank, current_user) for bank in banks]
 
 
+
+
+@router.get("/pdf")
+def list_examiner_pdf_question_banks(
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    """List only PDF question-bank files uploaded by the signed-in examiner."""
+    rows = db.query(ExaminerPDFQuestionBank).filter(
+        ExaminerPDFQuestionBank.created_by == current_user.id
+    ).order_by(
+        ExaminerPDFQuestionBank.created_at.desc(),
+        ExaminerPDFQuestionBank.id.desc(),
+    ).all()
+    return [{
+        "id": row.id,
+        "name": row.name,
+        "original_filename": row.original_filename,
+        "created_at": row.created_at,
+        "size_bytes": len(row.file_data),
+    } for row in rows]
+
+
+@router.post("/pdf", status_code=status.HTTP_201_CREATED)
+async def upload_examiner_pdf_question_bank(
+    name: str = Form(..., min_length=1, max_length=150),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    """Save a named PDF upload, owned by the signed-in examiner."""
+    clean_name = name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Enter a name for this PDF question bank.")
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=415, detail="Upload a PDF file.")
+    if file.content_type not in {"application/pdf", "application/octet-stream"}:
+        raise HTTPException(status_code=415, detail="The uploaded file must be a PDF.")
+    contents = await file.read(15 * 1024 * 1024 + 1)
+    if not contents:
+        raise HTTPException(status_code=400, detail="The selected PDF file is empty.")
+    if len(contents) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDF files must be 15 MB or smaller.")
+    if not contents.startswith(b"%PDF-"):
+        raise HTTPException(status_code=400, detail="The selected file is not a valid PDF.")
+
+    # Check that the file is a readable PDF, not merely a renamed file with a PDF header.
+    try:
+        pdf_reader = PdfReader(io.BytesIO(contents), strict=False)
+        if pdf_reader.is_encrypted:
+            raise HTTPException(status_code=400, detail="Password-protected PDFs are not supported. Upload an unlocked PDF.")
+        if len(pdf_reader.pages) < 1:
+            raise HTTPException(status_code=400, detail="The PDF must contain at least one page.")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=400, detail="The PDF is damaged or cannot be opened. Upload a valid, readable PDF.")
+
+    original_filename = file.filename.replace(chr(92), "/").split("/")[-1][:255]
+    row = ExaminerPDFQuestionBank(
+        name=clean_name,
+        original_filename=original_filename,
+        content_type="application/pdf",
+        file_data=contents,
+        created_by=current_user.id,
+    )
+    db.add(row)
+    db.flush()
+    db.add(AdminActivityLog(
+        actor_user_id=current_user.id,
+        action="pdf_question_bank_uploaded",
+        details={"pdf_bank_id": row.id, "pdf_bank_name": row.name, "filename": original_filename},
+    ))
+    db.commit()
+    db.refresh(row)
+    return {"message": "PDF question bank uploaded.", "pdf_bank_id": row.id}
+
+
+@router.get("/pdf/{pdf_bank_id}/download")
+def download_examiner_pdf_question_bank(
+    pdf_bank_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    row = db.query(ExaminerPDFQuestionBank).filter(
+        ExaminerPDFQuestionBank.id == pdf_bank_id,
+        ExaminerPDFQuestionBank.created_by == current_user.id,
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="PDF question bank not found.")
+    safe_filename = row.original_filename.replace('"', "").replace(chr(13), "").replace(chr(10), "")
+    return Response(
+        content=row.file_data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{safe_filename}"'},
+    )
+
+
+@router.delete("/pdf/{pdf_bank_id}")
+def delete_examiner_pdf_question_bank(
+    pdf_bank_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    row = db.query(ExaminerPDFQuestionBank).filter(
+        ExaminerPDFQuestionBank.id == pdf_bank_id,
+        ExaminerPDFQuestionBank.created_by == current_user.id,
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="PDF question bank not found.")
+    db.add(AdminActivityLog(
+        actor_user_id=current_user.id,
+        action="pdf_question_bank_deleted",
+        details={"pdf_bank_id": row.id, "pdf_bank_name": row.name},
+    ))
+    db.delete(row)
+    db.commit()
+    return {"message": "PDF question bank deleted."}
+
+
 @router.patch("/{bank_id}")
 def update_question_bank(
     bank_id: int,
     data: QuestionBankCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     if not data.name.strip():
@@ -168,7 +289,7 @@ def update_question_bank(
 def delete_question_bank(
     bank_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     question_ids = [
@@ -226,6 +347,8 @@ def list_bank_questions(
     current_user=Depends(require_role("admin", "examiner")),
 ):
     bank = _get_bank(db, bank_id)
+    if current_user.role == "examiner" and bank.created_by != current_user.id:
+        raise HTTPException(status_code=404, detail="Question bank not found.")
     rows = db.query(QuestionCollectionItem, Question).join(
         Question, Question.id == QuestionCollectionItem.question_id
     ).filter(QuestionCollectionItem.collection_id == bank.id).order_by(
@@ -262,7 +385,7 @@ def copy_selected_bank_questions_to_exam(
     exam_id: int,
     data: ExamQuestionSelection,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Copy selected questions from any staff question banks into an exam."""
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
@@ -392,6 +515,12 @@ def copy_selected_bank_questions_to_exam(
                 question_order=order,
                 question_time_limit_seconds=configured_time_limits.get(timer_group),
             ))
+        source_rules = dict(rules)
+        if source_rules.get("question_source_mode") == "both" or source_rules.get("pdf_source_ids"):
+            source_rules["question_source_mode"] = "both"
+        else:
+            source_rules["question_source_mode"] = "bank"
+        exam.selection_rules = source_rules
         db.add(AdminActivityLog(actor_user_id=current_user.id, action="exam_questions_copied_from_banks", details={"exam_id": exam.id, "source_question_ids": [question.id for question in questions_to_add], "question_count": len(questions_to_add)}))
         db.commit()
     except Exception:
@@ -442,7 +571,7 @@ async def add_question_to_bank_with_images(
     question_image: UploadFile | None = File(default=None),
     expected_answer_image: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Create a bank question and store its optional images in PostgreSQL."""
 
@@ -550,7 +679,7 @@ def update_bank_question(
     question_id: int,
     data: QuestionCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     question = db.query(Question).join(
@@ -608,7 +737,7 @@ def delete_bank_question(
     bank_id: int,
     question_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     question = db.query(Question).join(
@@ -648,7 +777,7 @@ def add_question_to_bank(
     bank_id: int,
     data: QuestionCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     question_type = getattr(data.question_type, "value", data.question_type)
@@ -705,7 +834,7 @@ def add_existing_question_to_bank(
     bank_id: int,
     question_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     question = db.query(Question).filter(
@@ -729,7 +858,7 @@ def remove_question_from_bank(
     bank_id: int,
     question_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     item = db.query(QuestionCollectionItem).filter_by(
@@ -749,7 +878,7 @@ def use_bank_questions_in_exam(
     exam_id: int,
     question_ids: list[int],
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("admin", "examiner")),
+    current_user=Depends(require_role("examiner")),
 ):
     bank = _get_owned_bank(db, bank_id, current_user.id)
     from app.models import Exam

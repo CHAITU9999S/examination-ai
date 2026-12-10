@@ -624,9 +624,10 @@ def list_flagged_proctoring_sessions(
         ExamSession.student_id == User.id,
     )
 
-    # Admin and Examiner both review only examinations created by the
-    # currently authenticated account in this shared workspace.
-    query = query.filter(Exam.created_by == current_user.id)
+    # Admin reviews flagged sessions platform-wide; Examiners remain scoped
+    # to examinations created by their own account.
+    if role == "examiner":
+        query = query.filter(Exam.created_by == current_user.id)
 
     rows = query.order_by(
         ExamSession.started_at.desc(),
@@ -660,13 +661,68 @@ def list_flagged_proctoring_sessions(
             and tab_switch_count >= threshold
         )
         score = float(session.suspicion_score or 0)
-        # A low-weight movement indicator makes a session reviewable without
-        # automatically classifying the student or increasing the flag score.
-        movement_review = event_counts.get("suspicious_movement", 0) > 0
-        reviewable = auto_flagged or score >= 50 or movement_review
+        # A session is flagged by the actual recorded activity type, not only
+        # by its aggregate score. A block request is itself a reviewable flag.
+        block_rows = db.query(ExamBlockRequest).filter(
+            ExamBlockRequest.session_id == session.id,
+        ).order_by(ExamBlockRequest.created_at.asc(), ExamBlockRequest.id.asc()).all()
+
+        flagged_types = []
+        if block_rows:
+            flagged_types.append("examination_blocking")
+        if event_counts.get("tab_switch", 0) or event_counts.get("window_blur", 0) or event_counts.get("fullscreen_exit", 0):
+            flagged_types.append("tab_switching")
+        if event_counts.get("face_not_detected", 0):
+            flagged_types.append("face_not_detected")
+        if event_counts.get("multiple_faces", 0):
+            flagged_types.append("multiple_faces")
+        if event_counts.get("gaze_away", 0):
+            flagged_types.append("gaze_away")
+        if event_counts.get("suspicious_movement", 0) or event_counts.get("head_turn", 0) or event_counts.get("head_nod_or_tilt", 0) or event_counts.get("head_tilt", 0):
+            flagged_types.append("suspicious_head_movement")
+        if event_counts.get("webcam_error", 0):
+            flagged_types.append("webcam_issues")
+        known_flag_event_types = {
+            "tab_switch", "window_blur", "window_focus", "fullscreen_exit",
+            "face_not_detected", "multiple_faces", "gaze_away",
+            "suspicious_movement", "head_turn", "head_nod_or_tilt", "head_tilt",
+            "webcam_error", "context_menu_attempt", "copy_attempt",
+            "cut_attempt", "paste_attempt", "text_selection_attempt",
+        }
+        non_suspicious_operational_events = {
+            "heartbeat", "network_disconnect", "network_reconnected",
+            "manual_pause", "manual_resume", "pause_expired",
+        }
+        has_other_suspicious_event = any(
+            count > 0
+            and event_type not in known_flag_event_types
+            and event_type not in non_suspicious_operational_events
+            for event_type, count in event_counts.items()
+        )
+        if has_other_suspicious_event:
+            flagged_types.append("other_suspicious_activity")
+
+        movement_review = "suspicious_head_movement" in flagged_types
+        if score >= 50 and not flagged_types:
+            flagged_types.append("other_suspicious_activity")
+        reviewable = bool(flagged_types) or auto_flagged or score >= 50
 
         if not reviewable:
             continue
+
+        block_history = []
+        for block in block_rows:
+            decision_user = db.query(User).filter(User.id == block.decided_by).first() if block.decided_by else None
+            block_history.append({
+                "request_id": block.id,
+                "activity_type": block.activity_type,
+                "block_reason": block.reason,
+                "status": block.status,
+                "unblock_reason": block.decision_reason,
+                "unblocked_by": decision_user.full_name if decision_user else None,
+                "blocked_at": block.created_at,
+                "unblocked_at": block.decided_at,
+            })
 
         events = db.query(ProctorEvent).filter(
             ProctorEvent.session_id == session.id,
@@ -688,6 +744,8 @@ def list_flagged_proctoring_sessions(
             "suspicion_score": score,
             "auto_flagged": auto_flagged,
             "movement_review": movement_review,
+            "flagged_types": flagged_types,
+            "block_history": block_history,
             "tab_switch_count": tab_switch_count,
             "tab_switch_threshold": threshold,
             "event_counts": event_counts,
@@ -741,8 +799,8 @@ def record_integrity_decision(
 ):
     """Record an auditable examiner integrity decision without altering grading or publication."""
     role = getattr(current_user.role, "value", current_user.role)
-    if role not in {"admin", "examiner"} or not current_user.is_active:
-        raise HTTPException(status_code=403, detail="Only active Admins and Examiners can record integrity decisions.")
+    if role != "examiner" or not current_user.is_active:
+        raise HTTPException(status_code=403, detail="Only active Examiners can record integrity decisions.")
 
     session = db.query(ExamSession).filter(ExamSession.id == session_id).with_for_update().first()
     if session is None:

@@ -155,7 +155,7 @@ def test_bootstrap_endpoint_creates_admin_and_allows_login(
     assert login_response.json()["access_token"]
 
 
-def test_bootstrap_endpoint_allows_additional_admin_accounts(
+def test_bootstrap_endpoint_rejects_additional_admin_accounts(
     client,
     db_session,
     monkeypatch,
@@ -183,8 +183,7 @@ def test_bootstrap_endpoint_allows_additional_admin_accounts(
         },
     )
 
-    assert response.status_code == 201
-    assert response.json()["role"] == "admin"
+    assert response.status_code == 403
     assert db_session.query(User).filter(
         User.role == "admin"
-    ).count() == 2
+    ).count() == 1

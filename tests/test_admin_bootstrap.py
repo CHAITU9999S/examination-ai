@@ -26,7 +26,7 @@ def test_secret_endpoint_creates_admin_without_login(client, db_session, monkeyp
     assert verify_password("StrongPassword123!", user.password_hash)
 
 
-def test_secret_endpoint_allows_additional_admin(client, db_session, monkeypatch):
+def test_secret_endpoint_rejects_additional_admin_after_initial_setup(client, db_session, monkeypatch):
     monkeypatch.setenv("ADMIN_BOOTSTRAP_SECRET", SECRET)
     db_session.add(User(
         full_name="Existing Admin",
@@ -41,8 +41,8 @@ def test_secret_endpoint_allows_additional_admin(client, db_session, monkeypatch
         headers={"X-Admin-Bootstrap-Token": SECRET},
         json=payload("second-new-admin@example.com"),
     )
-    assert response.status_code == 201
-    assert db_session.query(User).filter_by(role="admin").count() == 2
+    assert response.status_code == 403
+    assert db_session.query(User).filter_by(role="admin").count() == 1
 
 
 def test_secret_endpoint_rejects_invalid_secret(client, monkeypatch):

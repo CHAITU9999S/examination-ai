@@ -136,14 +136,43 @@ def list_unblock_requests(
     return {"requests": response}
 
 
+@router.get("/counts")
+def get_exam_block_counts(
+    exam_id: int,
+    student_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the number of block requests and successful unblock grants for one student and exam."""
+    if current_user.role not in ("admin", "examiner"):
+        raise HTTPException(status_code=403, detail="Only Admins and Examiners can view examination block history.")
+    exam = db.query(Exam).filter(Exam.id == exam_id).first()
+    if exam is None:
+        raise HTTPException(status_code=404, detail="Examination not found.")
+    if current_user.role == "examiner" and exam.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="You cannot view this examination's block history.")
+    base_query = db.query(ExamBlockRequest).filter(
+        ExamBlockRequest.exam_id == exam_id,
+        ExamBlockRequest.student_id == student_id,
+    )
+    blocked_count = base_query.count()
+    unblocked_count = base_query.filter(ExamBlockRequest.status == "access_given").count()
+    return {
+        "exam_id": exam_id,
+        "student_id": student_id,
+        "blocked_count": blocked_count,
+        "unblocked_count": unblocked_count,
+    }
+
+
 @router.post("/{request_id}/ai-suggestion")
 def generate_unblock_ai_suggestion(
     request_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if current_user.role not in ("admin", "examiner"):
-        raise HTTPException(status_code=403, detail="Only Admins and Examiners can request an AI review.")
+    if current_user.role != "examiner":
+        raise HTTPException(status_code=403, detail="Only Examiners can request an AI review.")
     item = db.query(ExamBlockRequest).filter(ExamBlockRequest.id == request_id).first()
     if item is None:
         raise HTTPException(status_code=404, detail="Unblock request not found.")
@@ -232,8 +261,8 @@ def decide_unblock_request(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if current_user.role not in ("admin", "examiner"):
-        raise HTTPException(status_code=403, detail="Only Admins and Examiners can decide unblock requests.")
+    if current_user.role != "examiner":
+        raise HTTPException(status_code=403, detail="Only Examiners can decide unblock requests.")
     item = db.query(ExamBlockRequest).filter(
         ExamBlockRequest.id == request_id,
     ).with_for_update().first()
@@ -244,8 +273,8 @@ def decide_unblock_request(
         raise HTTPException(status_code=403, detail="You cannot manage this examination.")
     if item.status != "pending":
         raise HTTPException(status_code=409, detail="This unblock request has already been decided or expired.")
-    if submission.decision == "deny" and not (submission.reason or "").strip():
-        raise HTTPException(status_code=422, detail="Enter a reason when denying examination access.")
+    if not (submission.reason or "").strip():
+        raise HTTPException(status_code=422, detail="Enter a reason for granting or denying examination access.")
     now = datetime.utcnow()
     exam_end = normalize_to_naive_utc(exam.end_time)
     if exam_end is not None and now >= exam_end:

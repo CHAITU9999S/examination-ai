@@ -27,7 +27,6 @@ from app.schemas import (
     LoginRequest,
     MessageResponse,
     RefreshTokenRequest,
-    StudentRegister,
     TokenResponse,
     UserResponse,
     UserRole,
@@ -60,9 +59,9 @@ def create_admin_with_setup_secret(
     """
     Create an Admin without a user login.
 
-    This endpoint can create additional Admin accounts at any time.
-    It is enabled only when ADMIN_BOOTSTRAP_SECRET is configured on
-    the backend and every request supplies the matching secret header.
+    This endpoint is reserved for the first Admin account only. It is
+    enabled only when ADMIN_BOOTSTRAP_SECRET is configured on the backend
+    and every request supplies the matching secret header.
     """
 
     configured_token = os.getenv("ADMIN_BOOTSTRAP_SECRET")
@@ -87,6 +86,18 @@ def create_admin_with_setup_secret(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid Admin creation token."
+        )
+
+    # Bootstrap is reserved for the first Admin account only. Once an Admin
+    # exists, all further Admin accounts must be created from the protected
+    # Admin dashboard.
+    existing_admin = db.query(User).filter(
+        User.role == UserRole.ADMIN.value,
+    ).first()
+    if existing_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Initial Admin setup has already been completed."
         )
 
     normalized_email = str(admin_data.email).strip().lower()
@@ -124,56 +135,16 @@ def create_admin_with_setup_secret(
 
 
 # -----------------------------------------
-# STUDENT PUBLIC REGISTRATION
+# PUBLIC REGISTRATION DISABLED
 # -----------------------------------------
 
-@router.post(
-    "/register",
-    response_model=UserResponse,
-    status_code=status.HTTP_201_CREATED
-)
-def register_student(
-    student_data: StudentRegister,
-    db: Session = Depends(get_db)
-):
-    """
-    Allow public registration for Students only.
-    Admin and Examiner accounts must be created by an Admin.
-    """
-
-    normalized_email = str(student_data.email).strip().lower()
-
-    existing_user = db.query(User).filter(
-        func.lower(User.email) == normalized_email
-    ).first()
-
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists."
-        )
-
-    new_student = User(
-        full_name=student_data.full_name,
-        email=normalized_email,
-        password_hash=hash_password(student_data.password),
-        role=UserRole.STUDENT.value,
-        is_active=True
+@router.post("/register")
+def public_registration_disabled():
+    """Public self-registration is disabled; Admins create accounts."""
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Public registration is disabled. Contact an Administrator to create an account."
     )
-
-    try:
-        db.add(new_student)
-        db.commit()
-        db.refresh(new_student)
-
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists."
-        )
-
-    return new_student
 
 
 # -----------------------------------------

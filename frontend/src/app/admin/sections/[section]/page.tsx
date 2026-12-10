@@ -11,13 +11,13 @@ type SectionItem = { title: string; description: string; href: string; related?:
 
 const sections: Record<string, { title: string; description: string; items: SectionItem[] }> = {
   users: {
-    title: "Users",
-    description: "Choose the category of accounts or user records you want to manage.",
+    title: "User Management",
+    description: "Create accounts, manage user status, review activity, and access retained records.",
     items: [
-      { title: "Admins", description: "Manage administrator accounts and review Admin activity.", href: "/admin/sections/admins" },
-      { title: "Examiners", description: "Manage Examiner accounts and review their examination and question-bank activity.", href: "/admin/sections/examiners" },
-      { title: "Students", description: "Manage students, schedules, and performance.", href: "/admin/sections/students" },
-      { title: "User Management", description: "View and manage all platform user accounts.", href: "/admin/users" },
+      { title: "Creation", description: "Create Admin, Examiner, and Student accounts.", href: "/admin/users?view=create" },
+      { title: "User Management", description: "View account status and activate, deactivate, or delete users.", href: "/admin/users?view=manage" },
+      { title: "Activity Logs", description: "Review activity by Admin, Examiner, and Student in chronological order.", href: "/admin/activity-logs" },
+      { title: "Retained Data", description: "Review preserved examinations, submissions, and audit records.", href: "/admin/retained-data" },
     ],
   },
   admins: {
@@ -49,20 +49,19 @@ const sections: Record<string, { title: string; description: string; items: Sect
   },
   "question-banks": {
     title: "Question Bank",
-    description: "Browse available banks or manage banks you own.",
+    description: "Browse all question banks stored in the platform and access the planned PDF question bank area.",
     items: [
-      { title: "All Question Banks", description: "Browse question banks created across the platform.", href: "/staff/question-banks" },
-      { title: "Manage Question Banks", description: "Create and manage your own question banks.", href: "/examiner/question-banks" },
+      { title: "Question Banks", description: "View all existing question banks in the database, search and sort them, and inspect their full details. Read-only for Admins.", href: "/staff/question-banks" },
+      { title: "PDF Question Banks", description: "Open the PDF question bank area. Its functionality will be added in the next stage.", href: "/admin/pdf-question-banks" },
     ],
   },
-  examinations: {
-    title: "Examinations",
-    description: "Create, manage your own examinations, or view all examinations as an Admin.",
+  "track-users": {
+    title: "Track Users",
+    description: "Track students, examiners, and examinations from one place.",
     items: [
-      { title: "Create Examination", description: "Create a new examination and configure its question paper.", href: "/examiner/exams" },
-      { title: "Manage Examinations", description: "Manage examinations created by the logged-in account.", href: "/staff/manage-exams" },
-      { title: "All Examinations", description: "View all examinations created by Admins and Examiners. This section is read-only.", href: "/admin/exams" },
-      { title: "Student Tracking", description: "View students and review their examination activity and performance.", href: "/admin/performance?from=examinations" },
+      { title: "Student", description: "Review each student's assigned examinations, progress, results, and reports.", href: "/admin/track-users/students" },
+      { title: "Examiner", description: "Review examiner-created examinations, question banks, and evaluation progress.", href: "/admin/track-users/examiners" },
+      { title: "Examinations", description: "Review all examinations by schedule, creator, and student completion.", href: "/admin/exams" },
     ],
   },
 };
@@ -80,7 +79,7 @@ export default function AdminSectionPage() {
     : params.section === "admins" || params.section === "examiners" || params.section === "students"
       ? "/admin/sections/users"
       : dashboardHref;
-  const previousSectionLabel = previousSectionHref === dashboardHref ? "Dashboard" : "Users";
+  const previousSectionLabel = previousSectionHref === dashboardHref ? "Dashboard" : "User Management";
   const visibleItems = role === "examiner" && params.section === "examinations"
     ? section?.items.filter((item) => item.title !== "All Examinations") || []
     : section?.items || [];

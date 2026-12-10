@@ -1,0 +1,235 @@
+"use client";
+
+import { ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const MAX_PDF_BYTES = 15 * 1024 * 1024;
+
+type PdfBank = {
+  id: number;
+  name: string;
+  original_filename: string;
+  size_bytes: number;
+  created_at: string;
+};
+
+type SourceMode = "pdf" | "bank" | "both";
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+export default function ExaminerExamQuestionSourcesPage() {
+  const { examId } = useParams<{ examId: string }>();
+  const router = useRouter();
+  const [examTitle, setExamTitle] = useState("Examination");
+  const [pdfs, setPdfs] = useState<PdfBank[]>([]);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [newFiles, setNewFiles] = useState<File[]>([]);
+  const [mode, setMode] = useState<SourceMode>("pdf");
+  const [loading, setLoading] = useState(true);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const headers = useCallback(() => {
+    const token = localStorage.getItem("examguard_access_token");
+    if (!token) {
+      router.replace("/login");
+      return null;
+    }
+    return { Authorization: "Bearer " + token };
+  }, [router]);
+
+  const loadSources = useCallback(async () => {
+    const auth = headers();
+    if (!auth) return;
+    setLoading(true);
+    setError("");
+    try {
+      const [pdfResponse, examResponse] = await Promise.all([
+        fetch(API_URL + "/question-banks/pdf", { headers: auth, cache: "no-store" }),
+        fetch(API_URL + "/exams/" + examId, { headers: auth, cache: "no-store" }),
+      ]);
+      const [pdfData, examData] = await Promise.all([
+        pdfResponse.json().catch(() => []),
+        examResponse.json().catch(() => ({})),
+      ]);
+      if (!pdfResponse.ok) throw new Error(pdfData.detail || "Unable to load your uploaded PDFs.");
+      if (!examResponse.ok) throw new Error(examData.detail || "Unable to load this examination.");
+      if (!examData.can_edit) throw new Error("Only the examination creator can choose question sources.");
+      setPdfs(Array.isArray(pdfData) ? pdfData : []);
+      setExamTitle(examData.title || "Examination");
+      const savedMode = examData.selection_rules?.question_source_mode;
+      if (savedMode === "pdf" || savedMode === "both" || savedMode === "bank") setMode(savedMode);
+      const savedPdfIds = Array.isArray(examData.selection_rules?.pdf_source_ids) ? examData.selection_rules.pdf_source_ids.map(Number).filter((id: number) => Number.isInteger(id) && id > 0) : [];
+      const availablePdfIds = new Set((Array.isArray(pdfData) ? pdfData : []).map((pdf: PdfBank) => pdf.id));
+      setSelectedIds(savedPdfIds.filter((id: number) => availablePdfIds.has(id)));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to load question sources.");
+    } finally {
+      setLoading(false);
+    }
+  }, [examId, headers]);
+
+  useEffect(() => { void loadSources(); }, [loadSources]);
+
+  const selectedFilesSize = useMemo(() => newFiles.reduce((total, file) => total + file.size, 0), [newFiles]);
+
+  function togglePdf(id: number, checked: boolean) {
+    setSelectedIds((current) => checked ? [...current, id] : current.filter((value) => value !== id));
+  }
+
+  function handleFiles(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files || []);
+    const invalid = files.find((file) => !file.name.toLowerCase().endsWith(".pdf") || (file.type && file.type !== "application/pdf"));
+    if (invalid) {
+      setError(invalid.name + " is not a PDF file.");
+      event.target.value = "";
+      return;
+    }
+    const tooLarge = files.find((file) => file.size <= 0 || file.size > MAX_PDF_BYTES);
+    if (tooLarge) {
+      setError(tooLarge.name + " must be a non-empty PDF no larger than 15 MB.");
+      event.target.value = "";
+      return;
+    }
+    setError("");
+    setNewFiles((current) => [...current, ...files]);
+    event.target.value = "";
+  }
+
+  function removeNewFile(index: number) {
+    setNewFiles((current) => current.filter((_, fileIndex) => fileIndex !== index));
+  }
+
+  async function continueWithBankOnly() {
+    router.push("/examiner/exams/" + examId + "/select-question-bank");
+  }
+
+  async function generateFromPdfs() {
+    if (selectedIds.length === 0 && newFiles.length === 0) {
+      setError("Select at least one uploaded PDF or upload at least one new PDF.");
+      return;
+    }
+    setWorking(true);
+    setError("");
+    setMessage("");
+    try {
+      const auth = headers();
+      if (!auth) return;
+      const body = new FormData();
+      body.append("pdf_bank_ids", JSON.stringify(selectedIds));
+      body.append("source_mode", mode);
+      newFiles.forEach((file) => body.append("files", file));
+      const response = await fetch(API_URL + "/exams/" + examId + "/generate-from-pdf", {
+        method: "POST",
+        headers: auth,
+        body,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Unable to generate questions from the selected PDFs.");
+      setMessage(data.message || "AI-generated questions were added.");
+      if (mode === "both") {
+        router.push("/examiner/exams/" + examId + "/select-question-bank");
+      } else {
+        router.push("/examiner/exams/" + examId + "/question-bank");
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to generate questions from PDFs.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-950 text-white">
+      <header className="border-b border-white/10 bg-slate-900">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-5">
+          <div>
+            <Link href="/examiner/dashboard" className="text-2xl font-bold">ExamGuard <span className="text-blue-400">AI</span></Link>
+            <p className="mt-1 text-sm text-slate-400">Examination / Question Sources</p>
+          </div>
+          <div className="flex gap-2">
+            <Link href="/examiner/question-banks" className="rounded-lg border border-white/20 px-4 py-2 text-sm">My Question Banks</Link>
+            <Link href="/staff/manage-exams" className="rounded-lg border border-white/20 px-4 py-2 text-sm">My Examinations</Link>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-5xl space-y-6 px-5 py-10">
+        <div>
+          <h1 className="text-3xl font-bold">Choose Question Sources</h1>
+          <p className="mt-2 text-slate-400">{examTitle}. Choose how questions should be added to this examination.</p>
+        </div>
+        {error && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">{error}</div>}
+        {message && <div role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-300">{message}</div>}
+
+        <section className="rounded-2xl border border-white/10 bg-slate-900 p-5">
+          <h2 className="text-lg font-semibold">Question source</h2>
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
+            {([
+              ["pdf", "PDF only", "AI analyses selected PDF files and generates the question pool."],
+              ["bank", "Question Bank only", "Choose existing questions from banks created by all examiners."],
+              ["both", "Both", "Generate questions from PDFs and add existing Question Bank questions."],
+            ] as [SourceMode, string, string][]).map(([value, label, description]) => (
+              <label key={value} className={"cursor-pointer rounded-xl border p-4 " + (mode === value ? "border-cyan-400 bg-cyan-500/10" : "border-white/10 bg-slate-800/50")}>
+                <span className="flex items-center gap-2 font-semibold"><input type="radio" name="sourceMode" checked={mode === value} onChange={() => setMode(value)} />{label}</span>
+                <span className="mt-2 block text-sm text-slate-400">{description}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+
+        {mode !== "bank" && (
+          <>
+            <section className="rounded-2xl border border-white/10 bg-slate-900 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h2 className="text-lg font-semibold">Select uploaded PDF files</h2><p className="mt-1 text-sm text-slate-400">You can select any number of PDFs from your existing uploads.</p></div>
+                <button type="button" onClick={loadSources} disabled={loading} className="rounded-lg border border-white/20 px-3 py-2 text-sm disabled:opacity-50">Refresh</button>
+              </div>
+              {loading ? <p className="py-8 text-center text-slate-400">Loading PDFs...</p> : pdfs.length === 0 ? <p className="py-8 text-center text-slate-400">No uploaded PDFs found. Upload a new file below.</p> : (
+                <div className="mt-4 space-y-2">
+                  {pdfs.map((pdf) => (
+                    <label key={pdf.id} className="flex items-center gap-3 rounded-lg border border-white/10 bg-slate-800/60 p-3">
+                      <input type="checkbox" checked={selectedIds.includes(pdf.id)} onChange={(event) => togglePdf(pdf.id, event.target.checked)} />
+                      <span className="min-w-0 flex-1"><span className="block font-medium">{pdf.name}</span><span className="block truncate text-xs text-slate-400">{pdf.original_filename}</span></span>
+                      <span className="text-xs text-slate-400">{formatBytes(pdf.size_bytes)}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-white/10 bg-slate-900 p-5">
+              <h2 className="text-lg font-semibold">Upload new PDF files</h2>
+              <p className="mt-1 text-sm text-slate-400">Select one or multiple PDFs. There is no limit on the number of files selected. Each file must be 15 MB or smaller.</p>
+              <input type="file" accept="application/pdf,.pdf" multiple onChange={handleFiles} className="mt-4 block w-full rounded-lg border border-dashed border-slate-600 bg-slate-800 p-4 text-sm text-slate-300" />
+              {newFiles.length > 0 && <div className="mt-4 space-y-2">
+                {newFiles.map((file, index) => <div key={file.name + index} className="flex items-center gap-3 rounded-lg bg-slate-800 p-3 text-sm"><span className="min-w-0 flex-1 truncate">{file.name}</span><span className="text-xs text-slate-400">{formatBytes(file.size)}</span><button type="button" onClick={() => removeNewFile(index)} className="text-red-300 hover:text-red-200">Remove</button></div>)}
+                <p className="text-xs text-slate-400">{newFiles.length} new file(s) · {formatBytes(selectedFilesSize)} total</p>
+              </div>}
+            </section>
+            <section className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 text-sm text-slate-300">
+              <p className="font-semibold text-cyan-200">How AI will build the question pool</p>
+              <p className="mt-1">The selected PDFs will be analysed using the configured question count, question types, difficulty levels and marks. AI will create a larger eligible pool where possible, allowing different students to receive randomized question sets. Questions are saved in this examination only; your original PDF files remain in your PDF library.</p>
+            </section>
+          </>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-slate-900 p-5">
+          <Link href="/staff/manage-exams" className="rounded-lg border border-white/20 px-4 py-3 text-sm">Cancel</Link>
+          {mode === "bank" ? (
+            <button type="button" onClick={continueWithBankOnly} className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500">Choose Question Bank Questions</button>
+          ) : (
+            <button type="button" onClick={generateFromPdfs} disabled={working || loading} className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50">{working ? "Analysing PDFs and generating questions..." : mode === "both" ? "Generate Questions & Continue to Question Banks" : "Analyse PDFs & Generate Questions"}</button>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}

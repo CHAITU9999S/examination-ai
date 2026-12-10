@@ -25,6 +25,11 @@ interface Statistics {
   active_users: number;
   inactive_users: number;
   total_exams: number;
+  total_sessions: number;
+  upcoming_exams: number;
+  ongoing_exams: number;
+  completed_exams: number;
+  flagged_sessions: number;
 }
 
 interface NavigationItem {
@@ -43,57 +48,40 @@ interface NavigationGroup {
 
 const navigationGroups: NavigationGroup[] = [
   {
-    title: "Users",
-    description: "Manage Admins, Examiners, Students, and all user accounts.",
+    title: "User Management",
+    description: "Create accounts, manage user status, review platform activity, and retained records.",
     slug: "users",
     items: [
-      { title: "Admins", description: "Manage administrator accounts and activity.", href: "/admin/sections/admins" },
-      { title: "Examiners", description: "Manage Examiner accounts and activity.", href: "/admin/sections/examiners" },
-      { title: "Students", description: "Manage student accounts, schedules, and performance.", href: "/admin/sections/students" },
-      { title: "User Management", description: "View and manage all platform accounts.", href: "/admin/users" },
+      { title: "Creation", description: "Create Admin, Examiner, and Student accounts.", href: "/admin/users?view=create" },
+      { title: "User Management", description: "View account status and activate, deactivate, or delete users.", href: "/admin/users?view=manage" },
+      { title: "Activity Logs", description: "Review platform activity across user roles in chronological order.", href: "/admin/activity-logs" },
+      { title: "Retained Data", description: "Review preserved examinations, submissions, and audit records.", href: "/admin/retained-data" },
     ],
   },
   {
     title: "Question Bank",
-    description: "Browse question banks and manage the question banks you own.",
+    description: "View all question banks stored in the database and access PDF question banks.",
     slug: "question-banks",
     items: [
-      { title: "All Question Banks", description: "Browse question banks created across the platform.", href: "/staff/question-banks" },
-      { title: "Manage Question Banks", description: "Create and manage question banks that you own.", href: "/examiner/question-banks" },
+      { title: "Question Banks", description: "Search, sort, and view details of all existing question banks. Admin access is read-only.", href: "/staff/question-banks" },
+      { title: "PDF Question Banks", description: "Open the PDF question bank area for the upcoming functionality.", href: "/admin/pdf-question-banks" },
     ],
   },
   {
-    title: "Examinations",
-    description: "View and manage examinations, grade answers, publish results, and review proctoring.",
-    slug: "examinations",
+    title: "Track Users",
+    description: "Track student progress, examiner work, and every examination across the platform.",
+    slug: "track-users",
     items: [
-      { title: "Create Examination", description: "Create a new examination and configure its question paper.", href: "/examiner/exams" },
-      { title: "Manage Examinations", description: "Manage examinations created by the logged-in account.", href: "/staff/manage-exams" },
-      { title: "Examinations", description: "View all examinations created by Admins and Examiners.", href: "/admin/exams" },
-      { title: "Student Tracking", description: "View students and examinations assigned by your account.", href: "/admin/performance?from=examinations" },
-      { title: "Proctoring Review", description: "Review flagged sessions, proctoring events, and the separate pause and resume history.", href: "/staff/proctoring" },
-      { title: "Unblock Examination", description: "Review blocked student attempts, examine their proctoring reports, and grant or deny access.", href: "/staff/unblock-exams" },
+      { title: "Student", description: "View each student's complete examination history, evaluation status, and reports.", href: "/admin/track-users/students" },
+      { title: "Examiner", description: "Review examiner-created examinations, question banks, and evaluation progress.", href: "/admin/track-users/examiners" },
+      { title: "Examinations", description: "Track all examinations by schedule, creator, and assigned-student progress.", href: "/admin/exams" },
     ],
   },
   {
-    title: "Proctoring Review",
-    description: "Review suspicious activity and pause/resume records for examinations created by your account.",
-    slug: "proctoring-review",
+    title: "Flagged Sessions",
+    description: "Review examination sessions flagged for blocking, tab switching, camera, face, gaze, and other suspicious activity.",
+    slug: "flagged-sessions",
     href: "/staff/proctoring",
-    items: [],
-  },
-  {
-    title: "Unblock Examination",
-    description: "Review blocked examination attempts, inspect the shared proctoring report, and decide whether candidates may resume.",
-    slug: "unblock-examination",
-    href: "/staff/unblock-exams",
-    items: [],
-  },
-  {
-    title: "Results",
-    description: "Review submitted answers, evaluate examinations, and publish results for examinations you created.",
-    slug: "results",
-    href: "/examiner/results",
     items: [],
   },
   {
@@ -188,14 +176,19 @@ export default function AdminDashboardPage() {
   }
 
   const statisticCards = [
-    { label: "Total Users", value: statistics?.total_users, countColor: "text-blue-300" },
-    { label: "Students", value: statistics?.total_students, countColor: "text-emerald-300" },
-    { label: "Examiners", value: statistics?.total_examiners, countColor: "text-violet-300" },
-    { label: "Administrators", value: statistics?.total_admins, countColor: "text-amber-300" },
-    { label: "Active Users", value: statistics?.active_users, countColor: "text-green-300" },
-    { label: "Inactive Users", value: statistics?.inactive_users, countColor: "text-rose-300" },
-    { label: "Examinations", value: statistics?.total_exams, countColor: "text-cyan-300" },
-    { label: "Question Banks", value: questionBankCount ?? undefined, countColor: "text-fuchsia-300" },
+    { label: "Total Users", value: statistics?.total_users, href: "/admin/users?view=manage", countColor: "text-blue-300" },
+    { label: "Students", value: statistics?.total_students, href: "/admin/track-users/students", countColor: "text-emerald-300" },
+    { label: "Examiners", value: statistics?.total_examiners, href: "/admin/track-users/examiners", countColor: "text-violet-300" },
+    { label: "Administrators", value: statistics?.total_admins, href: "/admin/users?view=manage", countColor: "text-amber-300" },
+    { label: "Active Users", value: statistics?.active_users, href: "/admin/users?view=manage&status=active", countColor: "text-green-300" },
+    { label: "Inactive Users", value: statistics?.inactive_users, href: "/admin/users?view=manage&status=inactive", countColor: "text-rose-300" },
+    { label: "Examinations", value: statistics?.total_exams, href: "/admin/exams", countColor: "text-cyan-300" },
+    { label: "Upcoming Examinations", value: statistics?.upcoming_exams, href: "/admin/exams?status=upcoming", countColor: "text-sky-300" },
+    { label: "Ongoing Examinations", value: statistics?.ongoing_exams, href: "/admin/exams?status=ongoing", countColor: "text-emerald-300" },
+    { label: "Completed Examinations", value: statistics?.completed_exams, href: "/admin/exams?status=completed", countColor: "text-indigo-300" },
+    { label: "Exam Sessions", value: statistics?.total_sessions, href: "/admin/exams", countColor: "text-orange-300" },
+    { label: "Flagged Sessions", value: statistics?.flagged_sessions, href: "/staff/proctoring", countColor: "text-rose-300" },
+    { label: "Question Banks", value: questionBankCount ?? undefined, href: "/staff/question-banks", countColor: "text-fuchsia-300" },
   ];
 
   if (loading) {
@@ -247,15 +240,17 @@ export default function AdminDashboardPage() {
           <h2 className="mb-5 text-xl font-extrabold tracking-tight text-white">Institutional Overview</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {statisticCards.map((card) => (
-              <article
+              <Link
                 key={card.label}
-                className="eg-stat-card"
+                href={card.href}
+                aria-label={`View ${card.label} details`}
+                className="eg-stat-card group block transition duration-200 hover:-translate-y-1 hover:border-cyan-400/40 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-cyan-300"
               >
-                <p className="text-sm text-slate-400">{card.label}</p>
+                <p className="text-sm text-slate-400 group-hover:text-cyan-200">{card.label} <span aria-hidden="true">↗</span></p>
                 <p className={`mt-3 text-3xl font-bold tabular-nums ${card.countColor}`}>
                   {card.value === undefined ? "—" : card.value.toLocaleString()}
                 </p>
-              </article>
+              </Link>
             ))}
           </div>
         </section>

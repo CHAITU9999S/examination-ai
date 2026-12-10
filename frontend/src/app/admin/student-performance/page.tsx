@@ -141,8 +141,8 @@ export default function StudentPerformancePage() {
             <p className="mt-1 text-sm text-slate-400">{role === "examiner" ? "Examiner" : "Administrator"} / Student Performance</p>
           </div>
           <AdminSectionNavigation
-            previousHref="/admin/sections/students"
-            previousLabel="Students"
+            previousHref="/admin/sections/track-users"
+            previousLabel="Track Users"
             dashboardHref={dashboardHref}
           />
         </div>
@@ -151,7 +151,7 @@ export default function StudentPerformancePage() {
       <div className="mx-auto max-w-7xl px-5 py-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold">Student Performance</h1>
+            <h1 className="text-3xl font-bold">Track Students</h1>
             <p className="mt-2 text-sm text-slate-400">
               Select a student to view assigned examinations, then select an examination to see its performance summary.
             </p>
@@ -216,7 +216,7 @@ export default function StudentPerformancePage() {
               {visibleStudents.map((student) => (
                 <Link
                   key={student.student_id}
-                  href={`/admin/student-examinations/${student.student_id}?scope=global`}
+                  href={`/admin/track-users/students/${student.student_id}`}
                   className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-slate-800/60 p-4 text-left hover:bg-white/5"
                 >
                   <span>

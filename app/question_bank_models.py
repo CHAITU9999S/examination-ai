@@ -1,6 +1,6 @@
 """Named question banks that can be reused across examinations."""
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, UniqueConstraint, LargeBinary
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -39,3 +39,15 @@ class QuestionCollectionItem(Base):
             name="uq_question_collection_item",
         ),
     )
+
+
+class ExaminerPDFQuestionBank(Base):
+    __tablename__ = "examiner_pdf_question_banks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(150), nullable=False)
+    original_filename = Column(String(255), nullable=False)
+    content_type = Column(String(100), nullable=False, default="application/pdf")
+    file_data = Column(LargeBinary, nullable=False)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    created_at = Column(DateTime(), nullable=False, server_default=func.now())

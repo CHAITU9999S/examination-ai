@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import AdminSectionNavigation from "../../admin/components/AdminSectionNavigation";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+type PdfBank = { id: number; name: string; original_filename: string; created_at?: string | null; size_bytes: number };
 type Bank = {
   id: number; name: string; description?: string | null; subject?: string | null;
   question_count: number; question_types?: Record<string, number>;
@@ -28,6 +29,11 @@ function formatDate(value?: string | null) {
 export default function QuestionBanksPage() {
   const router = useRouter();
   const [banks, setBanks] = useState<Bank[]>([]);
+  const [pdfBanks, setPdfBanks] = useState<PdfBank[]>([]);
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showPdfUpload, setShowPdfUpload] = useState(false);
+  const [pdfName, setPdfName] = useState("");
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
@@ -47,17 +53,20 @@ export default function QuestionBanksPage() {
   const loadBanks = useCallback(async () => {
     const auth = headers();
     if (!auth) return;
-    const [profileResponse, response] = await Promise.all([
+    const [profileResponse, response, pdfResponse] = await Promise.all([
       fetch(`${API_URL}/users/me`, { headers: auth, cache: "no-store" }),
       fetch(`${API_URL}/question-banks`, { headers: auth, cache: "no-store" }),
+      fetch(`${API_URL}/question-banks/pdf`, { headers: auth, cache: "no-store" }),
     ]);
     const profile = await profileResponse.json().catch(() => ({}));
     const data = await response.json().catch(() => ({}));
-    if (profileResponse.status === 401 || response.status === 401) { router.replace("/login"); return; }
-    if (!profileResponse.ok || !response.ok) throw new Error(data.detail || "Unable to load your question banks.");
-    if (profile.role !== "admin" && profile.role !== "examiner") { router.replace("/login"); return; }
-    setDashboardHref(profile.role === "admin" ? "/admin/dashboard" : "/examiner/dashboard");
+    const pdfData = await pdfResponse.json().catch(() => []);
+    if (profileResponse.status === 401 || response.status === 401 || pdfResponse.status === 401) { router.replace("/login"); return; }
+    if (!profileResponse.ok || !response.ok || !pdfResponse.ok) throw new Error(data.detail || "Unable to load your question banks.");
+    if (profile.role !== "examiner") { router.replace(profile.role === "admin" ? "/admin/dashboard" : "/login"); return; }
+    setDashboardHref("/examiner/dashboard");
     setBanks(Array.isArray(data) ? data : []);
+    setPdfBanks(Array.isArray(pdfData) ? pdfData : []);
   }, [headers, router]);
 
   useEffect(() => { loadBanks().catch((e) => setError(e.message)); }, [loadBanks]);
@@ -116,6 +125,53 @@ export default function QuestionBanksPage() {
     finally { setWorking(false); }
   }
 
+  async function uploadPdf(event: FormEvent) {
+    event.preventDefault();
+    if (!pdfName.trim()) { setError("Enter a name for this PDF question bank."); return; }
+    if (pdfName.trim().length > 150) { setError("The PDF question bank name must be 150 characters or fewer."); return; }
+    if (!pdfFile) { setError("Choose a PDF file to upload."); return; }
+    if (!pdfFile.name.toLowerCase().endsWith(".pdf") || (pdfFile.type && !["application/pdf", "application/octet-stream"].includes(pdfFile.type))) {
+      setError("Choose a valid PDF file. Other file types are not allowed."); return;
+    }
+    if (pdfFile.size === 0) { setError("The selected PDF file is empty."); return; }
+    if (pdfFile.size > 15 * 1024 * 1024) { setError("PDF files must be 15 MB or smaller."); return; }
+    const signature = new Uint8Array(await pdfFile.slice(0, 5).arrayBuffer());
+    if (new TextDecoder().decode(signature) !== "%PDF-") { setError("The selected file is not a valid PDF."); return; }
+    const auth = headers(); if (!auth) return;
+    setWorking(true); setError("");
+    try {
+      const form = new FormData(); form.append("name", pdfName.trim()); form.append("file", pdfFile);
+      const response = await fetch(API_URL + "/question-banks/pdf", { method: "POST", headers: { Authorization: auth.Authorization }, body: form });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Unable to upload PDF.");
+      setPdfName(""); setPdfFile(null); setShowPdfUpload(false);
+      const fileInput = document.getElementById("examiner-pdf-file") as HTMLInputElement | null; if (fileInput) fileInput.value = "";
+      await loadBanks();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to upload PDF."); }
+    finally { setWorking(false); }
+  }
+
+  async function downloadPdf(item: PdfBank) {
+    const auth = headers(); if (!auth) return;
+    try {
+      const response = await fetch(API_URL + "/question-banks/pdf/" + item.id + "/download", { headers: { Authorization: auth.Authorization } });
+      if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.detail || "Unable to download PDF."); }
+      const blob = await response.blob(); const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = item.original_filename; document.body.appendChild(anchor); anchor.click(); anchor.remove(); URL.revokeObjectURL(url);
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to download PDF."); }
+  }
+
+  async function deletePdf(id: number) {
+    if (!window.confirm("Delete this uploaded PDF question bank?")) return;
+    const auth = headers(); if (!auth) return;
+    try {
+      const response = await fetch(API_URL + "/question-banks/pdf/" + id, { method: "DELETE", headers: auth });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Unable to delete PDF.");
+      await loadBanks();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to delete PDF."); }
+  }
+
   async function deleteBank(id: number) {
     if (!window.confirm("Delete this question bank? Unused questions may also be deleted. Questions used in other banks, examinations, or student records will be kept.")) return;
     const auth = headers(); if (!auth) return;
@@ -137,13 +193,13 @@ export default function QuestionBanksPage() {
     <header className="border-b border-white/10 bg-slate-900 px-6 py-5">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
         <div><Link href={dashboardHref} className="text-2xl font-bold">ExamGuard <span className="text-blue-400">AI</span></Link><p className="text-sm text-slate-400">Manage Question Banks</p></div>
-        <AdminSectionNavigation previousHref="/admin/sections/question-banks" previousLabel="Question Bank" dashboardHref={dashboardHref} />
+        <AdminSectionNavigation previousHref="/examiner/dashboard" previousLabel="Dashboard" dashboardHref={dashboardHref} />
       </div>
     </header>
     <div className="mx-auto max-w-7xl space-y-8 px-6 py-10">
-      <div><h1 className="text-3xl font-bold">Manage Question Banks</h1><p className="mt-2 text-slate-400">Only question banks created by your signed-in account appear here. You can view, edit, and manage your own banks.</p></div>
+      <div className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-3xl font-bold">Manage Question Banks</h1><p className="mt-2 text-slate-400">Manage only the question banks and PDF files uploaded by your account.</p></div><div className="flex flex-wrap gap-2"><button type="button" onClick={()=>{setShowCreateForm(v=>!v);setShowPdfUpload(false);}} className="rounded-lg bg-cyan-600 px-4 py-3 text-sm font-semibold hover:bg-cyan-500">{showCreateForm?"Close":"Create Question Bank"}</button><button type="button" onClick={()=>{setShowPdfUpload(v=>!v);setShowCreateForm(false);}} className="rounded-lg border border-white/20 px-4 py-3 text-sm font-semibold hover:bg-white/5">{showPdfUpload?"Close":"Upload PDF"}</button></div></div>
       {error && <p role="alert" className="rounded-lg bg-red-500/10 p-4 text-red-300">{error}</p>}
-      <form onSubmit={createBank} className="space-y-4 rounded-2xl border border-white/10 bg-slate-900 p-6">
+      {showCreateForm && <form onSubmit={createBank} className="space-y-4 rounded-2xl border border-white/10 bg-slate-900 p-6">
         <h2 className="text-xl font-semibold">Create a Question Bank</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="text-sm">Bank name<input required maxLength={150} value={name} onChange={e=>setName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 p-3" placeholder="Example: Mathematics" /></label>
@@ -151,7 +207,8 @@ export default function QuestionBanksPage() {
         </div>
         <label className="block text-sm">Description (optional)<textarea maxLength={500} value={description} onChange={e=>setDescription(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 p-3" rows={2} /></label>
         <button disabled={working} className="rounded-lg bg-blue-600 px-5 py-3 font-semibold disabled:opacity-50">{working ? "Creating..." : "Create Bank"}</button>
-      </form>
+      </form>}
+      {showPdfUpload && <form onSubmit={uploadPdf} className="space-y-4 rounded-2xl border border-white/10 bg-slate-900 p-6"><div><h2 className="text-xl font-semibold">Upload PDF Question Bank</h2><p className="mt-1 text-sm text-slate-400">Give the PDF a name so you can identify it later. Maximum file size: 15 MB.</p></div><label className="block text-sm">PDF question bank name<input required maxLength={150} value={pdfName} onChange={e=>setPdfName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 p-3" placeholder="Example: Physics Question Paper Set" /></label><label className="block text-sm">Choose PDF file<input id="examiner-pdf-file" required type="file" accept="application/pdf,.pdf" onChange={e=>{const selected=e.target.files?.[0]||null;setPdfFile(selected);setError("");}} className="mt-2 block w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:text-white" /></label>{pdfFile&&<p className={pdfFile.size>15*1024*1024?"text-xs text-red-300":"text-xs text-slate-400"}>Selected: {pdfFile.name} ({(pdfFile.size/1024/1024).toFixed(2)} MB) · Maximum 15 MB</p>}<button disabled={working} className="rounded-lg bg-cyan-600 px-5 py-3 font-semibold disabled:opacity-50">{working?"Uploading...":"Upload PDF"}</button></form>}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold">My Question Banks ({visibleBanks.length})</h2>
@@ -188,6 +245,7 @@ export default function QuestionBanksPage() {
           </div>
         )}
       </section>
+      <section className="space-y-4"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-semibold">My PDF Question Banks ({pdfBanks.length})</h2><span className="text-xs text-slate-500">Private to your examiner account</span></div>{pdfBanks.length===0?<p className="rounded-xl border border-white/10 p-6 text-slate-400">You have not uploaded any PDF question banks yet.</p>:<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{pdfBanks.map(item=><article key={item.id} className="rounded-xl border border-white/10 bg-slate-900 p-5"><div className="flex items-start gap-3"><div className="rounded-lg bg-red-500/10 p-3 text-red-300">PDF</div><div className="min-w-0 flex-1"><h3 className="break-words font-semibold">{item.name}</h3><p className="mt-1 break-all text-xs text-slate-400">{item.original_filename}</p><p className="mt-2 text-xs text-slate-500">{(item.size_bytes/1024/1024).toFixed(2)} MB · {formatDate(item.created_at)}</p></div></div><div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={()=>downloadPdf(item)} className="rounded-lg bg-cyan-600 px-3 py-2 text-sm font-semibold">Download PDF</button><button type="button" onClick={()=>deletePdf(item.id)} className="rounded-lg border border-red-500/40 px-3 py-2 text-sm text-red-300">Delete</button></div></article>)}</div>}</section>
     </div>
   </main>;
 }

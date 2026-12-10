@@ -19,13 +19,18 @@ interface Examiner {
 const navigation = [
   {
     title: "Question Bank",
-    description: "Browse all question banks and manage the question banks you own.",
-    href: "/admin/sections/question-banks",
+    description: "Create, view, edit, and manage your own question banks, and upload named PDF question banks.",
+    href: "/examiner/question-banks",
   },
   {
     title: "Examinations",
     description: "Create and manage examinations created by your account.",
-    href: "/admin/sections/examinations",
+    href: "/staff/manage-exams",
+  },
+  {
+    title: "Student Management",
+    description: "Create and manage all student accounts across the institution, including activity and retained records.",
+    href: "/examiner/students",
   },
   {
     title: "Results",
@@ -176,15 +181,15 @@ export default function ExaminerDashboardPage() {
           <h2 className="eg-section-heading mb-5">My Assessment Overview</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
-              { label: "All Question Banks", value: overview.allQuestionBanks, countColor: "text-cyan-300" },
-              { label: "My Question Banks", value: overview.myQuestionBanks, countColor: "text-emerald-300" },
-              { label: "Examinations Created", value: overview.myExaminations, countColor: "text-violet-300" },
-              { label: "Evaluations Completed", value: overview.evaluationCompleted, countColor: "text-amber-300" },
+              { label: "All Question Banks", value: overview.allQuestionBanks, href: "/staff/question-banks", countColor: "text-cyan-300" },
+              { label: "My Question Banks", value: overview.myQuestionBanks, href: "/examiner/question-banks", countColor: "text-emerald-300" },
+              { label: "Examinations Created", value: overview.myExaminations, href: "/staff/manage-exams", countColor: "text-violet-300" },
+              { label: "Evaluations Completed", value: overview.evaluationCompleted, href: "/examiner/results", countColor: "text-amber-300" },
             ].map((item) => (
-              <article key={item.label} className="eg-stat-card">
-                <p className="text-sm text-slate-400">{item.label}</p>
+              <Link key={item.label} href={item.href} aria-label={`View ${item.label} details`} className="eg-stat-card group block transition duration-200 hover:-translate-y-1 hover:border-cyan-400/40 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-cyan-300">
+                <p className="text-sm text-slate-400 group-hover:text-cyan-200">{item.label} <span aria-hidden="true">↗</span></p>
                 <p className={`mt-3 text-3xl font-bold tabular-nums ${item.countColor}`}>{item.value.toLocaleString()}</p>
-              </article>
+              </Link>
             ))}
           </div>
           <p className="mt-3 text-xs text-slate-500">An evaluation is counted as completed only when results have been published for every currently assigned student in that examination.</p>

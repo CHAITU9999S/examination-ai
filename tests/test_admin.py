@@ -104,6 +104,40 @@ def test_admin_can_create_examiner_and_department_is_saved(
     assert log.target_user_id == created_user.id
 
 
+
+
+def test_admin_can_create_student_account(client, db_session, admin):
+    headers = get_auth_headers(client, admin.email, "AdminPass123!")
+    response = client.post(
+        "/admin/users",
+        headers=headers,
+        json={
+            "full_name": "New Student",
+            "email": "NewStudent@example.com",
+            "department": "Computer Science",
+            "password": "StudentPass123!",
+            "role": "student",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["role"] == "student"
+    assert response.json()["email"] == "newstudent@example.com"
+
+    created_user = db_session.query(User).filter(
+        User.email == "newstudent@example.com"
+    ).one()
+    assert created_user.role == "student"
+    assert created_user.is_active is True
+    assert created_user.password_hash != "StudentPass123!"
+    assert verify_password("StudentPass123!", created_user.password_hash)
+
+    log = db_session.query(AdminActivityLog).filter(
+        AdminActivityLog.action == "student_created"
+    ).one()
+    assert log.actor_user_id == admin.id
+    assert log.target_user_id == created_user.id
+
 def test_admin_can_create_another_admin(client, db_session, admin):
     headers = get_auth_headers(client, admin.email, "AdminPass123!")
     response = client.post(

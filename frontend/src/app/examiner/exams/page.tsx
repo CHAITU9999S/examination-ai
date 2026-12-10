@@ -76,6 +76,9 @@ export default function ExaminerExamsPage() {
   const [maxTabWarnings, setMaxTabWarnings] = useState("3");
   const [suspiciousLimits, setSuspiciousLimits] = useState<Record<string, string>>(defaultSuspiciousLimits);
   const [randomizeQuestions, setRandomizeQuestions] = useState(true);
+  const [mandatoryQuestionCount, setMandatoryQuestionCount] = useState("0");
+  const [mandatoryQuestionType, setMandatoryQuestionType] = useState("MCQ");
+  const [mandatoryQuestionDifficulty, setMandatoryQuestionDifficulty] = useState("medium");
   const [useGroupCounts, setUseGroupCounts] = useState(false);
   const [groupCounts, setGroupCounts] = useState<Record<string, string>>(defaultGroupCounts);
 
@@ -148,6 +151,7 @@ export default function ExaminerExamsPage() {
     setMaxTabWarnings("3");
     setSuspiciousLimits(defaultSuspiciousLimits);
     setRandomizeQuestions(true);
+    setMandatoryQuestionsEnabled(false);
     setUseGroupCounts(false);
     setGroupCounts(defaultGroupCounts);
   }
@@ -303,6 +307,21 @@ export default function ExaminerExamsPage() {
       selectionRules.group_counts = parsedGroupCounts;
     }
     if (marksMode === "question_groups") selectionRules.marks_by_group = parsedGroupMarks;
+    const mandatoryCount = Number(mandatoryQuestionCount || 0);
+    if (!Number.isInteger(mandatoryCount) || mandatoryCount < 0 || mandatoryCount > questionCount) {
+      setError("Mandatory question count must be between 0 and the total number of questions.");
+      return;
+    }
+    if (mandatoryCount > 0) {
+      selectionRules.mandatory_question_count = mandatoryCount;
+      selectionRules.mandatory_question_type = mandatoryQuestionType;
+      selectionRules.mandatory_question_difficulty = mandatoryQuestionDifficulty;
+    } else {
+      delete selectionRules.mandatory_question_count;
+      delete selectionRules.mandatory_question_type;
+      delete selectionRules.mandatory_question_difficulty;
+    }
+    selectionRules.mandatory_questions_enabled = mandatoryCount > 0;
     if (useQuestionTimers && Object.keys(parsedQuestionTimes).length) {
       selectionRules.question_time_limits = parsedQuestionTimes;
     }
@@ -347,7 +366,7 @@ export default function ExaminerExamsPage() {
       setMessage("Examination created successfully.");
       resetForm();
       if (data.exam_id) {
-        router.push(`/examiner/exams/${data.exam_id}/select-question-bank`);
+        router.push(`/examiner/exams/${data.exam_id}/question-sources`);
       }
     } catch (err) {
       setError(
@@ -459,6 +478,26 @@ export default function ExaminerExamsPage() {
                 />
               </div>
             </div>
+            <section className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
+              <h3 className="font-semibold text-white">Mandatory Questions (Optional)</h3>
+              <p className="mt-1 text-sm text-slate-400">Choose how many questions must appear in every student's paper, and specify their required type and difficulty. You will select the actual matching questions after creating the examination.</p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                <label className="text-sm text-slate-300">Number of mandatory questions
+                  <input type="number" min="0" max={totalQuestions} step="1" value={mandatoryQuestionCount} onChange={(event) => setMandatoryQuestionCount(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
+                </label>
+                <label className="text-sm text-slate-300">Mandatory question type
+                  <select value={mandatoryQuestionType} onChange={(event) => setMandatoryQuestionType(event.target.value)} disabled={Number(mandatoryQuestionCount) === 0} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white disabled:opacity-50">
+                    {questionTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+                  </select>
+                </label>
+                <label className="text-sm text-slate-300">Mandatory difficulty
+                  <select value={mandatoryQuestionDifficulty} onChange={(event) => setMandatoryQuestionDifficulty(event.target.value)} disabled={Number(mandatoryQuestionCount) === 0} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white disabled:opacity-50">
+                    {difficultyLevels.map((level) => <option key={level} value={level}>{level}</option>)}
+                  </select>
+                </label>
+              </div>
+              <p className="mt-2 text-xs text-cyan-200">Set the count to 0 to leave mandatory questions disabled. All selected mandatory questions will be included in every student's paper.</p>
+            </section>
             <div className="grid items-start gap-5 xl:grid-cols-3">
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
                 <h3 className="font-semibold">Time Settings</h3>

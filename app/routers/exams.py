@@ -61,7 +61,7 @@ def create_exam(
     data: ExamCreate,
     db: Session = Depends(get_db),
     current_user=Depends(
-        require_role("examiner", "admin")
+        require_role("examiner")
     )
 ):
     try:
@@ -346,6 +346,16 @@ def list_exams(
             "exam_status": exam_status,
         }
 
+    creation_logs = db.query(AdminActivityLog).filter(
+        AdminActivityLog.action == "examination_created"
+    ).order_by(AdminActivityLog.created_at.desc()).all()
+    created_at_by_exam = {}
+    for log in creation_logs:
+        details = log.details if isinstance(log.details, dict) else {}
+        logged_exam_id = details.get("exam_id")
+        if logged_exam_id is not None and logged_exam_id not in created_at_by_exam:
+            created_at_by_exam[logged_exam_id] = log.created_at
+
     return [
         {
             "id": exam.id,
@@ -360,6 +370,7 @@ def list_exams(
             "start_time": utc_timestamp(exam.start_time),
             "end_time": utc_timestamp(exam.end_time),
             "published_at": utc_timestamp(exam.published_at),
+            "created_at": utc_timestamp(created_at_by_exam.get(exam.id)),
             "negative_marking": exam.negative_marking,
             "proctoring_enabled": exam.proctoring_enabled,
             "gaze_tracking_sensitivity": exam.gaze_tracking_sensitivity,
@@ -754,7 +765,7 @@ def add_exam_question(
     exam_id: int,
     data: QuestionCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Create a question owned by this exam's creator and add it to its bank."""
 
@@ -888,7 +899,7 @@ def remove_exam_question(
     exam_id: int,
     question_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Remove only this exam's link; keep the original question intact."""
 
@@ -944,7 +955,7 @@ def assign_exam_questions(
     exam_id: int,
     question_ids: list[int] = Body(..., min_length=1),
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Replace an exam's question assignments before any student starts."""
 
@@ -1020,6 +1031,10 @@ def assign_exam_questions(
 
     # Individual question marks are allowed outside the type/difficulty mode.
     
+    mandatory_by_question = {
+        row.question_id: bool(row.is_mandatory)
+        for row in db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).all()
+    }
     try:
         db.query(ExamQuestion).filter(
             ExamQuestion.exam_id == exam_id,
@@ -1036,6 +1051,7 @@ def assign_exam_questions(
                     question_id=question_id,
                     question_order=order,
                     question_time_limit_seconds=configured_time_limits.get(group_key),
+                    is_mandatory=mandatory_by_question.get(question_id, False),
                 )
             )
 
@@ -1170,6 +1186,7 @@ def list_exam_questions(
                 "negative_marks": get_question_negative_marks(exam, question),
                 "tags": question.tags or [],
                 "question_time_limit_seconds": assignment.question_time_limit_seconds,
+                "is_mandatory": bool(assignment.is_mandatory),
                 "source_question_id": question.source_question_id,
                 "expected_answer": question.expected_answer,
                 "model_answer_text": question.model_answer_text,
@@ -1188,6 +1205,70 @@ def list_exam_questions(
             for assignment, question in assignments
         ],
     }
+
+
+@router.patch("/{exam_id}/questions/{question_id}/mandatory")
+def update_mandatory_question(
+    exam_id: int,
+    question_id: int,
+    data: dict = Body(...),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    """Mark or unmark a question as mandatory for every student paper."""
+    exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
+    if exam is None:
+        raise HTTPException(status_code=404, detail="Examination not found.")
+    if exam.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the examination creator can change mandatory questions.")
+    _ensure_exam_bank_not_started(exam)
+    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+        raise HTTPException(status_code=409, detail="Mandatory questions cannot change after a student session has been created.")
+    is_mandatory = data.get("is_mandatory")
+    if not isinstance(is_mandatory, bool):
+        raise HTTPException(status_code=400, detail="is_mandatory must be true or false.")
+    assignment = db.query(ExamQuestion).filter(
+        ExamQuestion.exam_id == exam_id,
+        ExamQuestion.question_id == question_id,
+    ).first()
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Question is not assigned to this examination.")
+    rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+    required_mandatory_count = int(rules.get("mandatory_question_count") or (1 if rules.get("mandatory_questions_enabled") else 0))
+    if is_mandatory:
+        question = db.query(QuestionBank).filter(QuestionBank.id == question_id).first()
+        q_type = getattr(question.question_type, "value", question.question_type)
+        difficulty = str(getattr(question.difficulty, "value", question.difficulty)).lower()
+        required_type = rules.get("mandatory_question_type")
+        required_difficulty = rules.get("mandatory_question_difficulty")
+        if required_mandatory_count <= 0:
+            raise HTTPException(status_code=400, detail="Set the mandatory question count, type and difficulty in Examination Settings first.")
+        if required_type and q_type != required_type:
+            raise HTTPException(status_code=400, detail=f"Mandatory questions must be of type {required_type}.")
+        if required_difficulty and difficulty != required_difficulty:
+            raise HTTPException(status_code=400, detail=f"Mandatory questions must have {required_difficulty} difficulty.")
+        group_counts = rules.get("group_counts")
+        if isinstance(group_counts, dict) and int(group_counts.get(f"{difficulty}|{q_type}", 0)) <= 0:
+            raise HTTPException(status_code=400, detail="This question type and difficulty are not included in the examination settings.")
+        if rules.get("difficulty") and not rules.get("difficulty_counts") and difficulty != str(rules["difficulty"]).lower():
+            raise HTTPException(status_code=400, detail="This question does not match the configured examination difficulty.")
+        if isinstance(rules.get("difficulty_counts"), dict) and int(rules["difficulty_counts"].get(difficulty, 0)) <= 0:
+            raise HTTPException(status_code=400, detail="This question does not match the configured difficulty distribution.")
+        if isinstance(rules.get("question_type_counts"), dict) and int(rules["question_type_counts"].get(q_type, 0)) <= 0:
+            raise HTTPException(status_code=400, detail="This question does not match the configured question-type distribution.")
+        if assignment.is_mandatory is not True:
+            mandatory_count = db.query(ExamQuestion.id).filter(
+                ExamQuestion.exam_id == exam_id,
+                ExamQuestion.is_mandatory.is_(True),
+            ).count()
+            if mandatory_count >= required_mandatory_count:
+                raise HTTPException(status_code=400, detail=f"You can select only {required_mandatory_count} mandatory question(s) for this examination.")
+    assignment.is_mandatory = is_mandatory
+    _audit_exam_action(db, current_user.id, "exam_mandatory_question_updated", {
+        "exam_id": exam_id, "question_id": question_id, "is_mandatory": is_mandatory,
+    })
+    db.commit()
+    return {"message": "Mandatory question setting saved.", "question_id": question_id, "is_mandatory": is_mandatory}
 
 
 # ==========================================
@@ -1229,7 +1310,7 @@ def list_reusable_question_banks(
     target = db.query(Exam).filter(Exam.id == exam_id).first()
     if target is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
-    if target.created_by != current_user.id:
+    if current_user.role != UserRole.ADMIN.value and target.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can manage this question bank.")
 
     query = db.query(Exam, ExamQuestion, QuestionBank).join(
@@ -1269,7 +1350,7 @@ def reuse_questions_from_previous_banks(
     exam_id: int,
     data: ReuseQuestionsRequest,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Copy selected previous-bank questions as independent exam snapshots."""
 
@@ -1469,7 +1550,7 @@ def reuse_questions_from_previous_banks(
 def delete_exam_question_bank(
     exam_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Delete one exam's bank links without deleting reused/original records."""
 
@@ -1544,12 +1625,12 @@ def assign_exam_to_students(
     exam_id: int,
     data: AssignStudentsRequest,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
-    if exam.created_by != current_user.id:
+    if current_user.role != UserRole.ADMIN.value and exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can assign students.")
     # Enforce the schedule deadline on the server, including direct API calls.
     if exam.end_time is not None and datetime.utcnow() >= exam.end_time:
@@ -1736,7 +1817,7 @@ def revoke_exam_assignment(
     exam_id: int,
     student_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Stop a student's access while keeping their account and exam history."""
 
@@ -1794,7 +1875,7 @@ def configure_question_timer(
     question_id: int,
     data: QuestionTimerRequest,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
@@ -1830,7 +1911,7 @@ def configure_question_negative_marks(
     question_id: int,
     data: QuestionNegativeMarksRequest,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
@@ -1882,7 +1963,7 @@ def update_exam_configuration(
     exam_id: int,
     data: ExamCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
     if exam is None:
@@ -1999,7 +2080,7 @@ def remove_exam_assignment(
     exam_id: int,
     student_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Revoke one student's access without deleting exam or attempt history."""
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
@@ -2028,7 +2109,7 @@ def generate_exam_configuration_solution(
     exam_id: int,
     data: ConfigurationSolutionRequest,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Generate a read-only proposal that can make an exact paper possible."""
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
@@ -2285,7 +2366,7 @@ def validate_exam_question_configuration(
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
-    if exam.created_by != current_user.id:
+    if current_user.role != UserRole.ADMIN.value and exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can validate this configuration.")
 
     rows = db.query(QuestionBank).join(
@@ -2426,7 +2507,7 @@ def update_exam_question_marks(
     exam_id: int,
     data: dict = Body(...),
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Change the maximum marks for each question type/difficulty group."""
     exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
@@ -2580,7 +2661,7 @@ def update_exam_question_marks(
 def publish_exam(
     exam_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Record the one-time publication instant for an examination."""
     exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
@@ -2616,8 +2697,29 @@ def publish_exam(
             status_code=409,
             detail="Add enough questions to the Examination Bank before publishing.",
         )
+    rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+    mandatory_count = db.query(ExamQuestion.id).filter(
+        ExamQuestion.exam_id == exam_id,
+        ExamQuestion.is_mandatory.is_(True),
+    ).count()
+    required_mandatory_count = int(rules.get("mandatory_question_count") or (1 if rules.get("mandatory_questions_enabled") else 0))
+    if mandatory_count != required_mandatory_count:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Select exactly {required_mandatory_count} mandatory question(s) matching the configured type and difficulty before publishing. Currently selected: {mandatory_count}.",
+        )
+    if mandatory_count > int(exam.total_questions or 0):
+        raise HTTPException(
+            status_code=409,
+            detail="The number of mandatory questions cannot exceed the questions in each student's paper.",
+        )
 
     exam.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    try:
+        generate_session_question_ids(exam=exam, student_id=current_user.id, db=db)
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=f"The examination cannot be published yet: {error}")
+
     _audit_exam_action(db, current_user.id, "examination_published", {
         "exam_id": exam.id,
         "title": exam.title,
@@ -2638,7 +2740,7 @@ def update_exam_schedule(
     exam_id: int,
     data: ExamScheduleUpdate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Allow the examination creator to set or change the schedule before a session starts."""
     exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
@@ -2692,7 +2794,7 @@ def update_exam_schedule(
 def delete_exam(
     exam_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
     """Allow only the examination creator to delete the exam and its attempts."""
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
@@ -2836,8 +2938,9 @@ def get_exam_details(
         "proctoring_enabled": exam.proctoring_enabled,
         "gaze_tracking_sensitivity": exam.gaze_tracking_sensitivity,
         "max_tab_switch_warnings": exam.max_tab_switch_warnings,
+        "suspicious_activity_limits": exam.suspicious_activity_limits or {},
         "created_by": exam.created_by,
         "created_by_name": creator.full_name if creator else "Unknown",
         "created_by_role": creator.role if creator else None,
-        "can_edit": exam.created_by == current_user.id,
+        "can_edit": current_user.role == UserRole.EXAMINER.value and exam.created_by == current_user.id,
     }

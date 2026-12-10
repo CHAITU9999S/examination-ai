@@ -164,19 +164,28 @@ def test_question_bank_questions_cannot_be_copied_after_exam_start(client, db_se
         "The examination has started. Its question bank can no longer be changed."
     )
 
-def test_question_bank_creation_log_contains_saved_bank_id(client, db_session):
+def test_admin_cannot_create_question_bank_but_examiner_creation_is_logged(client, db_session):
     admin = create_user(db_session, "admin", "bank_creation_log_admin@test.com")
+    admin_response = client.post(
+        "/question-banks/",
+        json={"name": "Admin Must Not Create", "subject": "Mathematics", "description": "Read-only admin"},
+        headers=auth_headers(admin),
+    )
+    assert admin_response.status_code == 403
+    assert db_session.query(QuestionCollection).filter(
+        QuestionCollection.name == "Admin Must Not Create"
+    ).count() == 0
 
+    examiner = create_user(db_session, "examiner", "bank_creation_log_examiner@test.com")
     response = client.post(
         "/question-banks/",
         json={"name": "Logged Bank", "subject": "Mathematics", "description": "Audit test"},
-        headers=auth_headers(admin),
+        headers=auth_headers(examiner),
     )
-
     assert response.status_code == 201
     bank_id = response.json()["bank_id"]
     log = db_session.query(AdminActivityLog).filter(
-        AdminActivityLog.actor_user_id == admin.id,
+        AdminActivityLog.actor_user_id == examiner.id,
         AdminActivityLog.action == "question_bank_created",
     ).one()
     assert log.details["bank_id"] == bank_id
