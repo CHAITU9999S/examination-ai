@@ -380,6 +380,9 @@ class ExamQuestion(Base):
     # Optional per-question timer configured by the examination creator.
     question_time_limit_seconds = Column(Integer, nullable=True)
 
+    # Mandatory questions are included in every student's randomized paper.
+    is_mandatory = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+
     exam = relationship(
         "Exam",
         back_populates="exam_questions"
