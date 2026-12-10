@@ -34,11 +34,10 @@ function SessionEvaluationPageContent(){
  const params=useParams<{examId:string;sessionId:string}>();
  const router=useRouter();const search=useSearchParams();
  const examId=String(params.examId||"");const sessionId=String(params.sessionId||"");
- const readOnly=search.get("view")==="1";
  const [viewerRole,setViewerRole]=useState<"admin"|"examiner"|null>(null);
+ const readOnly=search.get("view")==="1"||viewerRole==="admin";
  const dashboardHref=viewerRole==="examiner"?"/examiner/dashboard":"/admin/dashboard";
  useEffect(()=>{
-  if(!readOnly)return;
   let cancelled=false;
   const token=localStorage.getItem("examguard_access_token");
   if(!token){router.replace("/login");return;}
@@ -51,7 +50,7 @@ function SessionEvaluationPageContent(){
    })
    .catch(()=>{if(!cancelled)setViewerRole(null);});
   return()=>{cancelled=true;};
- },[readOnly,router]);
+ },[router]);
  const requestedReturnTo=search.get("return_to");
  const previousHref=readOnly&&requestedReturnTo&&requestedReturnTo.startsWith("/admin/")&&!requestedReturnTo.startsWith("//")
   ? requestedReturnTo
