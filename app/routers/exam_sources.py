@@ -17,6 +17,7 @@ from app.question_bank_models import ExaminerPDFQuestionBank
 from app.services.ai_question_generation import generate_exam_questions_from_text
 from app.services.question_validation import validate_question
 from app.services.exam_config import normalize_to_naive_utc
+from app.services.exam_marks import get_question_maximum_marks
 
 
 router = APIRouter(prefix="/exams", tags=["Examination PDF Sources"])
@@ -207,6 +208,7 @@ async def generate_questions_from_exam_pdfs(
         if selection_rules.get("mandatory_questions_enabled") or selection_rules.get("mandatory_question_count"):
             mandatory_type_constraint = selection_rules.get("mandatory_question_type")
             mandatory_difficulty_constraint = str(selection_rules.get("mandatory_question_difficulty") or "").lower()
+            mandatory_marks_constraint = selection_rules.get("mandatory_question_marks")
             manual_questions = db.query(QuestionBank).filter(
                 QuestionBank.id.in_([row.question_id for row in manual_mandatory_rows] or [-1])
             ).all()
@@ -216,6 +218,14 @@ async def generate_questions_from_exam_pdfs(
                     raise HTTPException(status_code=422, detail="A manually selected mandatory question does not match the mandatory question type constraint.")
                 if mandatory_difficulty_constraint and str(manual_question.difficulty or "").lower() != mandatory_difficulty_constraint:
                     raise HTTPException(status_code=422, detail="A manually selected mandatory question does not match the mandatory difficulty constraint.")
+                if mandatory_marks_constraint not in (None, ""):
+                    try:
+                        manual_marks = get_question_maximum_marks(exam, manual_question)
+                        requested_marks = float(mandatory_marks_constraint)
+                    except (TypeError, ValueError):
+                        raise HTTPException(status_code=422, detail="The manually selected mandatory question does not have valid marks for this examination.")
+                    if abs(manual_marks - requested_marks) > 0.01:
+                        raise HTTPException(status_code=422, detail="A manually selected mandatory question does not match the mandatory marks constraint. Adjust its examination marks or choose another question.")
         try:
             generated = await asyncio.to_thread(
                 generate_exam_questions_from_text, exam, combined_text, manual_mandatory_count
