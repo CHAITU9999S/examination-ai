@@ -381,8 +381,18 @@ def generate_session_question_ids(
         ).all()
     }
     mandatory_questions = [question for question in questions if question.id in mandatory_ids]
-    if rules.get("mandatory_questions_enabled") and not mandatory_questions:
-        raise ValueError("Mandatory Questions is enabled. Add at least one mandatory question before students start.")
+    required_mandatory_count = int(rules.get("mandatory_question_count") or (1 if rules.get("mandatory_questions_enabled") else 0))
+    if len(mandatory_questions) != required_mandatory_count:
+        raise ValueError(f"Select exactly {required_mandatory_count} mandatory question(s) before students start.")
+    required_mandatory_type = rules.get("mandatory_question_type")
+    required_mandatory_difficulty = rules.get("mandatory_question_difficulty")
+    for mandatory_question in mandatory_questions:
+        actual_type = _enum_value(mandatory_question.question_type)
+        actual_difficulty = _enum_value(mandatory_question.difficulty)
+        if required_mandatory_type and actual_type != required_mandatory_type:
+            raise ValueError(f"Every mandatory question must be of type {required_mandatory_type}.")
+        if required_mandatory_difficulty and actual_difficulty != required_mandatory_difficulty:
+            raise ValueError(f"Every mandatory question must have {required_mandatory_difficulty} difficulty.")
     if len(mandatory_questions) > question_count:
         raise ValueError("The number of mandatory questions cannot exceed the configured paper size.")
 
