@@ -1176,8 +1176,10 @@ def _build_student_performance(current_user: User, db: Session, include_all_assi
     )
 
     if not include_all_assignments:
+        # Examiner tracking is scoped to examinations owned by the logged-in
+        # examiner, regardless of which authorized account assigned students.
         assignment_query = assignment_query.filter(
-            ExamAssignment.assigned_by == current_user.id
+            Exam.created_by == current_user.id
         )
 
     assignment_rows = assignment_query.order_by(
