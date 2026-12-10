@@ -782,27 +782,15 @@ def grade_subjective_answer(
     existing_result = db.query(Result).filter(
         Result.session_id == session.id,
     ).first()
-    if existing_result is not None and existing_result.is_published:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Published results cannot be changed.",
-        )
+    was_already_finalized = bool(existing_result and existing_result.evaluated_at is not None)
+    if was_already_finalized:
+        _assert_paper_revision_available(session)
 
     question_type = getattr(
         question.question_type,
         "value",
         question.question_type,
     )
-
-    if question_type not in {
-        "short_answer",
-        "long_answer",
-        "image_upload",
-    }:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Manual grading is only available for subjective answers.",
-        )
 
     if submission.image_annotations and question_type != "image_upload":
         raise HTTPException(
@@ -873,6 +861,9 @@ def grade_subjective_answer(
         result = calculate_session_result(
             db,
             session.id,
+        )
+        result = _complete_manual_result_update(
+            db, session, current_user, was_already_finalized, result
         )
 
     except HTTPException:
@@ -1167,11 +1158,9 @@ def bulk_grade_session_answers(
     existing_result = db.query(Result).filter(
         Result.session_id == session_id,
     ).first()
-    if existing_result is not None and existing_result.is_published:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Published results cannot be changed.",
-        )
+    was_already_finalized = bool(existing_result and existing_result.evaluated_at is not None)
+    if was_already_finalized:
+        _assert_paper_revision_available(session)
 
     answer_ids = [item.answer_id for item in submission.grades]
     if len(answer_ids) != len(set(answer_ids)):
@@ -1206,16 +1195,6 @@ def bulk_grade_session_answers(
                 "value",
                 question.question_type,
             )
-            if question_type not in {
-                "short_answer",
-                "long_answer",
-                "image_upload",
-            }:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Bulk grading accepts subjective answers only.",
-                )
-
             maximum_marks = get_question_maximum_marks(exam, question)
             if item.awarded_marks > maximum_marks:
                 raise HTTPException(
@@ -1259,6 +1238,9 @@ def bulk_grade_session_answers(
         ))
         db.commit()
         result = calculate_session_result(db, session_id)
+        result = _complete_manual_result_update(
+            db, session, current_user, was_already_finalized, result
+        )
     except HTTPException:
         db.rollback()
         raise
