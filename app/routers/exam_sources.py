@@ -163,7 +163,6 @@ async def generate_questions_from_exam_pdfs(
         mandatory_difficulty = str(rules.get("mandatory_question_difficulty") or "").lower() or None
         mandatory_marks = rules.get("mandatory_question_marks")
         mandatory_created = 0
-        mandatory_flags = 0
         if mandatory_requested is not None and manual_mandatory_count > mandatory_requested:
             raise HTTPException(status_code=422, detail="The manually selected mandatory questions exceed the requested mandatory count.")
         mandatory_remaining = (
@@ -202,7 +201,6 @@ async def generate_questions_from_exam_pdfs(
                 marks = round(float(exam.total_marks) / int(exam.total_questions), 2)
             ai_marked_mandatory = bool(item.get("is_mandatory"))
             if ai_marked_mandatory:
-                mandatory_flags += 1
                 if mandatory_type and q_type != mandatory_type:
                     raise HTTPException(status_code=502, detail="AI returned a mandatory question with the wrong question type.")
                 if mandatory_difficulty and difficulty != mandatory_difficulty:
@@ -270,6 +268,10 @@ async def generate_questions_from_exam_pdfs(
                 )
 
         rules = dict(rules)
+        if mandatory_enabled and mandatory_requested is None:
+            # Persist the AI-selected total so every student receives the
+            # exact same mandatory set in PDF-only and combined examinations.
+            rules["mandatory_question_count"] = manual_mandatory_count + mandatory_created
         rules["pdf_source_ids"] = list(dict.fromkeys(list(rules.get("pdf_source_ids") or []) + selected_ids + new_pdf_ids))
         rules["question_source_mode"] = source_mode
         exam.selection_rules = rules
