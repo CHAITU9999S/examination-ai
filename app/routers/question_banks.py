@@ -516,7 +516,9 @@ def copy_selected_bank_questions_to_exam(
                 question_time_limit_seconds=configured_time_limits.get(timer_group),
             ))
         source_rules = dict(rules)
-        if source_rules.get("question_source_mode") != "both" and not source_rules.get("pdf_source_ids"):
+        if source_rules.get("question_source_mode") == "both" or source_rules.get("pdf_source_ids"):
+            source_rules["question_source_mode"] = "both"
+        else:
             source_rules["question_source_mode"] = "bank"
         exam.selection_rules = source_rules
         db.add(AdminActivityLog(actor_user_id=current_user.id, action="exam_questions_copied_from_banks", details={"exam_id": exam.id, "source_question_ids": [question.id for question in questions_to_add], "question_count": len(questions_to_add)}))
