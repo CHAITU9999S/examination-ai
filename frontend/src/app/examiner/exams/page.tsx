@@ -76,6 +76,7 @@ export default function ExaminerExamsPage() {
   const [maxTabWarnings, setMaxTabWarnings] = useState("3");
   const [suspiciousLimits, setSuspiciousLimits] = useState<Record<string, string>>(defaultSuspiciousLimits);
   const [randomizeQuestions, setRandomizeQuestions] = useState(true);
+  const [mandatoryQuestionsEnabled, setMandatoryQuestionsEnabled] = useState(false);
   const [useGroupCounts, setUseGroupCounts] = useState(false);
   const [groupCounts, setGroupCounts] = useState<Record<string, string>>(defaultGroupCounts);
 
@@ -148,6 +149,7 @@ export default function ExaminerExamsPage() {
     setMaxTabWarnings("3");
     setSuspiciousLimits(defaultSuspiciousLimits);
     setRandomizeQuestions(true);
+    setMandatoryQuestionsEnabled(false);
     setUseGroupCounts(false);
     setGroupCounts(defaultGroupCounts);
   }
@@ -303,6 +305,7 @@ export default function ExaminerExamsPage() {
       selectionRules.group_counts = parsedGroupCounts;
     }
     if (marksMode === "question_groups") selectionRules.marks_by_group = parsedGroupMarks;
+    selectionRules.mandatory_questions_enabled = mandatoryQuestionsEnabled;
     if (useQuestionTimers && Object.keys(parsedQuestionTimes).length) {
       selectionRules.question_time_limits = parsedQuestionTimes;
     }
@@ -347,7 +350,7 @@ export default function ExaminerExamsPage() {
       setMessage("Examination created successfully.");
       resetForm();
       if (data.exam_id) {
-        router.push(`/examiner/exams/${data.exam_id}/select-question-bank`);
+        router.push(`/examiner/exams/${data.exam_id}/question-sources`);
       }
     } catch (err) {
       setError(
@@ -459,6 +462,12 @@ export default function ExaminerExamsPage() {
                 />
               </div>
             </div>
+            <section className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
+              <label className="flex items-start gap-3 text-sm">
+                <input type="checkbox" checked={mandatoryQuestionsEnabled} onChange={(event) => setMandatoryQuestionsEnabled(event.target.checked)} className="mt-1 h-4 w-4" />
+                <span><span className="font-semibold text-white">Enable Mandatory Questions</span><span className="mt-1 block text-slate-400">When enabled, add at least one mandatory question to the examination. Every student's paper will include all questions marked mandatory.</span></span>
+              </label>
+            </section>
             <div className="grid items-start gap-5 xl:grid-cols-3">
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
                 <h3 className="font-semibold">Time Settings</h3>
