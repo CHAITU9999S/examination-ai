@@ -624,9 +624,10 @@ def list_flagged_proctoring_sessions(
         ExamSession.student_id == User.id,
     )
 
-    # Admin and Examiner both review only examinations created by the
-    # currently authenticated account in this shared workspace.
-    query = query.filter(Exam.created_by == current_user.id)
+    # Admin reviews flagged sessions platform-wide; Examiners remain scoped
+    # to examinations created by their own account.
+    if role == "examiner":
+        query = query.filter(Exam.created_by == current_user.id)
 
     rows = query.order_by(
         ExamSession.started_at.desc(),
@@ -798,8 +799,8 @@ def record_integrity_decision(
 ):
     """Record an auditable examiner integrity decision without altering grading or publication."""
     role = getattr(current_user.role, "value", current_user.role)
-    if role not in {"admin", "examiner"} or not current_user.is_active:
-        raise HTTPException(status_code=403, detail="Only active Admins and Examiners can record integrity decisions.")
+    if role != "examiner" or not current_user.is_active:
+        raise HTTPException(status_code=403, detail="Only active Examiners can record integrity decisions.")
 
     session = db.query(ExamSession).filter(ExamSession.id == session_id).with_for_update().first()
     if session is None:
