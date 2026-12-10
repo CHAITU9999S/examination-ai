@@ -903,6 +903,7 @@ def get_my_result_details(
         "unanswered_questions": unanswered_questions,
         "submitted_at": session.submitted_at,
         "published_at": result.published_at,
+        "last_updated_at": result.evaluated_at,
         "face_photo_url": f"/results/sessions/{session.id}/face-photo" if session.face_capture_data else None,
         "total_marks": result.total_marks,
         "obtained_marks": result.obtained_marks,
