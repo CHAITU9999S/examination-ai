@@ -272,16 +272,16 @@ def generate_ai_grading_suggestion(
             detail="AI grading is supported for short and long written answers. Image answers are sent directly to examiner review.",
         )
 
-    if question_type == "image_upload" and not (answer.answer_text or "").strip():
+    if question_type == "image_upload" and not (answer.answer_text or "").strip() and not answer.image_data:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Image answers without readable OCR text are sent directly to examiner review. Please review and grade the image manually.",
+            detail="There is no readable text or uploaded answer image to evaluate.",
         )
 
-    if not answer.answer_text or not answer.answer_text.strip():
+    if not (answer.answer_text or "").strip() and not answer.image_data:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="There is no written answer to evaluate.",
+            detail="There is no written answer or uploaded image to evaluate.",
         )
 
     maximum_marks = get_question_maximum_marks(exam, question)
@@ -328,6 +328,8 @@ def generate_ai_grading_suggestion(
         if model_answer.strip()
         else expected_answer.strip()
     )
+    if not reference_answer and question.expected_answer_image_data:
+        reference_answer = "The expected answer is provided in the attached reference image."
 
     if not reference_answer:
         raise HTTPException(
@@ -408,7 +410,21 @@ Required JSON format:
                     },
                 },
             ])
-        if question_type == "image_upload":
+        if question.expected_answer_image_data:
+            expected_mime = question.expected_answer_image_mime_type or "image/png"
+            expected_image = base64.b64encode(
+                question.expected_answer_image_data
+            ).decode("ascii")
+            user_content.extend([
+                {"type": "text", "text": "Expected answer reference image:"},
+                {
+                    "type": "image_url",
+                    "image_url": {
+                        "url": f"data:{expected_mime};base64,{expected_image}",
+                    },
+                },
+            ])
+        if question_type == "image_upload" and answer.image_data:
             mime_type = answer.image_mime_type or "image/png"
             encoded_image = base64.b64encode(answer.image_data).decode("ascii")
             user_content.extend([
@@ -574,21 +590,27 @@ def auto_generate_ai_suggestions(
         Answer.session_id == session_id,
         QuestionBank.question_type.in_(["short_answer", "long_answer", "image_upload"]),
         Answer.ai_suggested_marks.is_(None),
-        Answer.answer_text.isnot(None),
+        # Text and image responses can both be evaluated when a reference answer exists.
+        (Answer.answer_text.isnot(None) | Answer.image_data.isnot(None)),
         # Only questions with an expected/model answer are AI-finalizable.
         # Questions without a reference remain in the Examiner's pending queue.
-        (QuestionBank.expected_answer.isnot(None) | QuestionBank.model_answer_text.isnot(None)),
+        (
+            QuestionBank.expected_answer.isnot(None)
+            | QuestionBank.model_answer_text.isnot(None)
+            | QuestionBank.expected_answer_image_data.isnot(None)
+        ),
     ).order_by(Answer.id.asc()).all()
 
     queued = 0
     now = datetime.utcnow()
     for answer in answers:
-        if not (answer.answer_text or "").strip():
+        if not (answer.answer_text or "").strip() and not answer.image_data:
             continue
         question = answer.question
         if not question or not (
             (question.expected_answer or "").strip()
             or (question.model_answer_text or "").strip()
+            or question.expected_answer_image_data
         ):
             continue
         job = db.query(AIGradingJob).filter(
