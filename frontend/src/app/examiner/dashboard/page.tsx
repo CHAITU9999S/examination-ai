@@ -33,6 +33,11 @@ const navigation = [
     href: "/examiner/students",
   },
   {
+    title: "Student Tracking",
+    description: "Track students assigned to examinations created by your account, including progress and evaluation status.",
+    href: "/examiner/student-tracking",
+  },
+  {
     title: "Results",
     description: "Review submitted answers, evaluate examinations, and publish student results.",
     href: "/examiner/results",
