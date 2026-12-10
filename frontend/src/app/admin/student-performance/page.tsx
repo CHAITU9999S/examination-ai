@@ -74,7 +74,7 @@ export default function StudentPerformancePage() {
       const headers = { Authorization: `Bearer ${token}` };
       const [profileResponse, performanceResponse] = await Promise.all([
         fetch(`${API_URL}/users/me`, { headers, cache: "no-store" }),
-        fetch(`${API_URL}/admin/student-performance`, { headers, cache: "no-store" }),
+        fetch(`${API_URL}/admin/${(await profileResponse.clone().json().catch(() => ({}))).role === "examiner" ? "performance" : "student-performance"}`, { headers, cache: "no-store" }),
       ]);
 
       if (profileResponse.status === 401 || profileResponse.status === 403 ||
@@ -87,12 +87,12 @@ export default function StudentPerformancePage() {
       const data = await performanceResponse.json().catch(() => ({}));
       if (!profileResponse.ok) throw new Error(profile.detail || "Unable to verify your account.");
       if (!performanceResponse.ok) throw new Error(data.detail || "Unable to load Student Performance.");
-      if (profile.role !== "admin") {
+      if (profile.role !== "admin" && profile.role !== "examiner") {
         router.replace("/login");
         return;
       }
 
-      setRole("admin");
+      setRole(profile.role);
       setStudents(Array.isArray(data.students) ? data.students : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load Student Performance.");
@@ -138,11 +138,11 @@ export default function StudentPerformancePage() {
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-5">
           <div>
             <Link href={dashboardHref} className="text-2xl font-bold">ExamGuard <span className="text-blue-400">AI</span></Link>
-            <p className="mt-1 text-sm text-slate-400">{role === "examiner" ? "Examiner" : "Administrator"} / Student Performance</p>
+            <p className="mt-1 text-sm text-slate-400">{role === "examiner" ? "Examiner" : "Administrator"} / {role === "examiner" ? "Student Tracking" : "Student Performance"}</p>
           </div>
           <AdminSectionNavigation
-            previousHref="/admin/sections/track-users"
-            previousLabel="Track Users"
+            previousHref={role === "examiner" ? "/examiner/dashboard" : "/admin/sections/track-users"}
+            previousLabel={role === "examiner" ? "Dashboard" : "Track Users"}
             dashboardHref={dashboardHref}
           />
         </div>
@@ -151,9 +151,9 @@ export default function StudentPerformancePage() {
       <div className="mx-auto max-w-7xl px-5 py-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold">Track Students</h1>
+            <h1 className="text-3xl font-bold">{role === "examiner" ? "Student Tracking" : "Track Students"}</h1>
             <p className="mt-2 text-sm text-slate-400">
-              Select a student to view assigned examinations, then select an examination to see its performance summary.
+              {role === "examiner" ? "Track students assigned to examinations created by your account, including their progress and evaluation status." : "Select a student to view assigned examinations, then select an examination to see its performance summary."}
             </p>
           </div>
           <button type="button" onClick={loadStudents} disabled={loading} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10 disabled:opacity-50">
@@ -214,21 +214,23 @@ export default function StudentPerformancePage() {
           ) : (
             <div className="space-y-3">
               {visibleStudents.map((student) => (
-                <Link
-                  key={student.student_id}
-                  href={`/admin/track-users/students/${student.student_id}`}
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-slate-800/60 p-4 text-left hover:bg-white/5"
-                >
-                  <span>
-                    <span className="block font-semibold">{student.student_name}</span>
-                    <span className="mt-1 block text-xs text-slate-400">{student.student_email} · {student.department || "Department not set"} · Student ID {student.student_id}</span>
-                  </span>
-                  <span className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded-lg bg-slate-900 px-3 py-2">{student.total_assigned_examinations} assigned</span>
-                    <span className="rounded-lg bg-slate-900 px-3 py-2">{student.total_taken_examinations} taken</span>
-                    <span className="font-semibold text-cyan-300">View examinations →</span>
-                  </span>
-                </Link>
+                <article key={student.student_id} className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <span>
+                      <span className="block font-semibold">{student.student_name}</span>
+                      <span className="mt-1 block text-xs text-slate-400">{student.student_email} · {student.department || "Department not set"} · Student ID {student.student_id}</span>
+                    </span>
+                    <span className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="rounded-lg bg-slate-900 px-3 py-2">{student.total_assigned_examinations} assigned</span>
+                      <span className="rounded-lg bg-slate-900 px-3 py-2">{student.total_taken_examinations} taken</span>
+                      {role === "admin" && <Link href={`/admin/track-users/students/${student.student_id}`} className="font-semibold text-cyan-300">View student →</Link>}
+                    </span>
+                  </div>
+                  {role === "examiner" && <div className="mt-4 border-t border-white/10 pt-3">
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Your examinations assigned to this student</p>
+                    <div className="flex flex-wrap gap-2">{student.attempts.map((attempt) => <Link key={attempt.assignment_id} href={`/staff/manage-exams/${attempt.exam_id}`} className="rounded-lg border border-cyan-400/20 bg-slate-900 px-3 py-2 text-xs text-cyan-200 hover:border-cyan-300/50">{attempt.exam_title} · {attempt.status_label} →</Link>)}</div>
+                  </div>}
+                </article>
               ))}
             </div>
           )}
