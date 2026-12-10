@@ -681,11 +681,24 @@ def list_flagged_proctoring_sessions(
             flagged_types.append("suspicious_head_movement")
         if event_counts.get("webcam_error", 0):
             flagged_types.append("webcam_issues")
-        other_event_types = (
-            "context_menu_attempt", "copy_attempt", "cut_attempt",
-            "paste_attempt", "text_selection_attempt",
+        known_flag_event_types = {
+            "tab_switch", "window_blur", "window_focus", "fullscreen_exit",
+            "face_not_detected", "multiple_faces", "gaze_away",
+            "suspicious_movement", "head_turn", "head_nod_or_tilt", "head_tilt",
+            "webcam_error", "context_menu_attempt", "copy_attempt",
+            "cut_attempt", "paste_attempt", "text_selection_attempt",
+        }
+        non_suspicious_operational_events = {
+            "heartbeat", "network_disconnect", "network_reconnected",
+            "manual_pause", "manual_resume", "pause_expired",
+        }
+        has_other_suspicious_event = any(
+            count > 0
+            and event_type not in known_flag_event_types
+            and event_type not in non_suspicious_operational_events
+            for event_type, count in event_counts.items()
         )
-        if any(event_counts.get(event_type, 0) for event_type in other_event_types):
+        if has_other_suspicious_event:
             flagged_types.append("other_suspicious_activity")
 
         movement_review = "suspicious_head_movement" in flagged_types
