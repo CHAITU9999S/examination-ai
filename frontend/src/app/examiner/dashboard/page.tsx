@@ -25,7 +25,7 @@ const navigation = [
   {
     title: "Examinations",
     description: "Create and manage examinations created by your account.",
-    href: "/admin/sections/examinations",
+    href: "/staff/manage-exams",
   },
   {
     title: "Student Management",
@@ -183,7 +183,7 @@ export default function ExaminerDashboardPage() {
             {[
               { label: "All Question Banks", value: overview.allQuestionBanks, href: "/staff/question-banks", countColor: "text-cyan-300" },
               { label: "My Question Banks", value: overview.myQuestionBanks, href: "/examiner/question-banks", countColor: "text-emerald-300" },
-              { label: "Examinations Created", value: overview.myExaminations, href: "/admin/sections/examinations", countColor: "text-violet-300" },
+              { label: "Examinations Created", value: overview.myExaminations, href: "/staff/manage-exams", countColor: "text-violet-300" },
               { label: "Evaluations Completed", value: overview.evaluationCompleted, href: "/examiner/results", countColor: "text-amber-300" },
             ].map((item) => (
               <Link key={item.label} href={item.href} aria-label={`View ${item.label} details`} className="eg-stat-card group block transition duration-200 hover:-translate-y-1 hover:border-cyan-400/40 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-cyan-300">
