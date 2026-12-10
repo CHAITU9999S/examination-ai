@@ -1019,8 +1019,23 @@ def get_session_answer_review(
         else round(sum(float(item["maximum_marks"] or 0) for item in review_items), 2)
     )
     creator = db.query(User).filter(User.id == exam.created_by).first()
+    paper_revisions = db.query(ExamPaperMarkRevision).filter(
+        ExamPaperMarkRevision.session_id == session.id
+    ).order_by(ExamPaperMarkRevision.revision_number.asc()).all()
     return {
         "session_id": session.id,
+        "mark_revision_count": int(session.mark_revision_count or 0),
+        "mark_revisions_remaining": max(0, 3 - int(session.mark_revision_count or 0)),
+        "mark_revision_history": [
+            {
+                "revision_number": item.revision_number,
+                "revision_type": item.revision_type,
+                "marks_snapshot": item.marks_snapshot,
+                "changed_by": item.changed_by,
+                "created_at": item.created_at,
+            }
+            for item in paper_revisions
+        ],
         "exam_id": exam.id,
         "exam_title": exam.title,
         "subject": exam.subject,
@@ -1118,7 +1133,9 @@ def list_submitted_sessions_for_review(
                 "can_manage": role == "admin" or exam.created_by == current_user.id,
                 "submitted_at": session.submitted_at,
                 "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
-                "result_ready": result is not None,
+                "result_ready": bool(result is not None and result.evaluated_at is not None),
+                "mark_revision_count": int(session.mark_revision_count or 0),
+                "mark_revisions_remaining": max(0, 3 - int(session.mark_revision_count or 0)),
                 "is_published": bool(result.is_published) if result else False,
                 "obtained_marks": result.obtained_marks if result else None,
                 "total_marks": result.total_marks if result else None,
@@ -1319,28 +1336,26 @@ def publish_session_result(
             detail="The final result record was not created.",
         )
 
-    if not result.is_published:
-        custom_grade = (submission.grade or "").strip()
-        result.grade = custom_grade or None
-        result.is_published = True
-        result.published_at = datetime.utcnow()
-        db.add(AdminActivityLog(
-            actor_user_id=current_user.id,
-            action="examination_result_published",
-            details={
-                "session_id": session_id,
-                "exam_id": session.exam_id,
-                "result_id": result.id,
-            },
-        ))
+    custom_grade = (submission.grade or "").strip()
+    if custom_grade:
+        result.grade = custom_grade
         db.commit()
-        db.refresh(result)
+
+    # Publication is a cohort event: never publish one student ahead of
+    # the other eligible students in the same examination.
+    publication = maybe_publish_exam_results(db, exam.id)
+    db.refresh(result)
 
     return {
-        "message": "Result published successfully.",
+        "message": (
+            "Results published to the eligible student group."
+            if result.is_published
+            else "Evaluation is complete. Student publication is waiting for the cohort conditions."
+        ),
         "session_id": session_id,
         "published": result.is_published,
         "published_at": result.published_at,
+        "publication": publication,
         "result": calculated,
     }
 
@@ -1465,7 +1480,7 @@ def get_answer_mark_revisions(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Return the current final mark and its human revision audit trail."""
+    """Return the student's paper-wide revision count and complete snapshots."""
     require_examiner_or_admin(current_user)
     answer, session, exam, question = _get_submitted_answer_context(
         answer_id,
@@ -1473,28 +1488,26 @@ def get_answer_mark_revisions(
         db,
         allow_read_only_admin=True,
     )
-    revisions = db.query(AnswerMarkRevision).filter(
-        AnswerMarkRevision.answer_id == answer_id
-    ).order_by(AnswerMarkRevision.revision_number.asc()).all()
+    revisions = db.query(ExamPaperMarkRevision).filter(
+        ExamPaperMarkRevision.session_id == session.id
+    ).order_by(ExamPaperMarkRevision.revision_number.asc()).all()
+    used = int(session.mark_revision_count or 0)
     return {
         "answer_id": answer.id,
+        "session_id": session.id,
         "exam_id": exam.id,
         "question_id": question.id,
         "maximum_marks": get_question_maximum_marks(exam, question),
         "current_final_marks": answer.awarded_marks,
-        "revision_limit": 2,
-        "evaluation_limit": 3,
-        "revisions_used": len(revisions),
-        "evaluation_count": (1 + len(revisions)) if answer.awarded_marks is not None else 0,
-        "revisions_remaining": max(0, 3 - ((1 + len(revisions)) if answer.awarded_marks is not None else 0)),
+        "revision_limit": 3,
+        "revisions_used": used,
+        "revisions_remaining": max(0, 3 - used),
         "history": [
             {
                 "revision_number": item.revision_number,
-                "previous_marks": item.previous_marks,
-                "new_marks": item.new_marks,
-                "previous_feedback": item.previous_feedback,
-                "new_feedback": item.new_feedback,
-                "revised_by": item.revised_by,
+                "revision_type": item.revision_type,
+                "marks_snapshot": item.marks_snapshot,
+                "revised_by": item.changed_by,
                 "created_at": item.created_at,
             }
             for item in revisions
