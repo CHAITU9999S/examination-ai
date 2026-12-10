@@ -100,8 +100,8 @@ export default function ExaminerResultsPage() {
   const [facePhotoUrls, setFacePhotoUrls] = useState<Record<number, string>>({});
   const [evaluationView, setEvaluationView] = useState<"pending" | "completed">("pending");
 
-  const loadSessions = useCallback(async () => {
-    setLoading(true);
+  const loadSessions = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError("");
     const token = localStorage.getItem("examguard_access_token");
     if (!token) {
@@ -140,12 +140,19 @@ export default function ExaminerResultsPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load sessions.");
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, [router]);
 
   useEffect(() => {
     loadSessions();
+  }, [loadSessions]);
+
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === "visible") void loadSessions(true); };
+    const timer = window.setInterval(refresh, 5000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [loadSessions]);
 
   useEffect(() => {
