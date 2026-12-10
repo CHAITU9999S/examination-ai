@@ -1234,15 +1234,17 @@ def update_mandatory_question(
     if assignment is None:
         raise HTTPException(status_code=404, detail="Question is not assigned to this examination.")
     rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
-    required_mandatory_count = int(rules.get("mandatory_question_count") or (1 if rules.get("mandatory_questions_enabled") else 0))
+    configured_mandatory_count = rules.get("mandatory_question_count")
+    required_mandatory_count = int(configured_mandatory_count) if configured_mandatory_count not in (None, "") else None
+    mandatory_enabled = bool(rules.get("mandatory_questions_enabled") or required_mandatory_count)
     if is_mandatory:
         question = db.query(QuestionBank).filter(QuestionBank.id == question_id).first()
         q_type = getattr(question.question_type, "value", question.question_type)
         difficulty = str(getattr(question.difficulty, "value", question.difficulty)).lower()
         required_type = rules.get("mandatory_question_type")
         required_difficulty = rules.get("mandatory_question_difficulty")
-        if required_mandatory_count <= 0:
-            raise HTTPException(status_code=400, detail="Set the mandatory question count, type and difficulty in Examination Settings first.")
+        if not mandatory_enabled:
+            raise HTTPException(status_code=400, detail="Enable mandatory questions in Examination Settings first.")
         if required_type and q_type != required_type:
             raise HTTPException(status_code=400, detail=f"Mandatory questions must be of type {required_type}.")
         if required_difficulty and difficulty != required_difficulty:
@@ -1261,7 +1263,7 @@ def update_mandatory_question(
                 ExamQuestion.exam_id == exam_id,
                 ExamQuestion.is_mandatory.is_(True),
             ).count()
-            if mandatory_count >= required_mandatory_count:
+            if required_mandatory_count is not None and mandatory_count >= required_mandatory_count:
                 raise HTTPException(status_code=400, detail=f"You can select only {required_mandatory_count} mandatory question(s) for this examination.")
     assignment.is_mandatory = is_mandatory
     _audit_exam_action(db, current_user.id, "exam_mandatory_question_updated", {
@@ -2702,11 +2704,23 @@ def publish_exam(
         ExamQuestion.exam_id == exam_id,
         ExamQuestion.is_mandatory.is_(True),
     ).count()
-    required_mandatory_count = int(rules.get("mandatory_question_count") or (1 if rules.get("mandatory_questions_enabled") else 0))
-    if mandatory_count != required_mandatory_count:
+    configured_mandatory_count = rules.get("mandatory_question_count")
+    if configured_mandatory_count not in (None, ""):
+        required_mandatory_count = int(configured_mandatory_count)
+        if mandatory_count != required_mandatory_count:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Select exactly {required_mandatory_count} mandatory question(s) matching the configured constraints before publishing. Currently selected: {mandatory_count}.",
+            )
+    elif rules.get("mandatory_questions_enabled") and mandatory_count < 1:
         raise HTTPException(
             status_code=409,
-            detail=f"Select exactly {required_mandatory_count} mandatory question(s) matching the configured type and difficulty before publishing. Currently selected: {mandatory_count}.",
+            detail="Select at least one mandatory question, or generate mandatory questions from the selected PDF source, before publishing.",
+        )
+    elif not rules.get("mandatory_questions_enabled") and mandatory_count:
+        raise HTTPException(
+            status_code=409,
+            detail="Mandatory questions are selected but the feature is not enabled in Examination Settings.",
         )
     if mandatory_count > int(exam.total_questions or 0):
         raise HTTPException(
