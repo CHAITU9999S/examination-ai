@@ -181,7 +181,7 @@ export default function ExaminerResultsPage() {
   }, [sessions]);
 
   async function publishResult(sessionId: number) {
-    if (!window.confirm("Publish this result so the student can view it?")) {
+    if (!window.confirm("Check the examination-wide publication conditions? All eligible student results will be released together when the conditions are satisfied.")) {
       return;
     }
     const token = localStorage.getItem("examguard_access_token");
@@ -205,7 +205,7 @@ export default function ExaminerResultsPage() {
       if (!response.ok) {
         throw new Error(data.detail || "Unable to publish this result.");
       }
-      setMessage(`Result for session #${sessionId} published successfully.`);
+      setMessage(data.published ? "Results were published together to the eligible student group." : "The result is evaluated. Publication is waiting for the examination-wide completion, evaluation and timing conditions.");
       await loadSessions();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to publish result.");
