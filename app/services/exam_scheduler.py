@@ -159,11 +159,10 @@ def submit_expired_exam_sessions():
             skip_locked=True
         ).all()
 
-        # Publication is cohort-based and uses schedule end plus the
-        # configured individual duration as the common release deadline.
-        process_due_exam_result_publications(db, now=now)
-
         if not expired_sessions:
+            # No sessions need auto-submission, but a completed cohort may
+            # still be waiting for its common publication deadline.
+            process_due_exam_result_publications(db, now=now)
             return
 
         expired_session_ids = [
@@ -210,6 +209,10 @@ def submit_expired_exam_sessions():
                         f"{session_id}:",
                         str(error),
                     )
+
+        # Submit and evaluate sessions expiring at this instant before
+        # deciding which students belong to the publication cohort.
+        process_due_exam_result_publications(db, now=now)
 
     except Exception as error:
         db.rollback()
