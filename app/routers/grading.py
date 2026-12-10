@@ -79,7 +79,7 @@ class PublishResultRequest(BaseModel):
 
 
 def require_examiner_or_admin(user: User):
-    """Allow only active examiners and administrators."""
+    """Allow active examiners and administrators to view grading information."""
 
     role = getattr(user.role, "value", user.role)
 
@@ -87,6 +87,18 @@ def require_examiner_or_admin(user: User):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only active examiners and administrators can access grading.",
+        )
+
+
+def require_active_examiner(user: User):
+    """Only the active examiner role may change marks or publish results."""
+
+    role = getattr(user.role, "value", user.role)
+
+    if not user.is_active or role != "examiner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the examination's active Examiner can change marks or publish results.",
         )
 
 
@@ -667,7 +679,7 @@ def evaluate_session_objective_answers(
 ):
     """Evaluate all objective answers and calculate the current result."""
 
-    require_examiner_or_admin(current_user)
+    require_active_examiner(current_user)
 
     session = db.query(ExamSession).filter(
         ExamSession.id == session_id,
@@ -771,7 +783,7 @@ def grade_subjective_answer(
 ):
     """Save examiner-awarded marks for a submitted subjective answer."""
 
-    require_examiner_or_admin(current_user)
+    require_active_examiner(current_user)
 
     answer, session, exam, question = _get_submitted_answer_context(
         answer_id,
@@ -1157,7 +1169,7 @@ def bulk_grade_session_answers(
 ):
     """Save a validated batch of examiner marks and feedback."""
 
-    require_examiner_or_admin(current_user)
+    require_active_examiner(current_user)
     session = db.query(ExamSession).filter(
         ExamSession.id == session_id,
     ).first()
@@ -1288,7 +1300,7 @@ def publish_session_result(
 ):
     """Publish a complete result so the student can view it."""
 
-    require_examiner_or_admin(current_user)
+    require_active_examiner(current_user)
     session = db.query(ExamSession).filter(
         ExamSession.id == session_id,
     ).first()
@@ -1370,7 +1382,7 @@ def create_ai_grading_suggestion(
 ):
     """Generate an AI suggestion without saving or approving marks."""
 
-    require_examiner_or_admin(current_user)
+    require_active_examiner(current_user)
 
     return generate_ai_grading_suggestion(
         db=db,
@@ -1388,7 +1400,7 @@ def approve_ai_grading_suggestion(
 ):
     """Save examiner-approved marks after AI-assisted review."""
 
-    require_examiner_or_admin(current_user)
+    require_active_examiner(current_user)
 
     answer, session, exam, question = _get_submitted_answer_context(
         answer_id,
