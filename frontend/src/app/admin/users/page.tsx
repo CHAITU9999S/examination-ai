@@ -16,6 +16,9 @@ interface User {
   department?: string | null;
   role: "student" | "examiner" | "admin";
   is_active: boolean | null;
+  created_by_user_id?: number | null;
+  created_by_name?: string | null;
+  created_by_role?: string | null;
 }
 
 type RoleFilter = "all" | User["role"];
@@ -445,6 +448,11 @@ export default function AdminUsersPage() {
                         <p className="font-semibold">{user.full_name}</p>
                         <p className="mt-1 text-xs text-slate-400">
                           {user.email}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {user.created_by_name
+                            ? `Created by: ${user.created_by_name} (${user.created_by_role || "User"})`
+                            : "Created during initial setup / creator not recorded"}
                         </p>
                       </td>
 
