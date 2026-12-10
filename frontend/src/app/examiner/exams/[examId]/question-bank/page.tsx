@@ -446,6 +446,29 @@ export default function ExamQuestionBankPage() {
       selectionRules.marks_by_group = parsedMarks;
     }
 
+    const mandatoryCount = Number(selectionRules.mandatory_question_count || 0);
+    const mandatoryType = String(selectionRules.mandatory_question_type || "MCQ");
+    const mandatoryDifficulty = String(selectionRules.mandatory_question_difficulty || "medium");
+    if (!Number.isInteger(mandatoryCount) || mandatoryCount < 0 || mandatoryCount > Number(examConfig.total_questions || 0)) {
+      setError("Mandatory question count must be between 0 and the total number of questions.");
+      return;
+    }
+    if (mandatoryCount > 0) {
+      if (!configQuestionTypes.includes(mandatoryType as typeof configQuestionTypes[number]) || !configDifficulties.includes(mandatoryDifficulty as typeof configDifficulties[number])) {
+        setError("Choose a valid mandatory question type and difficulty.");
+        return;
+      }
+      selectionRules.mandatory_question_count = mandatoryCount;
+      selectionRules.mandatory_question_type = mandatoryType;
+      selectionRules.mandatory_question_difficulty = mandatoryDifficulty;
+      selectionRules.mandatory_questions_enabled = true;
+    } else {
+      delete selectionRules.mandatory_question_count;
+      delete selectionRules.mandatory_question_type;
+      delete selectionRules.mandatory_question_difficulty;
+      selectionRules.mandatory_questions_enabled = false;
+    }
+
     if (useConfigGroupCounts) {
       const parsed = Object.fromEntries(
         Object.entries(configGroupCounts).map(([key, value]) => [key, Number(value || 0)])
@@ -888,10 +911,25 @@ export default function ExamQuestionBankPage() {
                 <h3 className="mb-3 font-semibold text-white">Examination Settings</h3>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <label className="flex items-center gap-2 text-sm text-slate-300 sm:col-span-2"><input type="checkbox" checked={examConfig.randomize_questions} onChange={(e) => setExamConfig((v) => v ? { ...v, randomize_questions: e.target.checked } : v)} />Randomized question selection</label>
-                  <label className="flex items-start gap-2 text-sm text-slate-200 sm:col-span-2">
-                    <input type="checkbox" checked={Boolean(examConfig.selection_rules?.mandatory_questions_enabled)} onChange={(e) => setExamConfig((v) => v ? { ...v, selection_rules: { ...(v.selection_rules || {}), mandatory_questions_enabled: e.target.checked } } : v)} />
-                    <span><span className="font-medium">Enable Mandatory Questions</span><span className="mt-1 block text-xs text-slate-400">When enabled, mark at least one question as mandatory below. All mandatory questions are included in every student's paper.</span></span>
-                  </label>
+                  <div className="sm:col-span-2 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
+                    <h4 className="font-semibold text-white">Mandatory Questions (Optional)</h4>
+                    <p className="mt-1 text-xs text-slate-400">Set the required number, type and difficulty. Then select that exact number of matching questions below. They will appear in every student's paper.</p>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                      <label className="text-sm text-slate-300">Number required
+                        <input type="number" min="0" max={Number(examConfig.total_questions || 0)} step="1" value={String(examConfig.selection_rules?.mandatory_question_count ?? 0)} onChange={(e) => setExamConfig((v) => v ? { ...v, selection_rules: { ...(v.selection_rules || {}), mandatory_question_count: Number(e.target.value || 0), mandatory_questions_enabled: Number(e.target.value || 0) > 0 } } : v)} className={fieldClass + " mt-2"} />
+                      </label>
+                      <label className="text-sm text-slate-300">Required type
+                        <select value={String(examConfig.selection_rules?.mandatory_question_type || "MCQ")} disabled={Number(examConfig.selection_rules?.mandatory_question_count || 0) === 0} onChange={(e) => setExamConfig((v) => v ? { ...v, selection_rules: { ...(v.selection_rules || {}), mandatory_question_type: e.target.value } } : v)} className={fieldClass + " mt-2"}>
+                          {configQuestionTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+                        </select>
+                      </label>
+                      <label className="text-sm text-slate-300">Required difficulty
+                        <select value={String(examConfig.selection_rules?.mandatory_question_difficulty || "medium")} disabled={Number(examConfig.selection_rules?.mandatory_question_count || 0) === 0} onChange={(e) => setExamConfig((v) => v ? { ...v, selection_rules: { ...(v.selection_rules || {}), mandatory_question_difficulty: e.target.value } } : v)} className={fieldClass + " mt-2"}>
+                          {configDifficulties.map((level) => <option key={level} value={level}>{level}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                  </div>
                   <p className="text-xs text-slate-400 sm:col-span-2">Question selection respects the configured question count, type/difficulty groups and Total Marks when provided. Randomized papers use different eligible question combinations where available.</p>
                   <label className="flex items-center gap-2 text-sm text-slate-200"><input type="radio" name="editQuestionMode" checked={!useConfigGroupCounts && !usesLegacyTypeDifficulty} onChange={() => { setUseConfigGroupCounts(false); setUsesLegacyTypeDifficulty(false); }} />Select a total number of questions (any type and difficulty)</label>
                   <label className="flex items-center gap-2 text-sm text-slate-200"><input type="radio" name="editQuestionMode" checked={useConfigGroupCounts} onChange={() => { setUseConfigGroupCounts(true); setUsesLegacyTypeDifficulty(false); }} />Select question counts by type and difficulty</label>
@@ -1026,8 +1064,7 @@ export default function ExamQuestionBankPage() {
             <div>
               <h2 className="text-xl font-semibold">Current Question Bank</h2>
               <p className="mt-1 text-sm text-slate-400">{questions.length} question(s)</p>
-              {examConfig?.selection_rules?.mandatory_questions_enabled && questions.filter((question) => question.is_mandatory).length === 0 && <p className="mt-2 text-xs text-amber-300">Mandatory Questions is enabled. Mark at least one question as mandatory before publishing this examination.</p>}
-              {questions.filter((question) => question.is_mandatory).length > 0 && <p className="mt-2 text-xs text-amber-200">{questions.filter((question) => question.is_mandatory).length} mandatory question(s) will appear in every student's paper.</p>}
+              {Number(examConfig?.selection_rules?.mandatory_question_count || 0) > 0 && <p className="mt-2 text-xs text-amber-200">Selected {questions.filter((question) => question.is_mandatory).length} of {Number(examConfig?.selection_rules?.mandatory_question_count)} required mandatory questions · {String(examConfig?.selection_rules?.mandatory_question_type)} · {String(examConfig?.selection_rules?.mandatory_question_difficulty)}.</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {configMarksMode === "total" && <button type="button" onClick={() => void saveQuestionMarks()} disabled={working || questionMarksLocked} className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Save Individual Question Marks</button>}
@@ -1058,10 +1095,12 @@ export default function ExamQuestionBankPage() {
                     <button onClick={() => removeQuestion(question.question_id)} disabled={working} className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-40">Remove from Bank</button>
                   </div>
                   <div className="mt-4 flex flex-wrap items-center gap-3">
-                    <label className="flex items-center gap-2 text-xs font-semibold text-amber-200">
-                      <input type="checkbox" checked={Boolean(question.is_mandatory)} onChange={(event) => void toggleMandatoryQuestion(question.question_id, event.target.checked)} disabled={working || !examConfig?.can_edit} />
-                      Mandatory — include in every student's paper
-                    </label>
+                    {Number(examConfig?.selection_rules?.mandatory_question_count || 0) > 0 && question.question_type === String(examConfig?.selection_rules?.mandatory_question_type || "MCQ") && question.difficulty === String(examConfig?.selection_rules?.mandatory_question_difficulty || "medium") && (
+                      <label className="flex items-center gap-2 text-xs font-semibold text-amber-200">
+                        <input type="checkbox" checked={Boolean(question.is_mandatory)} onChange={(event) => void toggleMandatoryQuestion(question.question_id, event.target.checked)} disabled={working || !examConfig?.can_edit || (!question.is_mandatory && questions.filter((item) => item.is_mandatory).length >= Number(examConfig?.selection_rules?.mandatory_question_count || 0))} />
+                        Mandatory — include in every student's paper
+                      </label>
+                    )}
                     <label className="text-xs text-slate-400">
                       {configMarksMode === "total" ? "Maximum marks for this question" : "Maximum marks (controlled by examination settings)"}
                       <input type="number" min="0.01" step="0.01"
