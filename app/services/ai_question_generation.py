@@ -67,8 +67,6 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
         mandatory_requested < 0 or mandatory_requested > int(exam.total_questions or 0)
     ):
         raise ValueError("The mandatory question count must be between zero and the configured paper size.")
-    if mandatory_requested is not None and int(mandatory_already_selected or 0) > mandatory_requested:
-        raise ValueError("The selected mandatory Question Bank questions already exceed the requested mandatory count.")
     if mandatory_type and mandatory_type not in {"MCQ", "multi_select", "short_answer", "long_answer", "image_upload"}:
         raise ValueError("The mandatory question type is invalid.")
     if mandatory_difficulty and mandatory_difficulty not in {"easy", "medium", "hard"}:
@@ -139,12 +137,16 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
             distribution_instruction += " Respect these question types as eligibility guidance: " + json.dumps(rules["question_type_counts"]) + "."
     if mandatory_enabled:
         if mandatory_requested is None:
-            distribution_instruction += (
-                f" The Examiner has enabled mandatory questions but left their count unspecified. "
-                f"Choose an appropriate number from 1 up to {max(1, int(exam.total_questions or 1) - int(mandatory_already_selected or 0))}, "
-                "based on the examination size and source coverage. Mark those questions with is_mandatory=true; "
-                "mark all other questions false. "
-            )
+            remaining_capacity = max(0, int(exam.total_questions or 0) - int(mandatory_already_selected or 0))
+            if remaining_capacity:
+                distribution_instruction += (
+                    f" The Examiner has enabled mandatory questions but left their count unspecified. "
+                    f"Choose an appropriate number from 1 up to {remaining_capacity}, "
+                    "based on the examination size and source coverage. Mark those questions with is_mandatory=true; "
+                    "mark all other questions false. "
+                )
+            else:
+                distribution_instruction += " All paper positions are already manually marked mandatory. Mark every generated question is_mandatory=false. "
         elif mandatory_remaining:
             distribution_instruction += (
                 f" Mark exactly {mandatory_remaining} generated questions with is_mandatory=true; "
@@ -196,4 +198,31 @@ PDF TEXT:
     questions = payload.get("questions")
     if not isinstance(questions, list) or len(questions) != pool_count:
         raise ValueError(f"The AI returned an incomplete question pool. Expected {pool_count} questions; received {len(questions) if isinstance(questions, list) else 0}. Try again or use a shorter PDF.")
+    for item in questions:
+        if not isinstance(item, dict) or not isinstance(item.get("is_mandatory"), bool):
+            raise ValueError("AI returned an invalid mandatory-question selection. Please generate the questions again.")
+    generated_mandatory_count = sum(1 for item in questions if item["is_mandatory"])
+    if mandatory_enabled:
+        if mandatory_requested is not None and generated_mandatory_count != mandatory_remaining:
+            raise ValueError(
+                f"AI selected {generated_mandatory_count} generated mandatory questions; "
+                f"{mandatory_remaining} are required after preserving manually selected questions."
+            )
+        if mandatory_requested is None:
+            remaining_capacity = max(0, int(exam.total_questions or 0) - int(mandatory_already_selected or 0))
+            if generated_mandatory_count > remaining_capacity:
+                raise ValueError("AI selected more mandatory questions than the remaining paper capacity.")
+            if remaining_capacity and generated_mandatory_count < 1:
+                raise ValueError("AI did not select any generated mandatory questions. Please generate again.")
+        for item in questions:
+            if item["is_mandatory"]:
+                if mandatory_type and item.get("question_type") != mandatory_type:
+                    raise ValueError("AI selected a mandatory question with the wrong question type.")
+                if mandatory_difficulty and str(item.get("difficulty") or "").lower() != mandatory_difficulty:
+                    raise ValueError("AI selected a mandatory question with the wrong difficulty.")
+                if mandatory_marks is not None and round(float(item.get("marks") or 0), 2) != round(float(mandatory_marks), 2):
+                    raise ValueError("AI selected a mandatory question with the wrong marks.")
+    else:
+        for item in questions:
+            item["is_mandatory"] = False
     return questions
