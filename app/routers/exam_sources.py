@@ -219,11 +219,20 @@ async def generate_questions_from_exam_pdfs(
                     raise HTTPException(status_code=502, detail="AI returned a mandatory question with the wrong difficulty.")
                 if mandatory_marks not in (None, ""):
                     try:
-                        marks = float(mandatory_marks)
+                        requested_marks = float(mandatory_marks)
                     except (TypeError, ValueError):
                         raise HTTPException(status_code=422, detail="Mandatory question marks must be a positive number.")
-                    if marks <= 0:
+                    if requested_marks <= 0:
                         raise HTTPException(status_code=422, detail="Mandatory question marks must be a positive number.")
+                    if rules.get("marks_mode") == "question_groups":
+                        configured_marks = (rules.get("marks_by_group") or {}).get(group_key)
+                        if configured_marks is None or abs(float(configured_marks) - requested_marks) > 0.01:
+                            raise HTTPException(status_code=422, detail="Mandatory question marks must match the configured marks for its type and difficulty group.")
+                    if rules.get("marks_mode") == "total" and exam.total_marks is not None:
+                        configured_marks = round(float(exam.total_marks) / int(exam.total_questions), 2)
+                        if abs(configured_marks - requested_marks) > 0.01:
+                            raise HTTPException(status_code=422, detail="Mandatory question marks must match the per-question marks required by the examination's Total Marks setting.")
+                    marks = requested_marks
             if q_type in {"short_answer", "long_answer", "image_upload"} and not str(item.get("expected_answer") or item.get("model_answer_text") or "").strip():
                 raise HTTPException(status_code=502, detail="AI did not provide an expected answer for a generated subjective question.")
             try:
