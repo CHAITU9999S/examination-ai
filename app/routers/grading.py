@@ -1382,11 +1382,9 @@ def approve_ai_grading_suggestion(
     existing_result = db.query(Result).filter(
         Result.session_id == session.id,
     ).first()
-    if existing_result is not None and existing_result.is_published:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Published results cannot be changed.",
-        )
+    was_already_finalized = bool(existing_result and existing_result.evaluated_at is not None)
+    if was_already_finalized:
+        _assert_paper_revision_available(session)
 
     question_type = getattr(
         question.question_type,
@@ -1449,6 +1447,9 @@ def approve_ai_grading_suggestion(
     result = calculate_session_result(
         db,
         session.id,
+    )
+    result = _complete_manual_result_update(
+        db, session, current_user, was_already_finalized, result
     )
 
     return {
