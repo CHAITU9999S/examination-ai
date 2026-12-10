@@ -11,6 +11,7 @@ const API_URL =
 interface HistoricalResult {
   result_id: number;
   session_id: number;
+  exam_id: number;
   exam_title: string;
   creator_name?: string | null;
   creator_role?: string | null;
@@ -136,7 +137,7 @@ export default function ExaminerResultsPage() {
       const scopedExamIds = new Set(scopedExams.map((exam: OwnedExam) => Number(exam.id)));
       setSessions((Array.isArray(sessionData.sessions) ? sessionData.sessions : []).filter((session: ReviewSession) => profile.role === "admin" || scopedExamIds.has(Number(session.exam_id))));
       setOwnedExams(scopedExams);
-      setHistory((Array.isArray(historyData.results) ? historyData.results : []).filter((item: HistoricalResult) => profile.role === "admin" || scopedExamIds.has(Number((item as HistoricalResult & { exam_id?: number }).exam_id))));
+      setHistory((Array.isArray(historyData.results) ? historyData.results : []).filter((item: HistoricalResult) => profile.role === "admin" || scopedExamIds.has(Number(item.exam_id))));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load sessions.");
     } finally {
