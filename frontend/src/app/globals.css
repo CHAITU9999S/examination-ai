@@ -731,15 +731,15 @@ a[class*="inline-flex"][class*="rounded-lg"]:hover {
 
 
 /* GLOBAL NON-THEME BUTTON SYSTEM
-   All buttons and button-like actions use a light muted lavender palette,
+   All buttons and button-like actions use a bright, accessible turquoise palette,
    distinct from the institutional teal/blue identity while harmonizing with
    the dark navy surfaces. Applies across every route and role. */
 :root {
-  --eg-button-bg: #c9c5e8;
-  --eg-button-bg-hover: #d9d5f1;
-  --eg-button-border: #e5e1f5;
-  --eg-button-text: #17243a;
-  --eg-button-focus: rgba(185, 176, 229, .95);
+  --eg-button-bg: #55c9bd;
+  --eg-button-bg-hover: #63d1c5;
+  --eg-button-border: #9be7dd;
+  --eg-button-text: #092f35;
+  --eg-button-focus: rgba(99, 209, 197, .95);
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]),
 :where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action),
@@ -754,10 +754,10 @@ a[class*="inline-flex"][class*="rounded-lg"]:hover {
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):not(:disabled):not([aria-disabled="true"]):hover,
 :where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action, a[class*="bg-"], a[class*="rounded-lg"][class*="px-"][class*="py-"]):hover {
-  border-color: #f0edff !important;
-  background: linear-gradient(135deg, #e3e0f7, #d3cfef) !important;
-  background-color: #d3cfef !important;
-  color: #142238 !important;
+  border-color: #baf2eb !important;
+  background: linear-gradient(135deg, #72d8cb, #63d1c5) !important;
+  background-color: #63d1c5 !important;
+  color: #082e35 !important;
   box-shadow: 0 6px 16px rgba(9, 17, 31, .22) !important;
   filter: none;
   transform: translateY(-1px);
@@ -769,7 +769,7 @@ a[class*="inline-flex"][class*="rounded-lg"]:hover {
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):disabled,
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"])[aria-disabled="true"] {
-  border-color: rgba(229, 225, 245, .55) !important;
+  border-color: rgba(155, 231, 221, .55) !important;
   background: #596174 !important;
   background-color: #596174 !important;
   color: #e4e6ef !important;
@@ -797,8 +797,8 @@ input[type="button"]:not(:disabled):hover,
 input[type="submit"]:not(:disabled):hover,
 input[type="reset"]:not(:disabled):hover,
 [role="button"]:not([aria-disabled="true"]):hover {
-  border-color: #f0edff !important;
-  background: linear-gradient(135deg, #e3e0f7, #d3cfef) !important;
-  background-color: #d3cfef !important;
-  color: #142238 !important;
+  border-color: #baf2eb !important;
+  background: linear-gradient(135deg, #72d8cb, #63d1c5) !important;
+  background-color: #63d1c5 !important;
+  color: #082e35 !important;
 }
