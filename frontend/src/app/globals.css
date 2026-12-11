@@ -590,3 +590,20 @@ caption { color: var(--eg-ink-muted); }
   }
   .eg-dashboard-card, .eg-panel, .eg-shared-panel { border-radius: 13px; }
 }
+
+
+/* Semantic button colours: every interactive button has a visible, action-appropriate colour. */
+button[class*="bg-emerald"], button[class*="bg-green"] { border-color: rgba(74,222,128,.48) !important; background-color: #166534 !important; color: #f0fdf4 !important; }
+button[class*="bg-red"], button[class*="bg-rose"] { border-color: rgba(251,113,133,.52) !important; background-color: #9f1239 !important; color: #fff1f2 !important; }
+button[class*="bg-amber"], button[class*="bg-yellow"], button[class*="bg-orange"] { border-color: rgba(251,191,36,.55) !important; background-color: #92400e !important; color: #fffbeb !important; }
+button[class*="bg-cyan"], button[class*="bg-teal"], button[class*="bg-sky"] { border-color: rgba(103,232,249,.48) !important; background-color: #155e75 !important; color: #ecfeff !important; }
+button[class*="bg-violet"], button[class*="bg-purple"], button[class*="bg-fuchsia"], button[class*="bg-indigo"] { border-color: rgba(196,181,253,.48) !important; background-color: #5b21b6 !important; color: #f5f3ff !important; }
+button[class*="bg-slate"], button[class*="bg-gray"], button[class*="bg-zinc"], button[class*="bg-neutral"], button[class*="bg-white"], button[class*="bg-transparent"] { border-color: rgba(148,163,184,.42) !important; background-color: #334155 !important; color: #f1f5f9 !important; }
+button[class*="bg-blue"] { border-color: rgba(96,165,250,.55); color: #eff6ff; }
+button[class*="bg-emerald"]:hover, button[class*="bg-green"]:hover { background-color: #15803d !important; }
+button[class*="bg-red"]:hover, button[class*="bg-rose"]:hover { background-color: #be123c !important; }
+button[class*="bg-amber"]:hover, button[class*="bg-yellow"]:hover, button[class*="bg-orange"]:hover { background-color: #b45309 !important; }
+button[class*="bg-cyan"]:hover, button[class*="bg-teal"]:hover, button[class*="bg-sky"]:hover { background-color: #0e7490 !important; }
+button[class*="bg-violet"]:hover, button[class*="bg-purple"]:hover, button[class*="bg-fuchsia"]:hover, button[class*="bg-indigo"]:hover { background-color: #6d28d9 !important; }
+button[class*="bg-slate"]:hover, button[class*="bg-gray"]:hover, button[class*="bg-zinc"]:hover, button[class*="bg-neutral"]:hover, button[class*="bg-white"]:hover, button[class*="bg-transparent"]:hover { background-color: #475569 !important; }
+button:disabled { filter: grayscale(.2); opacity: .52; }

@@ -97,7 +97,7 @@ def _require_completed_exam_attempt(
         allow_unattempted_expired
         and session is not None
         and session.started_at is None
-        and session.status == "not_started"
+        and session.status in {"not_started", "expired"}
     )
     if not (completed_attempt or expired_without_attempt):
         raise HTTPException(
@@ -573,6 +573,15 @@ def get_admin_student_assigned_paper(
         ExamSession.student_id == student_id,
     ).order_by(ExamSession.id.desc()).first()
     _require_completed_exam_attempt(session, allow_unattempted_expired=True)
+    # A session that never started is reportable only after the scheduled
+    # availability window has actually ended, regardless of its prestart state.
+    if session.started_at is None and (
+        exam_end is None or now_utc < exam_end
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The generated question paper is unavailable until the student completes the examination or its schedule expires.",
+        )
     try:
         selected_ids = list(session.selected_question_ids)
     except ValueError as error:
@@ -739,6 +748,13 @@ def get_admin_student_paper_image(
         ExamSession.student_id == student_id,
     ).order_by(ExamSession.id.desc()).first()
     _require_completed_exam_attempt(session, allow_unattempted_expired=True)
+    if session.started_at is None and (
+        exam_end is None or now_utc < exam_end
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The generated question paper is unavailable until the student completes the examination or its schedule expires.",
+        )
     selected_ids = list(session.selected_question_ids)
     if question_id not in selected_ids:
         raise HTTPException(status_code=404, detail="Question not found in this student's assigned paper.")

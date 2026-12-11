@@ -488,7 +488,8 @@ def get_exam_proctoring_analytics(
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Examination not found.")
-    if exam.created_by != current_user.id:
+    # Admins have platform-wide review access; Examiner analytics stay owner-scoped.
+    if role == "examiner" and exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="You can only view analytics for examinations you created.")
 
     sessions = db.query(ExamSession).filter(

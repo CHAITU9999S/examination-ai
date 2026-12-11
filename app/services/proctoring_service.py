@@ -563,7 +563,9 @@ def get_proctoring_history_for_staff(
         session.exam_id,
     )
 
-    if exam.created_by != current_user.id:
+    # Admins can review every examination. Examiners remain restricted to
+    # sessions belonging to examinations they created.
+    if role == "examiner" and exam.created_by != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You can only review proctoring records for examinations you created.",

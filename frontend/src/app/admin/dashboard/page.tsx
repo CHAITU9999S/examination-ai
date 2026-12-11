@@ -54,9 +54,15 @@ const navigationGroups: NavigationGroup[] = [
     items: [
       { title: "Creation", description: "Create Admin, Examiner, and Student accounts.", href: "/admin/users?view=create" },
       { title: "User Management", description: "View account status and activate, deactivate, or delete users.", href: "/admin/users?view=manage" },
-      { title: "Activity Logs", description: "Review platform activity across user roles in chronological order.", href: "/admin/activity-logs" },
       { title: "Retained Data", description: "Review preserved examinations, submissions, and audit records.", href: "/admin/retained-data" },
     ],
+  },
+  {
+    title: "Activity Logs",
+    description: "Review platform activity across Admin, Examiner, and Student accounts.",
+    slug: "activity-logs",
+    href: "/admin/activity-logs",
+    items: [],
   },
   {
     title: "Question Bank",
