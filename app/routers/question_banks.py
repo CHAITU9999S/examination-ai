@@ -171,6 +171,49 @@ def list_examiner_pdf_question_banks(
     } for row in rows]
 
 
+@router.get("/pdf/browse")
+def browse_all_pdf_question_banks(
+    db: Session = Depends(get_db),
+    current_admin=Depends(require_role("admin")),
+):
+    """Allow Admins to view the inventory of every Examiner-uploaded PDF without management access."""
+    rows = db.query(ExaminerPDFQuestionBank, User).outerjoin(
+        User, User.id == ExaminerPDFQuestionBank.created_by
+    ).order_by(
+        ExaminerPDFQuestionBank.created_at.desc(),
+        ExaminerPDFQuestionBank.id.desc(),
+    ).all()
+    return [{
+        "id": row.id,
+        "name": row.name,
+        "original_filename": row.original_filename,
+        "created_at": row.created_at,
+        "size_bytes": len(row.file_data),
+        "created_by": row.created_by,
+        "created_by_name": owner.full_name if owner else "Deleted account",
+    } for row, owner in rows]
+
+
+@router.get("/pdf/{pdf_bank_id}/view")
+def view_pdf_question_bank_as_admin(
+    pdf_bank_id: int,
+    db: Session = Depends(get_db),
+    current_admin=Depends(require_role("admin")),
+):
+    """Stream an uploaded PDF for Admin viewing only; no edit or delete operation is exposed."""
+    row = db.query(ExaminerPDFQuestionBank).filter(
+        ExaminerPDFQuestionBank.id == pdf_bank_id,
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="PDF question bank not found.")
+    safe_filename = row.original_filename.replace('"', "").replace(chr(13), "").replace(chr(10), "")
+    return Response(
+        content=row.file_data,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{safe_filename}"'},
+    )
+
+
 @router.post("/pdf", status_code=status.HTTP_201_CREATED)
 async def upload_examiner_pdf_question_bank(
     name: str = Form(..., min_length=1, max_length=150),
