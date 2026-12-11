@@ -593,55 +593,55 @@ caption { color: var(--eg-ink-muted); }
 
 
 /* Semantic button colours: every interactive button has a visible, action-appropriate colour. */
-button[class*="bg-emerald"], button[class*="bg-green"] { border-color: rgba(74,222,128,.48) !important; background-color: #166534 !important; color: #f0fdf4 !important; }
-button[class*="bg-red"], button[class*="bg-rose"] { border-color: rgba(251,113,133,.52) !important; background-color: #9f1239 !important; color: #fff1f2 !important; }
-button[class*="bg-amber"], button[class*="bg-yellow"], button[class*="bg-orange"] { border-color: rgba(251,191,36,.55) !important; background-color: #92400e !important; color: #fffbeb !important; }
-button[class*="bg-cyan"], button[class*="bg-teal"], button[class*="bg-sky"] { border-color: rgba(103,232,249,.48) !important; background-color: #155e75 !important; color: #ecfeff !important; }
-button[class*="bg-violet"], button[class*="bg-purple"], button[class*="bg-fuchsia"], button[class*="bg-indigo"] { border-color: rgba(196,181,253,.48) !important; background-color: #5b21b6 !important; color: #f5f3ff !important; }
-button[class*="bg-slate"], button[class*="bg-gray"], button[class*="bg-zinc"], button[class*="bg-neutral"], button[class*="bg-white"], button[class*="bg-transparent"] { border-color: rgba(148,163,184,.42) !important; background-color: #334155 !important; color: #f1f5f9 !important; }
-button[class*="bg-blue"] { border-color: rgba(96,165,250,.55); color: #eff6ff; }
+button[class*="bg-emerald"], button[class*="bg-green"] { border-color: rgba(74,222,128,.48) !important;   }
+button[class*="bg-red"], button[class*="bg-rose"] { border-color: rgba(251,113,133,.52) !important;   }
+button[class*="bg-amber"], button[class*="bg-yellow"], button[class*="bg-orange"] { border-color: rgba(251,191,36,.55) !important;   }
+button[class*="bg-cyan"], button[class*="bg-teal"], button[class*="bg-sky"] { border-color: rgba(103,232,249,.48) !important;   }
+button[class*="bg-violet"], button[class*="bg-purple"], button[class*="bg-fuchsia"], button[class*="bg-indigo"] { border-color: rgba(196,181,253,.48) !important;   }
+button[class*="bg-slate"], button[class*="bg-gray"], button[class*="bg-zinc"], button[class*="bg-neutral"], button[class*="bg-white"], button[class*="bg-transparent"] { border-color: rgba(148,163,184,.42) !important;   }
+button[class*="bg-blue"] { border-color: rgba(96,165,250,.55);  }
 button[class*="bg-emerald"]:hover, button[class*="bg-green"]:hover { background-color: #15803d !important; }
 button[class*="bg-red"]:hover, button[class*="bg-rose"]:hover { background-color: #be123c !important; }
 button[class*="bg-amber"]:hover, button[class*="bg-yellow"]:hover, button[class*="bg-orange"]:hover { background-color: #b45309 !important; }
 button[class*="bg-cyan"]:hover, button[class*="bg-teal"]:hover, button[class*="bg-sky"]:hover { background-color: #0e7490 !important; }
 button[class*="bg-violet"]:hover, button[class*="bg-purple"]:hover, button[class*="bg-fuchsia"]:hover, button[class*="bg-indigo"]:hover { background-color: #6d28d9 !important; }
 button[class*="bg-slate"]:hover, button[class*="bg-gray"]:hover, button[class*="bg-zinc"]:hover, button[class*="bg-neutral"]:hover, button[class*="bg-white"]:hover, button[class*="bg-transparent"]:hover { background-color: #475569 !important; }
-button:disabled { filter: grayscale(.2); opacity: .52; }
+button:disabled { filter: grayscale(.2);  }
 
 
 /* Action controls v3: make section navigation and report actions visibly actionable. */
 button:not([class*="bg-"]) {
-  border: 1px solid rgba(104,168,216,.48);
+  border-width:1px;border-style:solid;
   border-radius: 11px;
-  background: linear-gradient(135deg,#245d78,#19465f);
-  color: #f1f8fc;
-  box-shadow: 0 5px 14px rgba(0,0,0,.16);
+  
+  
+  
 }
 button:not([class*="bg-"]):hover:not(:disabled) {
-  background: linear-gradient(135deg,#2c718f,#205873);
-  border-color: rgba(125,211,252,.65);
+  
+  
 }
 button[class*="border-white"], button[class*="border-slate"], button[class*="border-gray"] {
-  background: linear-gradient(135deg,#263f55,#1b3043);
-  border-color: rgba(148,180,202,.42);
-  color: #edf5fa;
+  
+  
+  
 }
 button[class*="border-white"]:hover:not(:disabled), button[class*="border-slate"]:hover:not(:disabled), button[class*="border-gray"]:hover:not(:disabled) {
-  background: linear-gradient(135deg,#34536d,#263f55);
+  
 }
 /* All compact rounded action links (View, Coaching, Paper, Proctoring Review, etc.). */
 a[class*="rounded-lg"][class*="px-"][class*="py-"],
 a[class*="inline-flex"][class*="rounded-lg"] {
-  border: 1px solid rgba(104,168,216,.42);
-  background: linear-gradient(135deg,#245d78,#19465f);
-  color: #f3f9fc;
-  box-shadow: 0 4px 12px rgba(0,0,0,.14);
+  border-width:1px;border-style:solid;
+  
+  
+  
   text-decoration: none;
 }
 a[class*="rounded-lg"][class*="px-"][class*="py-"]:hover,
 a[class*="inline-flex"][class*="rounded-lg"]:hover {
-  background: linear-gradient(135deg,#2c718f,#205873);
-  border-color: rgba(125,211,252,.65);
+  
+  
 }
 .eg-dashboard-card a[class*="rounded-lg"],
 .eg-dashboard-card a[class*="inline-flex"] {
@@ -667,47 +667,47 @@ a[class*="inline-flex"][class*="rounded-lg"]:hover {
 .eg-admin-workspace .eg-stat-card [class*="grid-cols-2"] > a,
 .eg-student-workspace [class*="sm:grid-cols-4"] > div {
   position: relative;
-  border: 1px solid rgba(174, 194, 207, .24);
+  border-width:1px;border-style:solid;
   border-radius: 11px;
-  background: linear-gradient(145deg, #263d50, #1b3042);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
+  
+  
 }
 .eg-admin-workspace .eg-stat-card [class*="grid-cols-2"] > a:hover {
-  border-color: rgba(214, 177, 116, .58);
-  background: linear-gradient(145deg, #30495d, #23394d);
+  
+  
 }
 .eg-admin-workspace .eg-stat-card [class*="grid-cols-2"] > a span:first-child,
 .eg-student-workspace [class*="sm:grid-cols-4"] > div p:first-child {
-  color: #e0e9ef !important;
+  
   font-size: .78rem;
   font-weight: 650;
   line-height: 1.4;
 }
 .eg-admin-workspace .eg-stat-card [class*="grid-cols-2"] > a span:last-child,
 .eg-student-workspace [class*="sm:grid-cols-4"] > div p:last-child {
-  color: #ffffff !important;
+  
   font-size: 1.45rem;
   font-weight: 800;
   line-height: 1.3;
-  text-shadow: 0 1px 2px rgba(0,0,0,.25);
+  
 }
 .eg-examiner-workspace .eg-stat-card {
-  border-color: rgba(174,194,207,.24);
-  background: linear-gradient(145deg, #20394c, #152a3d);
+  
+  
 }
 .eg-examiner-workspace .eg-stat-card p:first-child {
-  color: #e1eaf0 !important;
+  
   font-weight: 650;
 }
 .eg-examiner-workspace .eg-stat-card p:last-child {
-  color: #ffffff !important;
-  text-shadow: 0 1px 2px rgba(0,0,0,.25);
+  
+  
 }
 .eg-student-workspace [class*="sm:grid-cols-4"] > div {
   padding: .85rem 1rem;
 }
 .eg-student-workspace [class*="sm:grid-cols-4"] > div p:first-child {
-  color: #e0e9ef !important;
+  
 }
 .eg-student-workspace [class*="sm:grid-cols-4"] > div p:last-child {
   margin-top: .3rem;
@@ -716,16 +716,16 @@ a[class*="inline-flex"][class*="rounded-lg"]:hover {
 /* Main section navigation actions use warm copper, not the product's teal theme. */
 .eg-admin-workspace .eg-dashboard-card > a[class*="bg-cyan-600"],
 .eg-examiner-workspace .eg-dashboard-card > a[class*="bg-cyan-600"] {
-  border: 1px solid rgba(255, 210, 145, .62);
-  background: linear-gradient(135deg, #a96b25, #80501d);
-  color: #fffaf2;
-  box-shadow: 0 5px 14px rgba(110, 66, 20, .28);
+  border-width:1px;border-style:solid;
+  
+  
+  
 }
 .eg-admin-workspace .eg-dashboard-card > a[class*="bg-cyan-600"]:hover,
 .eg-examiner-workspace .eg-dashboard-card > a[class*="bg-cyan-600"]:hover {
-  border-color: rgba(255, 224, 174, .82);
-  background: linear-gradient(135deg, #bd7b2d, #956020);
-  color: #ffffff;
+  
+  
+  
   transform: translateY(-1px);
 }
 
@@ -735,47 +735,47 @@ a[class*="inline-flex"][class*="rounded-lg"]:hover {
    distinct from the institutional teal/blue identity while harmonizing with
    the dark navy surfaces. Applies across every route and role. */
 :root {
-  --eg-button-bg: #55c9bd;
-  --eg-button-bg-hover: #63d1c5;
-  --eg-button-border: #9be7dd;
-  --eg-button-text: #092f35;
-  --eg-button-focus: rgba(99, 209, 197, .95);
+  
+  
+  
+  
+  
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]),
 :where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action),
 :where(a[class*="bg-"], a[class*="rounded-lg"][class*="px-"][class*="py-"]) {
-  border: 1px solid var(--eg-button-border) !important;
+  border-width:1px;border-style:solid;
   border-radius: 11px;
-  background: linear-gradient(135deg, var(--eg-button-bg-hover), var(--eg-button-bg)) !important;
-  background-color: var(--eg-button-bg) !important;
-  color: var(--eg-button-text) !important;
-  box-shadow: 0 4px 12px rgba(9, 17, 31, .18) !important;
+  
+  
+  
+  
   text-decoration: none;
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):not(:disabled):not([aria-disabled="true"]):hover,
 :where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action, a[class*="bg-"], a[class*="rounded-lg"][class*="px-"][class*="py-"]):hover {
-  border-color: #baf2eb !important;
-  background: linear-gradient(135deg, #72d8cb, #63d1c5) !important;
-  background-color: #63d1c5 !important;
-  color: #082e35 !important;
-  box-shadow: 0 6px 16px rgba(9, 17, 31, .22) !important;
-  filter: none;
+  
+  
+  
+  
+  
+  
   transform: translateY(-1px);
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):focus-visible,
 :where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action, a[class*="bg-"], a[class*="rounded-lg"][class*="px-"][class*="py-"]):focus-visible {
-  outline: 3px solid var(--eg-button-focus) !important;
+  outline-width:3px;outline-style:solid;
   outline-offset: 3px;
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):disabled,
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"])[aria-disabled="true"] {
-  border-color: rgba(155, 231, 221, .55) !important;
-  background: #596174 !important;
-  background-color: #596174 !important;
-  color: #e4e6ef !important;
-  box-shadow: none !important;
-  opacity: .62;
-  filter: none;
+  
+  
+  
+  
+  
+  
+  
   transform: none;
   cursor: not-allowed;
 }
@@ -785,11 +785,11 @@ a[class*="inline-flex"][class*="rounded-lg"]:hover {
 button[class], button:not([class]),
 input[type="button"], input[type="submit"], input[type="reset"],
 [role="button"] {
-  border-color: var(--eg-button-border) !important;
-  background: linear-gradient(135deg, var(--eg-button-bg-hover), var(--eg-button-bg)) !important;
-  background-color: var(--eg-button-bg) !important;
-  color: var(--eg-button-text) !important;
-  box-shadow: 0 4px 12px rgba(9, 17, 31, .18) !important;
+  
+  
+  
+  
+  
 }
 button[class]:not(:disabled):not([aria-disabled="true"]):hover,
 button:not([class]):not(:disabled):not([aria-disabled="true"]):hover,
@@ -797,10 +797,10 @@ input[type="button"]:not(:disabled):hover,
 input[type="submit"]:not(:disabled):hover,
 input[type="reset"]:not(:disabled):hover,
 [role="button"]:not([aria-disabled="true"]):hover {
-  border-color: #baf2eb !important;
-  background: linear-gradient(135deg, #72d8cb, #63d1c5) !important;
-  background-color: #63d1c5 !important;
-  color: #082e35 !important;
+  
+  
+  
+  
 }
 
 
@@ -809,93 +809,93 @@ input[type="reset"]:not(:disabled):hover,
 /* FINAL FUNCTIONAL COLOUR SYSTEM — shared by public pages and every signed-in role.
    Teal is the default action colour; semantic colours are reserved for meaning. */
 :root {
-  --eg-action-default: #347b7e;
-  --eg-action-hover: #3d8587;
-  --eg-action-text: #f2f7f6;
-  --eg-action-border: rgba(132,185,183,.48);
-  --eg-tone-success: #39b879;
-  --eg-tone-danger: #e36b70;
-  --eg-tone-warning: #e6aa43;
-  --eg-tone-info: #68a8d8;
-  --eg-tone-ai: #a58ad9;
-  --eg-tone-security: #55b9ad;
-  --eg-tone-neutral: #8798a8;
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  
 }
 
 /* Default action: calm teal. Semantic utility classes below take precedence. */
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]),
 :where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action),
 :where(a[class*="rounded-lg"][class*="px-"][class*="py-"], a[class*="inline-flex"][class*="rounded-lg"]) {
-  border: 1px solid var(--eg-action-border) !important;
-  background: linear-gradient(135deg, #3d8587, var(--eg-action-default)) !important;
-  background-color: var(--eg-action-default) !important;
-  color: var(--eg-action-text) !important;
+  border-width:1px;border-style:solid;
+  
+  
+  
   font-weight: 600 !important;
-  box-shadow: 0 2px 7px rgba(4,18,25,.14) !important;
+  
   text-decoration: none;
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):not(:disabled):not([aria-disabled="true"]):hover,
 :where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action, a[class*="rounded-lg"][class*="px-"][class*="py-"], a[class*="inline-flex"][class*="rounded-lg"]):hover {
-  border-color: rgba(150,198,195,.62) !important;
-  background: linear-gradient(135deg, #438d8e, #3b8284) !important;
-  background-color: #3b8284 !important;
-  color: #f7faf9 !important;
+  
+  
+  
+  
   font-weight: 600 !important;
-  box-shadow: 0 3px 9px rgba(4,18,25,.17) !important;
-  filter: none;
+  
+  
   transform: translateY(-1px);
 }
 
 /* Success: create, activate, enable, publish, confirm and completed actions. */
 :where(button, a, [role="button"])[class*="bg-green"],
 :where(button, a, [role="button"])[class*="bg-emerald"] {
-  border-color: rgba(57,184,121,.48) !important;
-  background: linear-gradient(135deg,#287d55,#1d6546) !important;
-  color: #eaf8ef !important;
+  
+  
+  
 }
 :where(button, a, [role="button"])[class*="bg-green"]:hover,
 :where(button, a, [role="button"])[class*="bg-emerald"]:hover {
-  background: linear-gradient(135deg,#329365,#267650) !important;
+  
 }
 
 /* Danger: delete, remove, deactivate, reject and destructive actions. */
 :where(button, a, [role="button"])[class*="bg-red"],
 :where(button, a, [role="button"])[class*="bg-rose"],
 :where(button, a, [role="button"]).eg-danger-action {
-  border-color: rgba(227,107,112,.52) !important;
-  background: linear-gradient(135deg,#963f49,#78323c) !important;
-  color: #fff0f1 !important;
+  
+  
+  
 }
 :where(button, a, [role="button"])[class*="bg-red"]:hover,
 :where(button, a, [role="button"])[class*="bg-rose"]:hover,
 :where(button, a, [role="button"]).eg-danger-action:hover {
-  background: linear-gradient(135deg,#ad4b55,#873943) !important;
+  
 }
 
 /* Warning: pause, pending, revise, caution and time-sensitive actions. */
 :where(button, a, [role="button"])[class*="bg-amber"],
 :where(button, a, [role="button"])[class*="bg-yellow"],
 :where(button, a, [role="button"])[class*="bg-orange"] {
-  border-color: rgba(230,170,67,.52) !important;
-  background: linear-gradient(135deg,#87602a,#68491f) !important;
-  color: #fff6e5 !important;
+  
+  
+  
 }
 :where(button, a, [role="button"])[class*="bg-amber"]:hover,
 :where(button, a, [role="button"])[class*="bg-yellow"]:hover,
 :where(button, a, [role="button"])[class*="bg-orange"]:hover {
-  background: linear-gradient(135deg,#9c7133,#795522) !important;
+  
 }
 
 /* Information and navigation: view, details, reports, schedules and links. */
 :where(button, a, [role="button"])[class*="bg-blue"],
 :where(button, a, [role="button"])[class*="bg-sky"] {
-  border-color: rgba(104,168,216,.48) !important;
-  background: linear-gradient(135deg,#315f83,#244b6b) !important;
-  color: #eff7ff !important;
+  
+  
+  
 }
 :where(button, a, [role="button"])[class*="bg-blue"]:hover,
 :where(button, a, [role="button"])[class*="bg-sky"]:hover {
-  background: linear-gradient(135deg,#3c7298,#2c587b) !important;
+  
 }
 
 /* AI and analysis actions use restrained violet; security actions use teal. */
@@ -903,21 +903,21 @@ input[type="reset"]:not(:disabled):hover,
 :where(button, a, [role="button"])[class*="bg-purple"],
 :where(button, a, [role="button"])[class*="bg-indigo"],
 :where(button, a, [role="button"])[class*="bg-fuchsia"] {
-  border-color: rgba(165,138,217,.48) !important;
-  background: linear-gradient(135deg,#65518f,#4d3e72) !important;
-  color: #f5f0ff !important;
+  
+  
+  
 }
 :where(button, a, [role="button"])[class*="bg-violet"]:hover,
 :where(button, a, [role="button"])[class*="bg-purple"]:hover,
 :where(button, a, [role="button"])[class*="bg-indigo"]:hover,
 :where(button, a, [role="button"])[class*="bg-fuchsia"]:hover {
-  background: linear-gradient(135deg,#7560a2,#594780) !important;
+  
 }
 :where(button, a, [role="button"])[class*="bg-cyan"],
 :where(button, a, [role="button"])[class*="bg-teal"] {
-  border-color: rgba(85,185,173,.48) !important;
-  background: linear-gradient(135deg,#286e6c,#205654) !important;
-  color: #eafffb !important;
+  
+  
+  
 }
 
 /* Neutral/back actions stay slate, not teal or a status colour. */
@@ -926,9 +926,9 @@ input[type="reset"]:not(:disabled):hover,
 :where(button, a, [role="button"])[class*="bg-zinc"],
 :where(button, a, [role="button"])[class*="bg-neutral"],
 :where(button, a, [role="button"])[class*="bg-white"] {
-  border-color: rgba(148,170,190,.34) !important;
-  background: linear-gradient(135deg,#34495b,#26394a) !important;
-  color: #e5edf3 !important;
+  
+  
+  
 }
 
 /* Text-only actions keep their semantic text colour without a coloured fill. */
@@ -942,32 +942,32 @@ input[type="reset"]:not(:disabled):hover,
 
 /* Semantic status chips, exam states, section markers and counters. */
 .eg-status-success, [data-status="success"], [data-status="active"], .eg-exam-card-available {
-  border-color: rgba(57,184,121,.36) !important;
-  color: #91e0b8;
+  
+  
 }
 .eg-status-warning, [data-status="warning"], [data-status="pending"], .eg-exam-card-upcoming {
-  border-color: rgba(230,170,67,.38) !important;
-  color: #f3cf88;
+  
+  
 }
 .eg-status-danger, [data-status="danger"], [data-status="expired"], [data-status="failed"], .eg-exam-card-expired {
-  border-color: rgba(227,107,112,.38) !important;
-  color: #ffb0b3;
+  
+  
 }
 .eg-status-info, [data-status="info"], [data-status="scheduled"] {
-  border-color: rgba(104,168,216,.36) !important;
-  color: #a9d1ef;
+  
+  
 }
 .eg-status-ai, [data-status="ai"], [data-tone="ai"] {
-  border-color: rgba(165,138,217,.38) !important;
-  color: #d1bdf2;
+  
+  
 }
 .eg-status-security, [data-status="security"], [data-tone="security"] {
-  border-color: rgba(85,185,173,.38) !important;
-  color: #a1e0d7;
+  
+  
 }
 .eg-status-neutral, [data-status="neutral"] {
-  border-color: var(--eg-line) !important;
-  color: #bdcbd5;
+  
+  
 }
 
 /* Counts and KPI values inherit meaning from semantic text classes or data attributes. */
@@ -994,12 +994,12 @@ input[type="reset"]:not(:disabled):hover,
 /* Keep disabled controls unmistakably disabled, regardless of their semantic action. */
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):disabled,
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"])[aria-disabled="true"] {
-  border-color: rgba(148,170,190,.24) !important;
-  background: #354252 !important;
-  color: #c0cad3 !important;
-  box-shadow: none !important;
-  opacity: .58;
-  filter: none;
+  
+  
+  
+  
+  
+  
   transform: none;
   cursor: not-allowed;
 }
@@ -1007,35 +1007,35 @@ input[type="reset"]:not(:disabled):hover,
 
 /* Subtle return of the institutional theme colour — blend the original blue-green identity into the muted teal system. */
 :root {
-  --eg-action-default: #327d83;
-  --eg-action-hover: #3b878b;
-  --eg-action-border: rgba(111, 177, 181, .48);
-  --eg-theme-accent: #287f89;
-  --eg-theme-accent-soft: rgba(40, 127, 137, .12);
+  
+  
+  
+  
+  
 }
 /* Keep default actions calm, with a little more of the original institutional teal. */
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):not([class*="bg-green"]):not([class*="bg-emerald"]):not([class*="bg-red"]):not([class*="bg-rose"]):not([class*="bg-amber"]):not([class*="bg-yellow"]):not([class*="bg-orange"]):not([class*="bg-blue"]):not([class*="bg-sky"]):not([class*="bg-violet"]):not([class*="bg-purple"]):not([class*="bg-indigo"]):not([class*="bg-fuchsia"]):not([class*="bg-slate"]):not([class*="bg-gray"]):not([class*="bg-zinc"]):not([class*="bg-neutral"]):not([class*="bg-white"]) {
-  background: linear-gradient(135deg, #39858b, #327d83) !important;
-  border-color: var(--eg-action-border) !important;
+  
+  
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):not(:disabled):not([aria-disabled="true"]):not([class*="bg-green"]):not([class*="bg-emerald"]):not([class*="bg-red"]):not([class*="bg-rose"]):not([class*="bg-amber"]):not([class*="bg-yellow"]):not([class*="bg-orange"]):not([class*="bg-blue"]):not([class*="bg-sky"]):not([class*="bg-violet"]):not([class*="bg-purple"]):not([class*="bg-indigo"]):not([class*="bg-fuchsia"]):not([class*="bg-slate"]):not([class*="bg-gray"]):not([class*="bg-zinc"]):not([class*="bg-neutral"]):not([class*="bg-white"]):hover {
-  background: linear-gradient(135deg, #438f94, #39858b) !important;
+  
 }
 /* Bring the theme into navigation, focus and small dashboard accents—not large blocks. */
 .eg-sidebar-link[aria-current="page"],
 .eg-workspace .eg-sidebar-link[aria-current="page"] {
-  border-color: rgba(94, 196, 201, .3);
-  background: linear-gradient(90deg, rgba(40,127,137,.2), rgba(40,127,137,.055));
+  
+  
 }
 .eg-feature-icon, .eg-role-mark {
-  border-color: rgba(94, 196, 201, .24);
-  background-color: var(--eg-theme-accent-soft);
+  
+  
 }
 .eg-stat-card:after {
-  background: rgba(40, 127, 137, .09);
+  
 }
 :focus-visible {
-  outline-color: rgba(94, 196, 201, .78);
+  
 }
 
 
@@ -1047,21 +1047,21 @@ input[type="reset"]:not(:disabled):hover,
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]),
 :where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action),
 :where(a[class*="rounded-lg"][class*="px-"][class*="py-"], a[class*="inline-flex"][class*="rounded-lg"]) {
-  border: 1px solid rgba(126, 170, 226, .58) !important;
-  background: linear-gradient(135deg, #3978bd, #285d99) !important;
-  background-color: #285d99 !important;
-  color: #f7fbff !important;
+  border-width:1px;border-style:solid;
+  
+  
+  
   font-weight: 600 !important;
-  box-shadow: 0 3px 10px rgba(12, 35, 62, .24) !important;
+  
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):not(:disabled):not([aria-disabled="true"]):hover,
 :where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action, a[class*="rounded-lg"][class*="px-"][class*="py-"], a[class*="inline-flex"][class*="rounded-lg"]):hover {
-  border-color: rgba(166, 202, 245, .78) !important;
-  background: linear-gradient(135deg, #4789ce, #326eae) !important;
-  background-color: #326eae !important;
-  color: #fff !important;
-  box-shadow: 0 5px 14px rgba(12, 35, 62, .3) !important;
-  filter: none;
+  
+  
+  
+  
+  
+  
   transform: translateY(-1px);
 }
 
@@ -1069,15 +1069,15 @@ input[type="reset"]:not(:disabled):hover,
 :where(button, a, [role="button"])[class*="bg-green"],
 :where(button, a, [role="button"])[class*="bg-emerald"],
 :where(button, a, [role="button"])[class*="bg-lime"] {
-  border-color: rgba(93, 205, 145, .62) !important;
-  background: linear-gradient(135deg, #278653, #1d6941) !important;
-  background-color: #1d6941 !important;
-  color: #f0fff5 !important;
+  
+  
+  
+  
 }
 :where(button, a, [role="button"])[class*="bg-green"]:hover,
 :where(button, a, [role="button"])[class*="bg-emerald"]:hover,
 :where(button, a, [role="button"])[class*="bg-lime"]:hover {
-  background: linear-gradient(135deg, #329b62, #247b4c) !important;
+  
 }
 
 /* Danger and incorrect selection: delete, deactivate, terminate, reject, wrong answer. */
@@ -1090,10 +1090,10 @@ input[type="reset"]:not(:disabled):hover,
 :where(button, a, [role="button"])[aria-invalid="true"],
 :where(button, a, [role="button"])[data-state="incorrect"],
 :where(button, a, [role="button"])[data-status="incorrect"] {
-  border-color: rgba(246, 126, 132, .7) !important;
-  background: linear-gradient(135deg, #a9434d, #7f303b) !important;
-  background-color: #7f303b !important;
-  color: #fff5f5 !important;
+  
+  
+  
+  
 }
 :where(button, a, [role="button"])[class*="bg-red"]:hover,
 :where(button, a, [role="button"])[class*="bg-rose"]:hover,
@@ -1101,7 +1101,7 @@ input[type="reset"]:not(:disabled):hover,
 :where(button, a, [role="button"])[class*="danger"]:hover,
 :where(button, a, [role="button"])[class*="incorrect"]:hover,
 :where(button, a, [role="button"])[class*="wrong"]:hover {
-  background: linear-gradient(135deg, #bd505b, #913943) !important;
+  
 }
 
 /* Caution: pause, pending, revise, warnings and time-sensitive actions. */
@@ -1110,17 +1110,17 @@ input[type="reset"]:not(:disabled):hover,
 :where(button, a, [role="button"])[class*="bg-orange"],
 :where(button, a, [role="button"])[class*="warning"],
 :where(button, a, [role="button"])[class*="pause"] {
-  border-color: rgba(244, 194, 103, .68) !important;
-  background: linear-gradient(135deg, #96651f, #714a18) !important;
-  background-color: #714a18 !important;
-  color: #fff9ed !important;
+  
+  
+  
+  
 }
 :where(button, a, [role="button"])[class*="bg-amber"]:hover,
 :where(button, a, [role="button"])[class*="bg-yellow"]:hover,
 :where(button, a, [role="button"])[class*="bg-orange"]:hover,
 :where(button, a, [role="button"])[class*="warning"]:hover,
 :where(button, a, [role="button"])[class*="pause"]:hover {
-  background: linear-gradient(135deg, #aa7629, #82561d) !important;
+  
 }
 
 /* Information: view, details, reports, schedules and navigation. */
@@ -1129,17 +1129,17 @@ input[type="reset"]:not(:disabled):hover,
 :where(button, a, [role="button"])[class*="view"],
 :where(button, a, [role="button"])[class*="report"],
 :where(button, a, [role="button"])[class*="schedule"] {
-  border-color: rgba(117, 184, 229, .62) !important;
-  background: linear-gradient(135deg, #326f9e, #245578) !important;
-  background-color: #245578 !important;
-  color: #f1f9ff !important;
+  
+  
+  
+  
 }
 :where(button, a, [role="button"])[class*="bg-blue"]:hover,
 :where(button, a, [role="button"])[class*="bg-sky"]:hover,
 :where(button, a, [role="button"])[class*="view"]:hover,
 :where(button, a, [role="button"])[class*="report"]:hover,
 :where(button, a, [role="button"])[class*="schedule"]:hover {
-  background: linear-gradient(135deg, #3d83b5, #2c668d) !important;
+  
 }
 
 /* AI analysis: violet. */
@@ -1148,27 +1148,27 @@ input[type="reset"]:not(:disabled):hover,
 :where(button, a, [role="button"])[class*="bg-indigo"],
 :where(button, a, [role="button"])[class*="bg-fuchsia"],
 :where(button, a, [role="button"])[class*="ai-"] {
-  border-color: rgba(187, 160, 235, .62) !important;
-  background: linear-gradient(135deg, #715aa5, #514078) !important;
-  background-color: #514078 !important;
-  color: #faf6ff !important;
+  
+  
+  
+  
 }
 :where(button, a, [role="button"])[class*="bg-violet"]:hover,
 :where(button, a, [role="button"])[class*="bg-purple"]:hover,
 :where(button, a, [role="button"])[class*="bg-indigo"]:hover,
 :where(button, a, [role="button"])[class*="bg-fuchsia"]:hover,
 :where(button, a, [role="button"])[class*="ai-"]:hover {
-  background: linear-gradient(135deg, #8269b8, #604b8c) !important;
+  
 }
 
 /* Security controls: distinct forest/blue-green shade, not the theme teal. */
 :where(button, a, [role="button"])[class*="security"],
 :where(button, a, [role="button"])[class*="bg-cyan"],
 :where(button, a, [role="button"])[class*="bg-teal"] {
-  border-color: rgba(105, 190, 170, .62) !important;
-  background: linear-gradient(135deg, #286b5b, #1e5147) !important;
-  background-color: #1e5147 !important;
-  color: #effff9 !important;
+  
+  
+  
+  
 }
 
 /* Back/cancel/close controls: understated slate. */
@@ -1179,22 +1179,22 @@ input[type="reset"]:not(:disabled):hover,
 :where(button, a, [role="button"])[class*="secondary"],
 :where(button, a, [role="button"])[class*="cancel"],
 :where(button, a, [role="button"])[class*="close"] {
-  border-color: rgba(165, 180, 197, .42) !important;
-  background: linear-gradient(135deg, #4b5c6d, #344454) !important;
-  background-color: #344454 !important;
-  color: #f0f4f7 !important;
+  
+  
+  
+  
 }
 
 /* Keep unavailable controls neutral regardless of their normal operation colour. */
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):disabled,
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"])[aria-disabled="true"] {
-  border-color: rgba(148, 163, 184, .28) !important;
-  background: #354252 !important;
-  background-color: #354252 !important;
-  color: #c0cad3 !important;
-  box-shadow: none !important;
-  opacity: .58;
-  filter: none;
+  
+  
+  
+  
+  
+  
+  
   transform: none;
   cursor: not-allowed;
 }
@@ -1203,84 +1203,79 @@ input[type="reset"]:not(:disabled):hover,
 /* Refined access and 10-minute session experience.
    Muted, low-glare colours are matched to the institutional slate/teal brightness. */
 .eg-login-shell {
-  background:
-    radial-gradient(ellipse at 14% 12%, rgba(55, 119, 125, .14), transparent 34rem),
-    radial-gradient(ellipse at 88% 90%, rgba(93, 123, 139, .08), transparent 30rem),
-    #08111d !important;
+  
 }
 .eg-login-panel {
-  border-color: rgba(145, 170, 184, .19) !important;
-  background: linear-gradient(150deg, rgba(22, 39, 54, .99), rgba(13, 26, 39, .99)) !important;
-  box-shadow: 0 22px 58px rgba(0, 0, 0, .28) !important;
+  
+  
+  
 }
 .eg-login-aside {
-  border-color: rgba(112, 165, 166, .17) !important;
-  background: linear-gradient(145deg, rgba(34, 76, 79, .22), rgba(16, 31, 43, .84)) !important;
-  box-shadow: 0 18px 46px rgba(0, 0, 0, .15) !important;
+  
+  
+  
 }
 .eg-login-shell button[type="submit"],
 .eg-login-shell .eg-primary-action,
 .eg-login-shell button[class*="bg-"] {
-  border: 1px solid rgba(126, 178, 174, .43) !important;
-  background: linear-gradient(135deg, #397d7b, #2e6869) !important;
-  background-color: #2e6869 !important;
-  color: #f3faf8 !important;
-  box-shadow: 0 4px 12px rgba(15, 55, 57, .22) !important;
+  border-width:1px;border-style:solid;
+  
+  
+  
+  
 }
 .eg-login-shell button[type="submit"]:hover,
 .eg-login-shell .eg-primary-action:hover,
 .eg-login-shell button[class*="bg-"]:hover {
-  border-color: rgba(151, 196, 190, .56) !important;
-  background: linear-gradient(135deg, #438986, #367674) !important;
-  color: #ffffff !important;
+  
+  
+  
 }
 .eg-login-shell button:not([type="submit"]):not([class*="danger"]):not([class*="cancel"]) {
-  border-color: rgba(145, 170, 184, .3) !important;
-  background: linear-gradient(135deg, #344b5b, #293e4e) !important;
-  color: #e8f0f3 !important;
+  
+  
+  
 }
 .eg-login-shell input:not([type="checkbox"]):not([type="radio"]) {
-  background: #0d1a27 !important;
-  border-color: rgba(145, 170, 184, .25) !important;
-  color: #edf3f6 !important;
+  
+  
+  
 }
 .eg-login-shell input:focus {
-  border-color: #75aaa7 !important;
-  box-shadow: 0 0 0 3px rgba(91, 151, 148, .13) !important;
+  
+  
 }
 
 /* Session notice, keep-alive and expired-session screens use the same calm palette. */
 .eg-session-shell, .eg-session-page, [data-page="session"] {
-  background:
-    radial-gradient(ellipse at 50% 0%, rgba(55, 119, 125, .11), transparent 32rem),
-    #08111d !important;
-  color: #e8eef5;
+  
+  
 }
 .eg-session-panel, .eg-session-card, .eg-session-dialog,
 .eg-session-shell [role="dialog"], .eg-session-page [role="dialog"] {
-  border: 1px solid rgba(145, 170, 184, .2) !important;
+  border-width:1px;border-style:solid;
   border-radius: 16px;
-  background: linear-gradient(150deg, #172b3b, #101e2c) !important;
-  color: #e8eef5 !important;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, .26) !important;
+  
+  
+  
 }
 :where(.eg-session-shell, .eg-session-page, [data-page="session"]) button:not(:disabled),
 :where(.eg-session-shell, .eg-session-page, [data-page="session"]) [role="button"]:not([aria-disabled="true"]) {
-  border: 1px solid rgba(126, 178, 174, .4) !important;
-  background: linear-gradient(135deg, #397d7b, #2e6869) !important;
-  color: #f3faf8 !important;
-  box-shadow: 0 3px 10px rgba(15, 55, 57, .2) !important;
+  border-width:1px;border-style:solid;
+  
+  
+  
 }
 :where(.eg-session-shell, .eg-session-page, [data-page="session"]) button[class*="cancel"],
 :where(.eg-session-shell, .eg-session-page, [data-page="session"]) button[class*="sign-out"],
 :where(.eg-session-shell, .eg-session-page, [data-page="session"]) button[class*="logout"] {
-  border-color: rgba(173, 143, 145, .36) !important;
-  background: linear-gradient(135deg, #665052, #503f43) !important;
-  color: #fff3f2 !important;
+  
+  
+  
 }
 :where(.eg-session-shell, .eg-session-page, [data-page="session"]) [class*="warning"],
 :where(.eg-session-shell, .eg-session-page, [data-page="session"]) [data-tone="warning"] {
-  border-color: rgba(205, 166, 99, .32);
-  background-color: rgba(132, 96, 43, .14);
-  color: #e8c98e;
+  
+  
+  
 }
