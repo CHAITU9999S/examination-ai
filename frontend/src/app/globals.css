@@ -1037,3 +1037,164 @@ input[type="reset"]:not(:disabled):hover,
 :focus-visible {
   outline-color: rgba(94, 196, 201, .78);
 }
+
+
+/* FINAL BUTTON COLOUR PASS — functionality-led colours across public pages,
+   Admin, Examiner, Student, forms, dialogs and exam controls.
+   The institutional blue-green is intentionally not used as a button fill. */
+
+/* General proceed/submit/continue/save actions: confident blue. */
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]),
+:where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action),
+:where(a[class*="rounded-lg"][class*="px-"][class*="py-"], a[class*="inline-flex"][class*="rounded-lg"]) {
+  border: 1px solid rgba(126, 170, 226, .58) !important;
+  background: linear-gradient(135deg, #3978bd, #285d99) !important;
+  background-color: #285d99 !important;
+  color: #f7fbff !important;
+  font-weight: 600 !important;
+  box-shadow: 0 3px 10px rgba(12, 35, 62, .24) !important;
+}
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):not(:disabled):not([aria-disabled="true"]):hover,
+:where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action, a[class*="rounded-lg"][class*="px-"][class*="py-"], a[class*="inline-flex"][class*="rounded-lg"]):hover {
+  border-color: rgba(166, 202, 245, .78) !important;
+  background: linear-gradient(135deg, #4789ce, #326eae) !important;
+  background-color: #326eae !important;
+  color: #fff !important;
+  box-shadow: 0 5px 14px rgba(12, 35, 62, .3) !important;
+  filter: none;
+  transform: translateY(-1px);
+}
+
+/* Success: create, activate, enable, publish, confirm and completion. */
+:where(button, a, [role="button"])[class*="bg-green"],
+:where(button, a, [role="button"])[class*="bg-emerald"],
+:where(button, a, [role="button"])[class*="bg-lime"] {
+  border-color: rgba(93, 205, 145, .62) !important;
+  background: linear-gradient(135deg, #278653, #1d6941) !important;
+  background-color: #1d6941 !important;
+  color: #f0fff5 !important;
+}
+:where(button, a, [role="button"])[class*="bg-green"]:hover,
+:where(button, a, [role="button"])[class*="bg-emerald"]:hover,
+:where(button, a, [role="button"])[class*="bg-lime"]:hover {
+  background: linear-gradient(135deg, #329b62, #247b4c) !important;
+}
+
+/* Danger and incorrect selection: delete, deactivate, terminate, reject, wrong answer. */
+:where(button, a, [role="button"])[class*="bg-red"],
+:where(button, a, [role="button"])[class*="bg-rose"],
+:where(button, a, [role="button"]).eg-danger-action,
+:where(button, a, [role="button"])[class*="danger"],
+:where(button, a, [role="button"])[class*="incorrect"],
+:where(button, a, [role="button"])[class*="wrong"],
+:where(button, a, [role="button"])[aria-invalid="true"],
+:where(button, a, [role="button"])[data-state="incorrect"],
+:where(button, a, [role="button"])[data-status="incorrect"] {
+  border-color: rgba(246, 126, 132, .7) !important;
+  background: linear-gradient(135deg, #a9434d, #7f303b) !important;
+  background-color: #7f303b !important;
+  color: #fff5f5 !important;
+}
+:where(button, a, [role="button"])[class*="bg-red"]:hover,
+:where(button, a, [role="button"])[class*="bg-rose"]:hover,
+:where(button, a, [role="button"]).eg-danger-action:hover,
+:where(button, a, [role="button"])[class*="danger"]:hover,
+:where(button, a, [role="button"])[class*="incorrect"]:hover,
+:where(button, a, [role="button"])[class*="wrong"]:hover {
+  background: linear-gradient(135deg, #bd505b, #913943) !important;
+}
+
+/* Caution: pause, pending, revise, warnings and time-sensitive actions. */
+:where(button, a, [role="button"])[class*="bg-amber"],
+:where(button, a, [role="button"])[class*="bg-yellow"],
+:where(button, a, [role="button"])[class*="bg-orange"],
+:where(button, a, [role="button"])[class*="warning"],
+:where(button, a, [role="button"])[class*="pause"] {
+  border-color: rgba(244, 194, 103, .68) !important;
+  background: linear-gradient(135deg, #96651f, #714a18) !important;
+  background-color: #714a18 !important;
+  color: #fff9ed !important;
+}
+:where(button, a, [role="button"])[class*="bg-amber"]:hover,
+:where(button, a, [role="button"])[class*="bg-yellow"]:hover,
+:where(button, a, [role="button"])[class*="bg-orange"]:hover,
+:where(button, a, [role="button"])[class*="warning"]:hover,
+:where(button, a, [role="button"])[class*="pause"]:hover {
+  background: linear-gradient(135deg, #aa7629, #82561d) !important;
+}
+
+/* Information: view, details, reports, schedules and navigation. */
+:where(button, a, [role="button"])[class*="bg-blue"],
+:where(button, a, [role="button"])[class*="bg-sky"],
+:where(button, a, [role="button"])[class*="view"],
+:where(button, a, [role="button"])[class*="report"],
+:where(button, a, [role="button"])[class*="schedule"] {
+  border-color: rgba(117, 184, 229, .62) !important;
+  background: linear-gradient(135deg, #326f9e, #245578) !important;
+  background-color: #245578 !important;
+  color: #f1f9ff !important;
+}
+:where(button, a, [role="button"])[class*="bg-blue"]:hover,
+:where(button, a, [role="button"])[class*="bg-sky"]:hover,
+:where(button, a, [role="button"])[class*="view"]:hover,
+:where(button, a, [role="button"])[class*="report"]:hover,
+:where(button, a, [role="button"])[class*="schedule"]:hover {
+  background: linear-gradient(135deg, #3d83b5, #2c668d) !important;
+}
+
+/* AI analysis: violet. */
+:where(button, a, [role="button"])[class*="bg-violet"],
+:where(button, a, [role="button"])[class*="bg-purple"],
+:where(button, a, [role="button"])[class*="bg-indigo"],
+:where(button, a, [role="button"])[class*="bg-fuchsia"],
+:where(button, a, [role="button"])[class*="ai-"] {
+  border-color: rgba(187, 160, 235, .62) !important;
+  background: linear-gradient(135deg, #715aa5, #514078) !important;
+  background-color: #514078 !important;
+  color: #faf6ff !important;
+}
+:where(button, a, [role="button"])[class*="bg-violet"]:hover,
+:where(button, a, [role="button"])[class*="bg-purple"]:hover,
+:where(button, a, [role="button"])[class*="bg-indigo"]:hover,
+:where(button, a, [role="button"])[class*="bg-fuchsia"]:hover,
+:where(button, a, [role="button"])[class*="ai-"]:hover {
+  background: linear-gradient(135deg, #8269b8, #604b8c) !important;
+}
+
+/* Security controls: distinct forest/blue-green shade, not the theme teal. */
+:where(button, a, [role="button"])[class*="security"],
+:where(button, a, [role="button"])[class*="bg-cyan"],
+:where(button, a, [role="button"])[class*="bg-teal"] {
+  border-color: rgba(105, 190, 170, .62) !important;
+  background: linear-gradient(135deg, #286b5b, #1e5147) !important;
+  background-color: #1e5147 !important;
+  color: #effff9 !important;
+}
+
+/* Back/cancel/close controls: understated slate. */
+:where(button, a, [role="button"])[class*="bg-slate"],
+:where(button, a, [role="button"])[class*="bg-gray"],
+:where(button, a, [role="button"])[class*="bg-zinc"],
+:where(button, a, [role="button"])[class*="bg-neutral"],
+:where(button, a, [role="button"])[class*="secondary"],
+:where(button, a, [role="button"])[class*="cancel"],
+:where(button, a, [role="button"])[class*="close"] {
+  border-color: rgba(165, 180, 197, .42) !important;
+  background: linear-gradient(135deg, #4b5c6d, #344454) !important;
+  background-color: #344454 !important;
+  color: #f0f4f7 !important;
+}
+
+/* Keep unavailable controls neutral regardless of their normal operation colour. */
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):disabled,
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"])[aria-disabled="true"] {
+  border-color: rgba(148, 163, 184, .28) !important;
+  background: #354252 !important;
+  background-color: #354252 !important;
+  color: #c0cad3 !important;
+  box-shadow: none !important;
+  opacity: .58;
+  filter: none;
+  transform: none;
+  cursor: not-allowed;
+}
