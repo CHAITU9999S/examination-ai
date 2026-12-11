@@ -10,9 +10,10 @@ export default function AccountTokenRefresh() {
   useEffect(() => {
     const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
     let checking = false;
+    let terminated = false;
     let redirectTimer: number | undefined;
     const checkSession = async () => {
-      if (checking || sessionMessage) return;
+      if (checking || terminated) return;
       const accessToken = localStorage.getItem("examguard_access_token");
       if (!accessToken) return;
       checking = true;
@@ -39,6 +40,7 @@ export default function AccountTokenRefresh() {
           const key = sessionStorage.key(index);
           if (key && key.startsWith("examguard_exam_")) sessionStorage.removeItem(key);
         }
+        terminated = true;
         setSessionMessage("You are being logged out here because you logged in somewhere else and that session was terminated.");
         redirectTimer = window.setTimeout(() => router.replace("/login?reason=session_terminated"), 3500);
       } catch {
@@ -48,7 +50,7 @@ export default function AccountTokenRefresh() {
     const interval = window.setInterval(checkSession, 3000);
     void checkSession();
     return () => { window.clearInterval(interval); if (redirectTimer) window.clearTimeout(redirectTimer); };
-  }, [router, sessionMessage]);
+  }, [router]);
 
   if (!sessionMessage) return null;
   return (
