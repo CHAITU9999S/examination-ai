@@ -1198,3 +1198,89 @@ input[type="reset"]:not(:disabled):hover,
   transform: none;
   cursor: not-allowed;
 }
+
+
+/* Refined access and 10-minute session experience.
+   Muted, low-glare colours are matched to the institutional slate/teal brightness. */
+.eg-login-shell {
+  background:
+    radial-gradient(ellipse at 14% 12%, rgba(55, 119, 125, .14), transparent 34rem),
+    radial-gradient(ellipse at 88% 90%, rgba(93, 123, 139, .08), transparent 30rem),
+    #08111d !important;
+}
+.eg-login-panel {
+  border-color: rgba(145, 170, 184, .19) !important;
+  background: linear-gradient(150deg, rgba(22, 39, 54, .99), rgba(13, 26, 39, .99)) !important;
+  box-shadow: 0 22px 58px rgba(0, 0, 0, .28) !important;
+}
+.eg-login-aside {
+  border-color: rgba(112, 165, 166, .17) !important;
+  background: linear-gradient(145deg, rgba(34, 76, 79, .22), rgba(16, 31, 43, .84)) !important;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, .15) !important;
+}
+.eg-login-shell button[type="submit"],
+.eg-login-shell .eg-primary-action,
+.eg-login-shell button[class*="bg-"] {
+  border: 1px solid rgba(126, 178, 174, .43) !important;
+  background: linear-gradient(135deg, #397d7b, #2e6869) !important;
+  background-color: #2e6869 !important;
+  color: #f3faf8 !important;
+  box-shadow: 0 4px 12px rgba(15, 55, 57, .22) !important;
+}
+.eg-login-shell button[type="submit"]:hover,
+.eg-login-shell .eg-primary-action:hover,
+.eg-login-shell button[class*="bg-"]:hover {
+  border-color: rgba(151, 196, 190, .56) !important;
+  background: linear-gradient(135deg, #438986, #367674) !important;
+  color: #ffffff !important;
+}
+.eg-login-shell button:not([type="submit"]):not([class*="danger"]):not([class*="cancel"]) {
+  border-color: rgba(145, 170, 184, .3) !important;
+  background: linear-gradient(135deg, #344b5b, #293e4e) !important;
+  color: #e8f0f3 !important;
+}
+.eg-login-shell input:not([type="checkbox"]):not([type="radio"]) {
+  background: #0d1a27 !important;
+  border-color: rgba(145, 170, 184, .25) !important;
+  color: #edf3f6 !important;
+}
+.eg-login-shell input:focus {
+  border-color: #75aaa7 !important;
+  box-shadow: 0 0 0 3px rgba(91, 151, 148, .13) !important;
+}
+
+/* Session notice, keep-alive and expired-session screens use the same calm palette. */
+.eg-session-shell, .eg-session-page, [data-page="session"] {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(55, 119, 125, .11), transparent 32rem),
+    #08111d !important;
+  color: #e8eef5;
+}
+.eg-session-panel, .eg-session-card, .eg-session-dialog,
+.eg-session-shell [role="dialog"], .eg-session-page [role="dialog"] {
+  border: 1px solid rgba(145, 170, 184, .2) !important;
+  border-radius: 16px;
+  background: linear-gradient(150deg, #172b3b, #101e2c) !important;
+  color: #e8eef5 !important;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .26) !important;
+}
+:where(.eg-session-shell, .eg-session-page, [data-page="session"]) button:not(:disabled),
+:where(.eg-session-shell, .eg-session-page, [data-page="session"]) [role="button"]:not([aria-disabled="true"]) {
+  border: 1px solid rgba(126, 178, 174, .4) !important;
+  background: linear-gradient(135deg, #397d7b, #2e6869) !important;
+  color: #f3faf8 !important;
+  box-shadow: 0 3px 10px rgba(15, 55, 57, .2) !important;
+}
+:where(.eg-session-shell, .eg-session-page, [data-page="session"]) button[class*="cancel"],
+:where(.eg-session-shell, .eg-session-page, [data-page="session"]) button[class*="sign-out"],
+:where(.eg-session-shell, .eg-session-page, [data-page="session"]) button[class*="logout"] {
+  border-color: rgba(173, 143, 145, .36) !important;
+  background: linear-gradient(135deg, #665052, #503f43) !important;
+  color: #fff3f2 !important;
+}
+:where(.eg-session-shell, .eg-session-page, [data-page="session"]) [class*="warning"],
+:where(.eg-session-shell, .eg-session-page, [data-page="session"]) [data-tone="warning"] {
+  border-color: rgba(205, 166, 99, .32);
+  background-color: rgba(132, 96, 43, .14);
+  color: #e8c98e;
+}
