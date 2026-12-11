@@ -2,6 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { formatDuration } from "@/lib/utils";
 
 interface UseExamTimerOptions {
   initialSeconds: number;
@@ -108,15 +109,10 @@ export function useExamTimer({
     setIsRunning(nextSeconds > 0);
   }, [normalizedInitial]);
 
-  const formatTime = useCallback(() => {
-    const hours = Math.floor(remainingSeconds / 3600);
-    const minutes = Math.floor((remainingSeconds % 3600) / 60);
-    const seconds = remainingSeconds % 60;
-
-    return [hours, minutes, seconds]
-      .map((value) => String(value).padStart(2, "0"))
-      .join(":");
-  }, [remainingSeconds]);
+  const formatTime = useCallback(
+    () => formatDuration(remainingSeconds),
+    [remainingSeconds]
+  );
 
   return {
     remainingSeconds,
