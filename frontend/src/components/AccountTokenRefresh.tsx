@@ -20,6 +20,8 @@ export default function AccountTokenRefresh() {
       try {
         const profile = await fetch(apiUrl + "/users/me", { headers: { Authorization: "Bearer " + accessToken }, cache: "no-store" });
         if (profile.ok || profile.status !== 401) return;
+        const profileData = await profile.json().catch(() => ({}));
+        const terminatedElsewhere = /another device|no longer active|another session/i.test(String(profileData.detail || ""));
         const refreshToken = localStorage.getItem("examguard_refresh_token");
         if (refreshToken) {
           const refresh = await fetch(apiUrl + "/auth/refresh", {
@@ -40,9 +42,13 @@ export default function AccountTokenRefresh() {
           const key = sessionStorage.key(index);
           if (key && key.startsWith("examguard_exam_")) sessionStorage.removeItem(key);
         }
-        terminated = true;
-        setSessionMessage("You are being logged out here because you logged in somewhere else and that session was terminated.");
-        redirectTimer = window.setTimeout(() => router.replace("/login?reason=session_terminated"), 3500);
+        if (terminatedElsewhere) {
+          terminated = true;
+          setSessionMessage("You are being logged out here because you logged in somewhere else and that session was terminated.");
+          redirectTimer = window.setTimeout(() => router.replace("/login?reason=session_terminated"), 3500);
+        } else {
+          router.replace("/login");
+        }
       } catch {
         // A temporary network failure must not sign the user out.
       } finally { checking = false; }
