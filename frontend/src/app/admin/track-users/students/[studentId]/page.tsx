@@ -20,7 +20,7 @@ type Group = "available"|"upcoming"|"expired"|"unscheduled";
 type Category = Group | "completed";
 type OverviewFilter = Group | "all" | "completed";
 function category(a:Attempt,now:number):Category{
- if(a.is_taken)return "completed";
+ if(["submitted","auto_submitted","completed"].includes(a.session_status||""))return "completed";
  const start=a.exam_start_time?Date.parse(a.exam_start_time):NaN;
  const end=a.exam_end_time?Date.parse(a.exam_end_time):NaN;
  if(!Number.isFinite(start)||!Number.isFinite(end))return "unscheduled";
