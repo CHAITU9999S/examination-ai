@@ -330,26 +330,7 @@ export default function StaffProctoringReviewPage() {
               <button
                 type="button"
                 key={session.session_id}
-                onClick={async () => {
-                  setSelected(session);
-                  const token = localStorage.getItem("examguard_access_token");
-                  if (!token) return;
-                  try {
-                    const detailResponse = await fetch(`${API_URL}/exam-sessions/${session.session_id}/proctoring/history`, {
-                      headers: { Authorization: `Bearer ${token}` },
-                      cache: "no-store",
-                    });
-                    const detail = await detailResponse.json().catch(() => ({}));
-                    if (!detailResponse.ok) throw new Error(detail.detail || "Unable to load the complete proctoring history.");
-                    setSelected({
-                      ...(detail as FlaggedSession),
-                      flagged_types: session.flagged_types || [],
-                      block_history: session.block_history || [],
-                    });
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : "Unable to load the complete proctoring history.");
-                  }
-                }}
+                onClick={() => router.push("/staff/proctoring/" + session.session_id)}
                 className={`w-full rounded-xl border p-5 text-left transition ${selected?.session_id === session.session_id ? "border-blue-400 bg-slate-800" : "border-white/10 bg-slate-900 hover:border-white/30"}`}
               >
                 <div className="flex items-start justify-between gap-3">
