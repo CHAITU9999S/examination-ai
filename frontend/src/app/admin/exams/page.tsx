@@ -43,7 +43,7 @@ export default function AdminExamsPage() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("newest");
-  const [activeSection, setActiveSection] = useState<"upcoming" | "available" | "expired" | "unscheduled">("upcoming");
+  const [activeSection, setActiveSection] = useState<"all" | "available" | "completed" | "upcoming" | "expired" | "unscheduled">("all");
   const load = useCallback(async () => {
     setLoading(true); setError("");
     const token = localStorage.getItem("examguard_access_token");
@@ -82,9 +82,11 @@ export default function AdminExamsPage() {
       return "expired";
     };
     return {
-      upcoming: exams.filter((exam) => category(exam) === "upcoming"),
+      all: exams,
       available: exams.filter((exam) => category(exam) === "available"),
-      expired: exams.filter((exam) => category(exam) === "expired"),
+      completed: exams.filter((exam) => category(exam) === "expired" && ["results_published", "completed_not_evaluated"].includes(exam.exam_status || "")),
+      upcoming: exams.filter((exam) => category(exam) === "upcoming"),
+      expired: exams.filter((exam) => category(exam) === "expired" && !["results_published", "completed_not_evaluated"].includes(exam.exam_status || "")),
       unscheduled: exams.filter((exam) => category(exam) === "unscheduled"),
     };
   }, [exams]);
@@ -137,9 +139,9 @@ export default function AdminExamsPage() {
 
         <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-5">
           <div className="mb-5 flex flex-wrap gap-2">
-            {(["upcoming", "available", "expired", "unscheduled"] as const).map((key) => (
-              <button key={key} type="button" onClick={() => setActiveSection(key)} className={activeSection === key ? "rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold" : "rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-300"}>
-                {key === "expired" ? "Expired / Unattempted" : key[0].toUpperCase() + key.slice(1)} ({categorized[key].length})
+            {(["all", "available", "completed", "upcoming", "expired", "unscheduled"] as const).map((key) => (
+              <button key={key} type="button" onClick={() => setActiveSection(key)} aria-pressed={activeSection === key} className={activeSection === key ? "rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold" : "rounded-lg border border-white/15 px-4 py-2 text-sm text-slate-300"}>
+                {key === "all" ? "All" : key === "expired" ? "Expired / Unattempted" : key[0].toUpperCase() + key.slice(1)} ({categorized[key].length})
               </button>
             ))}
           </div>
