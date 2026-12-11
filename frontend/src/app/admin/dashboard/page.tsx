@@ -175,20 +175,25 @@ export default function AdminDashboardPage() {
     router.replace("/login");
   }
 
-  const statisticCards = [
-    { label: "Total Users", value: statistics?.total_users, href: "/admin/users?view=manage", countColor: "text-blue-300" },
-    { label: "Students", value: statistics?.total_students, href: "/admin/track-users/students", countColor: "text-emerald-300" },
-    { label: "Examiners", value: statistics?.total_examiners, href: "/admin/track-users/examiners", countColor: "text-violet-300" },
-    { label: "Administrators", value: statistics?.total_admins, href: "/admin/users?view=manage", countColor: "text-amber-300" },
-    { label: "Active Users", value: statistics?.active_users, href: "/admin/users?view=manage&status=active", countColor: "text-green-300" },
-    { label: "Inactive Users", value: statistics?.inactive_users, href: "/admin/users?view=manage&status=inactive", countColor: "text-rose-300" },
-    { label: "Examinations", value: statistics?.total_exams, href: "/admin/exams", countColor: "text-cyan-300" },
-    { label: "Upcoming Examinations", value: statistics?.upcoming_exams, href: "/admin/exams?status=upcoming", countColor: "text-sky-300" },
-    { label: "Ongoing Examinations", value: statistics?.ongoing_exams, href: "/admin/exams?status=ongoing", countColor: "text-emerald-300" },
-    { label: "Completed Examinations", value: statistics?.completed_exams, href: "/admin/exams?status=completed", countColor: "text-indigo-300" },
-    { label: "Exam Sessions", value: statistics?.total_sessions, href: "/admin/exams", countColor: "text-orange-300" },
-    { label: "Flagged Sessions", value: statistics?.flagged_sessions, href: "/staff/proctoring", countColor: "text-rose-300" },
-    { label: "Question Banks", value: questionBankCount ?? undefined, href: "/staff/question-banks", countColor: "text-fuchsia-300" },
+  const statisticGroups = [
+    { label: "Accounts", value: statistics?.total_users, color: "text-sky-300", href: "/admin/users?view=manage", items: [
+      { label: "Students", value: statistics?.total_students, color: "text-emerald-300", href: "/admin/track-users/students" },
+      { label: "Examiners", value: statistics?.total_examiners, color: "text-violet-300", href: "/admin/track-users/examiners" },
+      { label: "Administrators", value: statistics?.total_admins, color: "text-amber-300", href: "/admin/users?view=manage" },
+      { label: "Active", value: statistics?.active_users, color: "text-green-300", href: "/admin/users?view=manage&status=active" },
+      { label: "Inactive", value: statistics?.inactive_users, color: "text-rose-300", href: "/admin/users?view=manage&status=inactive" },
+    ] },
+    { label: "Examinations", value: statistics?.total_exams, color: "text-cyan-300", href: "/admin/exams", items: [
+      { label: "Upcoming", value: statistics?.upcoming_exams, color: "text-sky-300", href: "/admin/exams?status=upcoming" },
+      { label: "Ongoing", value: statistics?.ongoing_exams, color: "text-emerald-300", href: "/admin/exams?status=ongoing" },
+      { label: "Completed", value: statistics?.completed_exams, color: "text-indigo-300", href: "/admin/exams?status=completed" },
+    ] },
+    { label: "Sessions", value: statistics?.total_sessions, color: "text-orange-300", href: "/admin/exams", items: [
+      { label: "Flagged sessions", value: statistics?.flagged_sessions, color: "text-rose-300", href: "/staff/proctoring" },
+    ] },
+    { label: "Question Banks", value: questionBankCount ?? undefined, color: "text-fuchsia-300", href: "/staff/question-banks", items: [
+      { label: "Question bank inventory", value: questionBankCount ?? undefined, color: "text-fuchsia-300", href: "/staff/question-banks" },
+    ] },
   ];
 
   if (loading) {
@@ -238,19 +243,22 @@ export default function AdminDashboardPage() {
 
         <section className="mb-12">
           <h2 className="mb-5 text-xl font-extrabold tracking-tight text-white">Institutional Overview</h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {statisticCards.map((card) => (
-              <Link
-                key={card.label}
-                href={card.href}
-                aria-label={`View ${card.label} details`}
-                className="eg-stat-card group block transition duration-200 hover:-translate-y-1 hover:border-cyan-400/40 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-cyan-300"
-              >
-                <p className="text-sm text-slate-400 group-hover:text-cyan-200">{card.label} <span aria-hidden="true">↗</span></p>
-                <p className={`mt-3 text-3xl font-bold tabular-nums ${card.countColor}`}>
-                  {card.value === undefined ? "—" : card.value.toLocaleString()}
-                </p>
-              </Link>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {statisticGroups.map((group) => (
+              <article key={group.label} className="eg-stat-card group flex flex-col p-5 transition duration-200 hover:-translate-y-1 hover:shadow-lg">
+                <Link href={group.href} className="block rounded-lg focus:outline-none focus:ring-2 focus:ring-cyan-300">
+                  <p className="text-sm font-semibold text-slate-300">{group.label} <span aria-hidden="true">↗</span></p>
+                  <p className={`mt-2 text-3xl font-bold tabular-nums ${group.color}`}>{group.value === undefined ? "—" : group.value.toLocaleString()}</p>
+                </Link>
+                <div className="mt-4 grid grid-cols-2 gap-2 border-t border-white/10 pt-3">
+                  {group.items.map((item) => (
+                    <Link key={item.label} href={item.href} className="rounded-lg bg-slate-950/40 px-2.5 py-2 transition hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-cyan-300">
+                      <span className="block text-xs text-slate-400">{item.label}</span>
+                      <span className={`mt-1 block text-lg font-semibold tabular-nums ${item.color}`}>{item.value === undefined ? "—" : item.value.toLocaleString()}</span>
+                    </Link>
+                  ))}
+                </div>
+              </article>
             ))}
           </div>
         </section>
