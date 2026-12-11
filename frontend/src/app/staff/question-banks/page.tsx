@@ -64,7 +64,8 @@ export default function QuestionBanksPage() {
         router.replace("/login"); return;
       }
       if (!profileResponse.ok || !response.ok) throw new Error(data.detail || "Unable to load question banks.");
-      if (profile.role !== "admin" && profile.role !== "examiner") { router.replace("/login"); return; }
+      if (profile.role === "examiner") { router.replace("/examiner/question-banks"); return; }
+      if (profile.role !== "admin") { router.replace("/login"); return; }
       setDashboardHref(profile.role === "admin" ? "/admin/dashboard" : "/examiner/dashboard");
       setCurrentUserId(Number(profile.id));
       setBanks(Array.isArray(data) ? data : []);
