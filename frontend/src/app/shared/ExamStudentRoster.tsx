@@ -101,19 +101,19 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
      {!readOnly&&<button type="button" onClick={()=>{if(assignmentClosed||(exam?.end_time&&Date.now()>=new Date(exam.end_time).getTime())){setAssignmentClosed(true);setAssignmentMessage("Exam has ended. New students cannot be assigned.");return;}setShowAssign(true);setAssignmentMessage("");}} className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold hover:bg-blue-500">＋ Assign to New Student</button>}
     </div>
     <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-sm">
-     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Start time</p><p className="mt-1">{dateText(exam.start_time)}</p></div>
-     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">End time</p><p className="mt-1">{dateText(exam.end_time)}</p></div>
-     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Questions per student</p><p className="mt-1">{exam.total_questions}</p></div>
-     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Maximum time</p><p className="mt-1">{exam.duration_minutes} minutes</p></div>
-     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Maximum marks</p><p className="mt-1">{exam.max_marks??exam.total_marks??"Not available"}</p></div>
-     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Proctoring</p><p className="mt-1">{exam.proctoring_enabled?"Enabled":"Disabled"}</p></div>
-     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Maximum tab-switch warnings</p><p className="mt-1">{exam.max_tab_switch_warnings??"Not configured"}</p></div>
-     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Negative marking</p><p className="mt-1">{exam.negative_marking?"Enabled":"Disabled"}</p></div>
-      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Gaze tracking sensitivity</p><p className="mt-1">{exam.gaze_tracking_sensitivity??"Not configured"}</p></div>
+     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Start time</p><p className="mt-1 font-semibold text-sky-300">{dateText(exam.start_time)}</p></div>
+     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">End time</p><p className="mt-1 font-semibold text-amber-300">{dateText(exam.end_time)}</p></div>
+     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Questions per student</p><p className="mt-1 font-semibold text-cyan-300">{exam.total_questions}</p></div>
+     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Maximum time</p><p className="mt-1 font-semibold text-violet-300">{exam.duration_minutes} minutes</p></div>
+     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Maximum marks</p><p className="mt-1 font-semibold text-emerald-300">{exam.max_marks??exam.total_marks??"Not available"}</p></div>
+     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Proctoring</p><p className={exam.proctoring_enabled?"mt-1 font-semibold text-emerald-300":"mt-1 font-semibold text-slate-400"}>{exam.proctoring_enabled?"Enabled":"Disabled"}</p></div>
+     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Maximum tab-switch warnings</p><p className="mt-1 font-semibold text-orange-300">{exam.max_tab_switch_warnings??"Not configured"}</p></div>
+     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Negative marking</p><p className={exam.negative_marking?"mt-1 font-semibold text-rose-300":"mt-1 font-semibold text-emerald-300"}>{exam.negative_marking?"Enabled":"Disabled"}</p></div>
+      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Gaze tracking sensitivity</p><p className="mt-1 font-semibold text-teal-300">{exam.gaze_tracking_sensitivity??"Not configured"}</p></div>
       <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Suspicious activity limits</p><p className="mt-1">{Object.entries(exam.suspicious_activity_limits||{}).map(([key,value])=>`${key.replaceAll("_"," ")}: ${value}`).join(" · ")||"Not configured"}</p></div>
-     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Assigned students</p><p className="mt-1">{students.length}</p></div>
-     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Completed</p><p className="mt-1">{completedStudentCount}</p></div>
-     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Not completed</p><p className="mt-1">{notCompletedStudentCount}</p></div>
+     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Assigned students</p><p className="mt-1 font-semibold text-blue-300">{students.length}</p></div>
+     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Completed</p><p className="mt-1 font-semibold text-emerald-300">{completedStudentCount}</p></div>
+     <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Not completed</p><p className="mt-1 font-semibold text-amber-300">{notCompletedStudentCount}</p></div>
     </div>
    </section>}
    {assignmentMessage&&<div role="status" className="mt-5 rounded-xl border border-blue-400/30 bg-blue-500/10 p-4 text-sm text-blue-200">{assignmentMessage}</div>}
