@@ -14,6 +14,8 @@ interface Exam {
   created_by_name?: string | null; created_by_role?: string | null; max_marks?: number | null;
   selection_rules?: { group_counts?: Record<string, number> } | null;
   assigned_question_count?: number;
+  active_assignment_count?: number;
+  completed_session_count?: number;
   exam_status?: string;
   created_by?: number;
   created_at?: string | null;
@@ -84,9 +86,9 @@ export default function AdminExamsPage() {
     return {
       all: exams,
       available: exams.filter((exam) => category(exam) === "available"),
-      completed: exams.filter((exam) => category(exam) === "expired" && ["results_published", "completed_not_evaluated"].includes(exam.exam_status || "")),
+      completed: exams.filter((exam) => category(exam) === "expired" && Number(exam.active_assignment_count || 0) > 0 && Number(exam.completed_session_count || 0) >= Number(exam.active_assignment_count || 0)),
       upcoming: exams.filter((exam) => category(exam) === "upcoming"),
-      expired: exams.filter((exam) => category(exam) === "expired" && !["results_published", "completed_not_evaluated"].includes(exam.exam_status || "")),
+      expired: exams.filter((exam) => category(exam) === "expired" && !(Number(exam.active_assignment_count || 0) > 0 && Number(exam.completed_session_count || 0) >= Number(exam.active_assignment_count || 0))),
       unscheduled: exams.filter((exam) => category(exam) === "unscheduled"),
     };
   }, [exams]);
