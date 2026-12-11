@@ -62,7 +62,7 @@ export default function TrackStudentExamPage(){
     <section className="mt-7 rounded-2xl border border-white/10 bg-slate-900 p-5"><h2 className="text-lg font-bold">Examination reports</h2><p className="mt-1 text-sm text-slate-400">Open the existing report pages and preserve their current report functionality.</p><div className="mt-4 flex flex-wrap gap-3">
      {attempt.is_taken ? <Link href={`/admin/student-performance-report/${examId}/${studentId}`} className="rounded-lg bg-cyan-600 px-4 py-3 text-sm font-semibold hover:bg-cyan-500">Performance Report</Link> : <span className="rounded-lg border border-white/10 px-4 py-3 text-sm text-slate-500">Performance report is not available yet.</span>}
      {attempt.is_taken ? <Link href={`/admin/student-performance-report/${examId}/${studentId}`} className="rounded-lg border border-white/20 px-4 py-3 text-sm font-semibold hover:bg-white/10">Question Paper</Link> : <span className="rounded-lg border border-amber-400/20 bg-amber-500/5 px-4 py-3 text-sm font-semibold text-amber-200">Exam not yet completed</span>}
-     {attempt.session_id&&<Link href={`/staff/proctoring?session_id=${attempt.session_id}&return_to=${encodeURIComponent(`/admin/track-users/students/${studentId}/examinations/${examId}`)}`} className="rounded-lg border border-white/20 px-4 py-3 text-sm font-semibold hover:bg-white/10">Proctoring Review</Link>}
+     {attempt.session_id&&<Link href={`/staff/proctoring/${attempt.session_id}`} className="rounded-lg border border-white/20 px-4 py-3 text-sm font-semibold hover:bg-white/10">Proctoring Review</Link>}
      {!attempt.session_id&&<span className="rounded-lg border border-white/10 px-4 py-3 text-sm text-slate-500">No proctoring review is available yet.</span>}
     </div></section>
    </>}
