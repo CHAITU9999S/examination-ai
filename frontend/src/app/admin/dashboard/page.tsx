@@ -99,6 +99,7 @@ export default function AdminDashboardPage() {
   const [user, setUser] = useState<User | null>(null);
   const [statistics, setStatistics] = useState<Statistics | null>(null);
   const [questionBankCount, setQuestionBankCount] = useState<number | null>(null);
+  const [pdfQuestionBankCount, setPdfQuestionBankCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -135,9 +136,10 @@ export default function AdminDashboardPage() {
         setUser(currentUser);
 
         // These dashboard summaries are independent, so request them together.
-        const [statsResponse, banksResponse] = await Promise.all([
+        const [statsResponse, banksResponse, pdfBanksResponse] = await Promise.all([
           fetch(`${API_URL}/admin/dashboard`, { headers, cache: "no-store" }),
           fetch(`${API_URL}/question-banks/browse`, { headers, cache: "no-store" }),
+          fetch(`${API_URL}/question-banks/pdf/browse`, { headers, cache: "no-store" }),
         ]);
 
         if (statsResponse.ok) {
@@ -155,6 +157,10 @@ export default function AdminDashboardPage() {
         if (banksResponse.ok) {
           const banksData = await banksResponse.json();
           setQuestionBankCount(Array.isArray(banksData) ? banksData.length : 0);
+        }
+        if (pdfBanksResponse.ok) {
+          const pdfBanksData = await pdfBanksResponse.json();
+          setPdfQuestionBankCount(Array.isArray(pdfBanksData) ? pdfBanksData.length : 0);
         }
       } catch (err) {
         setError(
@@ -191,8 +197,9 @@ export default function AdminDashboardPage() {
     { label: "Sessions", value: statistics?.total_sessions, color: "text-orange-300", href: "/admin/exams", items: [
       { label: "Flagged sessions", value: statistics?.flagged_sessions, color: "text-rose-300", href: "/staff/proctoring" },
     ] },
-    { label: "Question Banks", value: questionBankCount ?? undefined, color: "text-fuchsia-300", href: "/staff/question-banks", items: [
-      { label: "Question bank inventory", value: questionBankCount ?? undefined, color: "text-fuchsia-300", href: "/staff/question-banks" },
+    { label: "Question Banks & PDFs", value: questionBankCount === null && pdfQuestionBankCount === null ? undefined : (questionBankCount ?? 0) + (pdfQuestionBankCount ?? 0), color: "text-fuchsia-300", href: "/staff/question-banks", items: [
+      { label: "Question banks", value: questionBankCount ?? undefined, color: "text-fuchsia-300", href: "/staff/question-banks" },
+      { label: "PDF files", value: pdfQuestionBankCount ?? undefined, color: "text-purple-300", href: "/admin/pdf-question-banks" },
     ] },
   ];
 
