@@ -779,3 +779,26 @@ a[class*="inline-flex"][class*="rounded-lg"]:hover {
   transform: none;
   cursor: not-allowed;
 }
+
+
+/* Higher-specificity guard: override legacy per-action utility colours too. */
+button[class], button:not([class]),
+input[type="button"], input[type="submit"], input[type="reset"],
+[role="button"] {
+  border-color: var(--eg-button-border) !important;
+  background: linear-gradient(135deg, var(--eg-button-bg-hover), var(--eg-button-bg)) !important;
+  background-color: var(--eg-button-bg) !important;
+  color: var(--eg-button-text) !important;
+  box-shadow: 0 4px 12px rgba(91, 55, 18, .24) !important;
+}
+button[class]:not(:disabled):not([aria-disabled="true"]):hover,
+button:not([class]):not(:disabled):not([aria-disabled="true"]):hover,
+input[type="button"]:not(:disabled):hover,
+input[type="submit"]:not(:disabled):hover,
+input[type="reset"]:not(:disabled):hover,
+[role="button"]:not([aria-disabled="true"]):hover {
+  border-color: #f0c98e !important;
+  background: linear-gradient(135deg, #bd8439, #a96b25) !important;
+  background-color: #a96b25 !important;
+  color: #fff !important;
+}
