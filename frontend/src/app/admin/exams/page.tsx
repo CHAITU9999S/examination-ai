@@ -132,7 +132,7 @@ export default function AdminExamsPage() {
           ].map(([label, value]) => (
             <article key={label} className="rounded-xl border border-white/10 bg-slate-900 p-4">
               <p className="text-sm text-slate-400">{label}</p>
-              <p className="mt-2 text-2xl font-bold tabular-nums">{value}</p>
+              <p className={`mt-2 text-2xl font-bold tabular-nums ${String(label).toLowerCase().includes("completed")?"text-emerald-300":String(label).toLowerCase().includes("upcoming")?"text-sky-300":String(label).toLowerCase().includes("available")?"text-cyan-300":String(label).toLowerCase().includes("unscheduled")?"text-amber-300":String(label).toLowerCase().includes("not evaluated")?"text-rose-300":"text-violet-300"}`}>{value}</p>
             </article>
           ))}
         </section>
