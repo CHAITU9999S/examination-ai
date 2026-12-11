@@ -1003,3 +1003,37 @@ input[type="reset"]:not(:disabled):hover,
   transform: none;
   cursor: not-allowed;
 }
+
+
+/* Subtle return of the institutional theme colour — blend the original blue-green identity into the muted teal system. */
+:root {
+  --eg-action-default: #327d83;
+  --eg-action-hover: #3b878b;
+  --eg-action-border: rgba(111, 177, 181, .48);
+  --eg-theme-accent: #287f89;
+  --eg-theme-accent-soft: rgba(40, 127, 137, .12);
+}
+/* Keep default actions calm, with a little more of the original institutional teal. */
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):not([class*="bg-green"]):not([class*="bg-emerald"]):not([class*="bg-red"]):not([class*="bg-rose"]):not([class*="bg-amber"]):not([class*="bg-yellow"]):not([class*="bg-orange"]):not([class*="bg-blue"]):not([class*="bg-sky"]):not([class*="bg-violet"]):not([class*="bg-purple"]):not([class*="bg-indigo"]):not([class*="bg-fuchsia"]):not([class*="bg-slate"]):not([class*="bg-gray"]):not([class*="bg-zinc"]):not([class*="bg-neutral"]):not([class*="bg-white"]) {
+  background: linear-gradient(135deg, #39858b, #327d83) !important;
+  border-color: var(--eg-action-border) !important;
+}
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):not(:disabled):not([aria-disabled="true"]):not([class*="bg-green"]):not([class*="bg-emerald"]):not([class*="bg-red"]):not([class*="bg-rose"]):not([class*="bg-amber"]):not([class*="bg-yellow"]):not([class*="bg-orange"]):not([class*="bg-blue"]):not([class*="bg-sky"]):not([class*="bg-violet"]):not([class*="bg-purple"]):not([class*="bg-indigo"]):not([class*="bg-fuchsia"]):not([class*="bg-slate"]):not([class*="bg-gray"]):not([class*="bg-zinc"]):not([class*="bg-neutral"]):not([class*="bg-white"]):hover {
+  background: linear-gradient(135deg, #438f94, #39858b) !important;
+}
+/* Bring the theme into navigation, focus and small dashboard accents—not large blocks. */
+.eg-sidebar-link[aria-current="page"],
+.eg-workspace .eg-sidebar-link[aria-current="page"] {
+  border-color: rgba(94, 196, 201, .3);
+  background: linear-gradient(90deg, rgba(40,127,137,.2), rgba(40,127,137,.055));
+}
+.eg-feature-icon, .eg-role-mark {
+  border-color: rgba(94, 196, 201, .24);
+  background-color: var(--eg-theme-accent-soft);
+}
+.eg-stat-card:after {
+  background: rgba(40, 127, 137, .09);
+}
+:focus-visible {
+  outline-color: rgba(94, 196, 201, .78);
+}
