@@ -11,8 +11,10 @@ type Exam = { id:number; title:string; subject?:string|null; duration_minutes:nu
 type Student = { student_id:number; full_name:string; email:string; department?:string|null; is_active:boolean; assigned_by_name?:string|null; assigned_by_role?:string|null; session_id?:number|null; session_status?:string|null; student_exam_status:string };
 type Review = { questions:Array<{question_order:number;answer_id:number|null;evaluation_count:number; awarded_marks:number|null; maximum_marks:number; evaluation_history:Array<{evaluation_number:number;marks:number}>;is_objective:boolean}> };
 type ResultRow = {session_id:number; student_id:number; result_published:boolean; obtained_marks:number|null; total_marks:number|null; grade:string|null; session_status:string};
+type StudentCategory = "all"|"available"|"completed"|"upcoming"|"expired"|"unscheduled";
 function dateText(value?:string|null){return formatISTDateTime(value, "Not assigned");}
 function statusText(value:string){return ({schedule_not_started:"Schedule not started yet",not_taken:"Exam not taken by the student",partially_attempted:"Partially attempted",completed:"Exam completed",expired:"Exam expired"} as Record<string,string>)[value]||value;}
+function studentCategory(student:Student,exam:Exam,now:number):Exclude<StudentCategory,"all">{if(student.student_exam_status==="completed")return "completed";const start=exam.start_time?Date.parse(exam.start_time):NaN,end=exam.end_time?Date.parse(exam.end_time):NaN;if(!Number.isFinite(start)||!Number.isFinite(end))return "unscheduled";if(now<start)return "upcoming";if(now<=end)return "available";return "expired";}
 export default function ExamStudentRoster({examId,readOnly=false}:{examId:string;readOnly?:boolean}){
  const router=useRouter();
  const [exam,setExam]=useState<Exam|null>(null);
@@ -27,6 +29,7 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
  const [assignmentClosed,setAssignmentClosed]=useState(false);
  const [assignmentMessage,setAssignmentMessage]=useState("");
  const [search,setSearch]=useState("");
+ const [studentFilter,setStudentFilter]=useState<StudentCategory>("all");
  const [sort,setSort]=useState("name-asc");
  const [loading,setLoading]=useState(true);
  const [saving,setSaving]=useState(false);
@@ -65,12 +68,14 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
   finally{setLoading(false);}
  },[examId,readOnly,router,getHeaders]);
  useEffect(()=>{void load();},[load]);
- const visible=useMemo(()=>[...students].filter(s=>!search.trim()||[s.full_name,s.email,s.department].some(v=>String(v||"").toLowerCase().includes(search.trim().toLowerCase()))).sort((a,b)=>{
+ const now=Date.now();
+ const categoryCounts=useMemo(()=>({all:students.length,available:students.filter(s=>exam&&studentCategory(s,exam,now)==="available").length,completed:students.filter(s=>exam&&studentCategory(s,exam,now)==="completed").length,upcoming:students.filter(s=>exam&&studentCategory(s,exam,now)==="upcoming").length,expired:students.filter(s=>exam&&studentCategory(s,exam,now)==="expired").length,unscheduled:students.filter(s=>exam&&studentCategory(s,exam,now)==="unscheduled").length}),[students,exam,now]);
+ const visible=useMemo(()=>[...students].filter(s=>(studentFilter==="all"||Boolean(exam&&studentCategory(s,exam,now)===studentFilter))&&(!search.trim()||[s.full_name,s.email,s.department].some(v=>String(v||"").toLowerCase().includes(search.trim().toLowerCase())))).sort((a,b)=>{
   if(sort==="name-desc")return b.full_name.localeCompare(a.full_name);
   if(sort==="department")return String(a.department||"").localeCompare(String(b.department||""));
   if(sort==="status")return statusText(a.student_exam_status).localeCompare(statusText(b.student_exam_status));
   return a.full_name.localeCompare(b.full_name);
- }),[students,search,sort]);
+ }),[students,studentFilter,exam,now,search,sort]);
  const resultBySession=Object.fromEntries(results.map(r=>[r.session_id,r]));
  const completedStudentCount=students.filter(s=>s.student_exam_status==="completed").length;
  const notCompletedStudentCount=Math.max(0,students.length-completedStudentCount);
@@ -118,6 +123,9 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
     <button type="button" onClick={assignSelected} disabled={saving||assignmentClosed||eligible.length===0} className="mt-4 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold disabled:opacity-50">{saving?"Assigning...":`Assign ${selectedIds.length} selected student(s)`}</button>
    </section>}
    <section id="evaluation-details" className="mt-7 rounded-2xl border border-white/10 bg-slate-900 p-5">
+    <div className="mb-5 flex flex-wrap gap-2" aria-label="Student examination categories">
+     {(["all","available","completed","upcoming","expired","unscheduled"] as StudentCategory[]).map((key)=><button key={key} type="button" onClick={()=>setStudentFilter(key)} aria-pressed={studentFilter===key} className={studentFilter===key?"rounded-lg bg-cyan-600 px-3 py-2 text-sm font-semibold text-white":"rounded-lg border border-white/15 px-3 py-2 text-sm text-slate-300 hover:bg-white/5"}>{key==="all"?"All":key==="expired"?"Expired / Unattempted":key[0].toUpperCase()+key.slice(1)} ({categoryCounts[key]})</button>)}
+    </div>
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-bold">{readOnly?"Evaluation Details — Assigned Students":"Assigned Students"}</h2><p className="mt-1 text-sm text-slate-400">{visible.length} student(s)</p></div><div className="flex flex-wrap gap-3"><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search student or department" aria-label="Search students" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm"/><select value={sort} onChange={e=>setSort(e.target.value)} aria-label="Sort students" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm"><option value="name-asc">Name A to Z</option><option value="name-desc">Name Z to A</option><option value="department">Department</option><option value="status">Exam status</option></select><button type="button" onClick={load} className="rounded-lg border border-white/20 px-3 py-2 text-sm">Refresh</button></div></div>
     {visible.length===0?<p className="py-10 text-center text-slate-400">No students are assigned to this examination.</p>:<div className="mt-5 space-y-3">{visible.map(student=>{
      const review=student.session_id?reviews[student.student_id]:undefined;const answers=review?.questions||[];const subjectiveQuestions=answers.filter(q=>!q.is_objective);const manualAnswers=subjectiveQuestions.filter(q=>q.answer_id!==null);const graded=manualAnswers.filter(q=>q.awarded_marks!==null&&q.awarded_marks!==undefined);const latestEvaluation=manualAnswers.length?Math.min(...manualAnswers.map(q=>q.evaluation_count||0)):0;const allManualAnswersEvaluated=manualAnswers.length===0||manualAnswers.every(q=>q.awarded_marks!==null&&q.awarded_marks!==undefined);const result=student.session_id?resultBySession[student.session_id]:undefined;
