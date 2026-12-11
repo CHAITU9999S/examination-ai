@@ -56,7 +56,8 @@ export default function QuestionBankViewPage() {
       const questionsData = await questionsResponse.json().catch(() => ({}));
       if (profileResponse.status === 401 || banksResponse.status === 401 || questionsResponse.status === 401) { router.replace("/login"); return; }
       if (!profileResponse.ok || !banksResponse.ok || !questionsResponse.ok) throw new Error(questionsData.detail || banks.detail || "Unable to open this question bank.");
-      if (profile.role !== "admin" && profile.role !== "examiner") { router.replace("/login"); return; }
+      if (profile.role === "examiner") { router.replace("/examiner/question-banks/" + bankId); return; }
+      if (profile.role !== "admin") { router.replace("/login"); return; }
       setDashboardHref(profile.role === "examiner" ? "/examiner/dashboard" : "/admin/dashboard");
       const found = (Array.isArray(banks) ? banks : []).find((item: Bank) => item.id === Number(bankId));
       if (!found) throw new Error("Question bank not found.");
