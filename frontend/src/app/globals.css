@@ -728,3 +728,54 @@ a[class*="inline-flex"][class*="rounded-lg"]:hover {
   color: #ffffff;
   transform: translateY(-1px);
 }
+
+
+/* GLOBAL NON-THEME BUTTON SYSTEM
+   All buttons and button-like actions use a warm copper palette, deliberately
+   separated from the application's teal/blue identity. Applies across every
+   route, role, form, modal, report and the live examination interface. */
+:root {
+  --eg-button-bg: #95601f;
+  --eg-button-bg-hover: #ad742b;
+  --eg-button-border: #d5a45f;
+  --eg-button-text: #fffaf2;
+  --eg-button-focus: rgba(238, 190, 119, .9);
+}
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]),
+:where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action),
+:where(a[class*="bg-"], a[class*="rounded-lg"][class*="px-"][class*="py-"]) {
+  border: 1px solid var(--eg-button-border) !important;
+  border-radius: 11px;
+  background: linear-gradient(135deg, var(--eg-button-bg-hover), var(--eg-button-bg)) !important;
+  background-color: var(--eg-button-bg) !important;
+  color: var(--eg-button-text) !important;
+  box-shadow: 0 4px 12px rgba(91, 55, 18, .24) !important;
+  text-decoration: none;
+}
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):not(:disabled):not([aria-disabled="true"]):hover,
+:where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action, a[class*="bg-"], a[class*="rounded-lg"][class*="px-"][class*="py-"]):hover {
+  border-color: #f0c98e !important;
+  background: linear-gradient(135deg, #bd8439, #a96b25) !important;
+  background-color: #a96b25 !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px rgba(91, 55, 18, .32) !important;
+  filter: none;
+  transform: translateY(-1px);
+}
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):focus-visible,
+:where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action, a[class*="bg-"], a[class*="rounded-lg"][class*="px-"][class*="py-"]):focus-visible {
+  outline: 3px solid var(--eg-button-focus) !important;
+  outline-offset: 3px;
+}
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):disabled,
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"])[aria-disabled="true"] {
+  border-color: rgba(213, 164, 95, .42) !important;
+  background: #59472f !important;
+  background-color: #59472f !important;
+  color: #e7d9c5 !important;
+  box-shadow: none !important;
+  opacity: .62;
+  filter: none;
+  transform: none;
+  cursor: not-allowed;
+}
