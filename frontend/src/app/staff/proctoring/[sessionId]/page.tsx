@@ -26,16 +26,19 @@ export default function FlaggedSessionDetailPage() {
     setLoading(true); setError("");
     try {
       const headers = { Authorization: "Bearer " + token };
-      const [profileResponse, response] = await Promise.all([
+      const [profileResponse, response, flaggedResponse] = await Promise.all([
         fetch(API_URL + "/users/me", { headers, cache: "no-store" }),
         fetch(API_URL + "/exam-sessions/" + sessionId + "/proctoring/history", { headers, cache: "no-store" }),
+        fetch(API_URL + "/exam-sessions/proctoring/flagged", { headers, cache: "no-store" }),
       ]);
       const profile = await profileResponse.json().catch(() => ({}));
       const data = await response.json().catch(() => ({}));
-      if (!profileResponse.ok || !response.ok) throw new Error(data.detail || "Unable to load this flagged session.");
+      const flaggedData = await flaggedResponse.json().catch(() => ({}));
+      if (!profileResponse.ok || !response.ok || !flaggedResponse.ok) throw new Error(data.detail || flaggedData.detail || "Unable to load this flagged session.");
       if (profile.role !== "admin" && profile.role !== "examiner") { router.replace("/login"); return; }
       setDashboardHref(profile.role === "admin" ? "/admin/dashboard" : "/examiner/dashboard");
-      setReview(data as Review);
+      const flagged = (Array.isArray(flaggedData.sessions) ? flaggedData.sessions : []).find((item: Review) => Number(item.session_id) === sessionId);
+      setReview({ ...(data as Review), block_history: flagged?.block_history || [] });
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load this flagged session."); }
     finally { setLoading(false); }
   }, [router, sessionId]);
