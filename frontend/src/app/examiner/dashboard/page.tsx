@@ -60,15 +60,15 @@ const navigation = [
 ];
 
 interface DashboardOverview {
-  allQuestionBanks: number;
   myQuestionBanks: number;
+  myPdfBanks: number;
   evaluationCompleted: number;
   myExaminations: number;
 }
 
 const emptyOverview: DashboardOverview = {
-  allQuestionBanks: 0,
   myQuestionBanks: 0,
+  myPdfBanks: 0,
   evaluationCompleted: 0,
   myExaminations: 0,
 };
@@ -114,21 +114,21 @@ export default function ExaminerDashboardPage() {
       // Load overview figures independently so one unavailable statistic does not
       // prevent the Examiner from opening the rest of the dashboard.
       const headers = { Authorization: `Bearer ${token}` };
-      const [allBanksResponse, myBanksResponse, overviewResponse] = await Promise.all([
-        fetch(`${API_URL}/question-banks/browse`, { headers, cache: "no-store" }),
+      const [myBanksResponse, myPdfResponse, overviewResponse] = await Promise.all([
         fetch(`${API_URL}/question-banks/`, { headers, cache: "no-store" }),
+        fetch(`${API_URL}/question-banks/pdf`, { headers, cache: "no-store" }),
         fetch(`${API_URL}/exams/dashboard/overview`, { headers, cache: "no-store" }),
       ]);
 
-      const [allBanksData, myBanksData, overviewData] = await Promise.all([
-        allBanksResponse.ok ? allBanksResponse.json() : Promise.resolve([]),
+      const [myBanksData, myPdfData, overviewData] = await Promise.all([
         myBanksResponse.ok ? myBanksResponse.json() : Promise.resolve([]),
+        myPdfResponse.ok ? myPdfResponse.json() : Promise.resolve([]),
         overviewResponse.ok ? overviewResponse.json() : Promise.resolve({ evaluation_completed: 0 }),
       ]);
 
       setOverview({
-        allQuestionBanks: Array.isArray(allBanksData) ? allBanksData.length : 0,
         myQuestionBanks: Array.isArray(myBanksData) ? myBanksData.length : 0,
+        myPdfBanks: Array.isArray(myPdfData) ? myPdfData.length : 0,
         myExaminations: Number(overviewData?.my_examinations || 0),
         evaluationCompleted: Number(overviewData?.evaluation_completed || 0),
       });
@@ -186,8 +186,8 @@ export default function ExaminerDashboardPage() {
           <h2 className="eg-section-heading mb-5">My Assessment Overview</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
-              { label: "All Question Banks", value: overview.allQuestionBanks, href: "/staff/question-banks", countColor: "text-cyan-300" },
               { label: "My Question Banks", value: overview.myQuestionBanks, href: "/examiner/question-banks", countColor: "text-emerald-300" },
+              { label: "My PDF Files", value: overview.myPdfBanks, href: "/examiner/question-banks", countColor: "text-fuchsia-300" },
               { label: "Examinations Created", value: overview.myExaminations, href: "/staff/manage-exams", countColor: "text-violet-300" },
               { label: "Evaluations Completed", value: overview.evaluationCompleted, href: "/examiner/results", countColor: "text-amber-300" },
             ].map((item) => (
