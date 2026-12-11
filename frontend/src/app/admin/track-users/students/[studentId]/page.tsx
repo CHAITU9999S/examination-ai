@@ -31,7 +31,7 @@ function category(a:Attempt,now:number):Category{
 function date(v?:string|null){return formatISTDateTime(v,"Not scheduled");}
 export default function TrackStudentPage(){
  const params=useParams<{studentId:string}>(),router=useRouter(),studentId=Number(params.studentId);
- const [student,setStudent]=useState<Student|null>(null),[active,setActive]=useState<OverviewFilter>("upcoming"),[loading,setLoading]=useState(true),[error,setError]=useState("");
+ const [student,setStudent]=useState<Student|null>(null),[active,setActive]=useState<OverviewFilter>("all"),[loading,setLoading]=useState(true),[error,setError]=useState("");
  const load=useCallback(async()=>{
   setLoading(true);setError("");
   try{
