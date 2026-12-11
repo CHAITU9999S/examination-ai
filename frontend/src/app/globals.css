@@ -731,15 +731,15 @@ a[class*="inline-flex"][class*="rounded-lg"]:hover {
 
 
 /* GLOBAL NON-THEME BUTTON SYSTEM
-   All buttons and button-like actions use a warm copper palette, deliberately
-   separated from the application's teal/blue identity. Applies across every
-   route, role, form, modal, report and the live examination interface. */
+   All buttons and button-like actions use a light muted lavender palette,
+   distinct from the institutional teal/blue identity while harmonizing with
+   the dark navy surfaces. Applies across every route and role. */
 :root {
-  --eg-button-bg: #95601f;
-  --eg-button-bg-hover: #ad742b;
-  --eg-button-border: #d5a45f;
-  --eg-button-text: #fffaf2;
-  --eg-button-focus: rgba(238, 190, 119, .9);
+  --eg-button-bg: #c9c5e8;
+  --eg-button-bg-hover: #d9d5f1;
+  --eg-button-border: #e5e1f5;
+  --eg-button-text: #17243a;
+  --eg-button-focus: rgba(185, 176, 229, .95);
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]),
 :where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action),
@@ -749,16 +749,16 @@ a[class*="inline-flex"][class*="rounded-lg"]:hover {
   background: linear-gradient(135deg, var(--eg-button-bg-hover), var(--eg-button-bg)) !important;
   background-color: var(--eg-button-bg) !important;
   color: var(--eg-button-text) !important;
-  box-shadow: 0 4px 12px rgba(91, 55, 18, .24) !important;
+  box-shadow: 0 4px 12px rgba(9, 17, 31, .18) !important;
   text-decoration: none;
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):not(:disabled):not([aria-disabled="true"]):hover,
 :where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action, a[class*="bg-"], a[class*="rounded-lg"][class*="px-"][class*="py-"]):hover {
-  border-color: #f0c98e !important;
-  background: linear-gradient(135deg, #bd8439, #a96b25) !important;
-  background-color: #a96b25 !important;
-  color: #ffffff !important;
-  box-shadow: 0 6px 16px rgba(91, 55, 18, .32) !important;
+  border-color: #f0edff !important;
+  background: linear-gradient(135deg, #e3e0f7, #d3cfef) !important;
+  background-color: #d3cfef !important;
+  color: #142238 !important;
+  box-shadow: 0 6px 16px rgba(9, 17, 31, .22) !important;
   filter: none;
   transform: translateY(-1px);
 }
@@ -769,10 +769,10 @@ a[class*="inline-flex"][class*="rounded-lg"]:hover {
 }
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):disabled,
 :where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"])[aria-disabled="true"] {
-  border-color: rgba(213, 164, 95, .42) !important;
-  background: #59472f !important;
-  background-color: #59472f !important;
-  color: #e7d9c5 !important;
+  border-color: rgba(229, 225, 245, .55) !important;
+  background: #596174 !important;
+  background-color: #596174 !important;
+  color: #e4e6ef !important;
   box-shadow: none !important;
   opacity: .62;
   filter: none;
@@ -789,7 +789,7 @@ input[type="button"], input[type="submit"], input[type="reset"],
   background: linear-gradient(135deg, var(--eg-button-bg-hover), var(--eg-button-bg)) !important;
   background-color: var(--eg-button-bg) !important;
   color: var(--eg-button-text) !important;
-  box-shadow: 0 4px 12px rgba(91, 55, 18, .24) !important;
+  box-shadow: 0 4px 12px rgba(9, 17, 31, .18) !important;
 }
 button[class]:not(:disabled):not([aria-disabled="true"]):hover,
 button:not([class]):not(:disabled):not([aria-disabled="true"]):hover,
@@ -797,8 +797,8 @@ input[type="button"]:not(:disabled):hover,
 input[type="submit"]:not(:disabled):hover,
 input[type="reset"]:not(:disabled):hover,
 [role="button"]:not([aria-disabled="true"]):hover {
-  border-color: #f0c98e !important;
-  background: linear-gradient(135deg, #bd8439, #a96b25) !important;
-  background-color: #a96b25 !important;
-  color: #fff !important;
+  border-color: #f0edff !important;
+  background: linear-gradient(135deg, #e3e0f7, #d3cfef) !important;
+  background-color: #d3cfef !important;
+  color: #142238 !important;
 }
