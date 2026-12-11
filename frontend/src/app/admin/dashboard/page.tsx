@@ -49,7 +49,7 @@ interface NavigationGroup {
 const navigationGroups: NavigationGroup[] = [
   {
     title: "User Management",
-    description: "Create accounts, manage user status, review platform activity, and retained records.",
+    description: "Create accounts, manage account status, and review retained records. Platform activity logs are available as a separate main-dashboard section.",
     slug: "users",
     items: [
       { title: "Creation", description: "Create Admin, Examiner, and Student accounts.", href: "/admin/users?view=create" },

@@ -607,3 +607,57 @@ button[class*="bg-cyan"]:hover, button[class*="bg-teal"]:hover, button[class*="b
 button[class*="bg-violet"]:hover, button[class*="bg-purple"]:hover, button[class*="bg-fuchsia"]:hover, button[class*="bg-indigo"]:hover { background-color: #6d28d9 !important; }
 button[class*="bg-slate"]:hover, button[class*="bg-gray"]:hover, button[class*="bg-zinc"]:hover, button[class*="bg-neutral"]:hover, button[class*="bg-white"]:hover, button[class*="bg-transparent"]:hover { background-color: #475569 !important; }
 button:disabled { filter: grayscale(.2); opacity: .52; }
+
+
+/* Action controls v3: make section navigation and report actions visibly actionable. */
+button:not([class*="bg-"]) {
+  border: 1px solid rgba(104,168,216,.48);
+  border-radius: 11px;
+  background: linear-gradient(135deg,#245d78,#19465f);
+  color: #f1f8fc;
+  box-shadow: 0 5px 14px rgba(0,0,0,.16);
+}
+button:not([class*="bg-"]):hover:not(:disabled) {
+  background: linear-gradient(135deg,#2c718f,#205873);
+  border-color: rgba(125,211,252,.65);
+}
+button[class*="border-white"], button[class*="border-slate"], button[class*="border-gray"] {
+  background: linear-gradient(135deg,#263f55,#1b3043);
+  border-color: rgba(148,180,202,.42);
+  color: #edf5fa;
+}
+button[class*="border-white"]:hover:not(:disabled), button[class*="border-slate"]:hover:not(:disabled), button[class*="border-gray"]:hover:not(:disabled) {
+  background: linear-gradient(135deg,#34536d,#263f55);
+}
+/* All compact rounded action links (View, Coaching, Paper, Proctoring Review, etc.). */
+a[class*="rounded-lg"][class*="px-"][class*="py-"],
+a[class*="inline-flex"][class*="rounded-lg"] {
+  border: 1px solid rgba(104,168,216,.42);
+  background: linear-gradient(135deg,#245d78,#19465f);
+  color: #f3f9fc;
+  box-shadow: 0 4px 12px rgba(0,0,0,.14);
+  text-decoration: none;
+}
+a[class*="rounded-lg"][class*="px-"][class*="py-"]:hover,
+a[class*="inline-flex"][class*="rounded-lg"]:hover {
+  background: linear-gradient(135deg,#2c718f,#205873);
+  border-color: rgba(125,211,252,.65);
+}
+.eg-dashboard-card a[class*="rounded-lg"],
+.eg-dashboard-card a[class*="inline-flex"] {
+  min-height: 46px;
+  padding-inline: 1.35rem;
+  font-weight: 800;
+  letter-spacing: .01em;
+}
+.eg-exam-status-card { border-left-width: 4px; }
+.eg-exam-card-available { border-left-color: #39b879 !important; }
+.eg-exam-card-upcoming { border-left-color: #68a8d8 !important; }
+.eg-exam-card-completed { border-left-color: #a58ad9 !important; }
+.eg-exam-card-expired { border-left-color: #e36b70 !important; }
+.eg-exam-status-card > div:first-child { gap: 1rem; }
+@media (max-width: 640px) {
+  .eg-exam-status-card { padding: 1rem; }
+  .eg-exam-status-card > div:first-child { align-items: flex-start; flex-direction: column; }
+  .eg-exam-status-card > div:first-child > span { white-space: normal; }
+}

@@ -38,6 +38,15 @@ const sections: Record<Category, { title: string; description: string }> = {
   completed: { title: "Completed Examinations", description: "Examinations you have submitted." },
   expired: { title: "Unattempted / Expired Examinations", description: "Examinations whose schedule ended without a completed submission." },
 };
+function categoryStatus(category: Category) {
+  const statuses: Record<Category, { label: string; className: string; cardClass: string }> = {
+    available: { label: "AVAILABLE NOW · START / RESUME", className: "eg-status-success", cardClass: "eg-exam-card-available" },
+    upcoming: { label: "UPCOMING · NOT OPEN YET", className: "eg-status-info", cardClass: "eg-exam-card-upcoming" },
+    completed: { label: "ATTEMPTED · SUBMITTED", className: "eg-status-ai", cardClass: "eg-exam-card-completed" },
+    expired: { label: "EXPIRED · NO COMPLETED ATTEMPT", className: "eg-status-danger", cardClass: "eg-exam-card-expired" },
+  };
+  return statuses[category];
+}
 function formatDate(value?: string | null) {
   return value ? formatISTDateTime(value, "—") : "Not scheduled";
 }
@@ -149,8 +158,8 @@ export default function StudentDashboardSectionPage() {
         {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">{error}</div>}
         {loading ? <p className="py-16 text-center text-slate-400">Loading examinations...</p> : visibleExams.length === 0 ? <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-10 text-center"><h2 className="text-xl font-semibold">No examinations found</h2><p className="mt-2 text-sm text-slate-400">{exams.length === 0 ? "There are no examinations in this section." : "No examinations match your search."}</p></section> :
           <section className="mt-8 grid gap-5 xl:grid-cols-2">
-            {visibleExams.map(exam => <article key={exam.id} className="rounded-2xl border border-white/10 bg-slate-900 p-6">
-              <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">{exam.title}</h2><p className="mt-1 text-sm text-slate-400">{exam.subject || "Subject not specified"}</p></div><span className="rounded-full bg-slate-700 px-3 py-1 text-xs capitalize text-slate-200">{exam.is_pending ? "Pending" : exam.is_in_progress ? "In Progress" : category}</span></div>
+            {visibleExams.map(exam => <article key={exam.id} className={`eg-exam-status-card rounded-2xl border border-white/10 bg-slate-900 p-6 ${categoryStatus(category).cardClass}`}>
+              <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">{exam.title}</h2><p className="mt-1 text-sm text-slate-400">{exam.subject || "Subject not specified"}</p></div><span className={`inline-flex min-h-9 items-center rounded-full border px-4 py-2 text-xs font-extrabold tracking-wide ${categoryStatus(category).className}`}>{exam.is_in_progress ? "IN PROGRESS · RESUME" : categoryStatus(category).label}</span></div>
               <div className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
                 <p><span className="text-slate-500">Created by:</span> {exam.creator_name} {exam.creator_role ? "(" + exam.creator_role + ")" : ""}</p>
                 <p><span className="text-slate-500">Assigned by:</span> {exam.assigned_by_name || "Unknown"} {exam.assigned_by_role ? "(" + exam.assigned_by_role + ")" : ""}</p>

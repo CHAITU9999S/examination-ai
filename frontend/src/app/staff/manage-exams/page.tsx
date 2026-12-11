@@ -31,18 +31,15 @@ function formatDate(value?: string | null) {
 }
 
 function statusFor(exam: Exam) {
-  if (exam.exam_status === "schedule_not_assigned") return "Exam starting date and time not assigned";
-  if (exam.exam_status === "scheduled") return "Scheduled — " + formatDate(exam.start_time);
-  if (exam.exam_status === "ongoing") return "Exam is ongoing";
-  if (exam.exam_status === "results_published") return "Result published";
-  if (exam.exam_status === "completed_not_evaluated") return "Exam completed, not evaluated";
   const now = Date.now();
   const start = exam.start_time ? new Date(exam.start_time).getTime() : null;
   const end = exam.end_time ? new Date(exam.end_time).getTime() : null;
-  if (start === null || end === null) return "Exam starting date and time not assigned";
-  if (now < start) return "Scheduled — " + formatDate(exam.start_time);
-  if (now <= end) return "Exam is ongoing";
-  return "Exam schedule ended — evaluation status is shown for each student";
+  if (exam.exam_status === "results_published") return { label: "RESULTS PUBLISHED", tone: "eg-status-success" };
+  if (exam.exam_status === "completed_not_evaluated") return { label: "ATTEMPTED · EVALUATION PENDING", tone: "eg-status-warning" };
+  if (start === null || end === null || exam.exam_status === "schedule_not_assigned") return { label: "SCHEDULE NOT ASSIGNED", tone: "eg-status-neutral" };
+  if (now < start) return { label: "UPCOMING · OPENS " + formatDate(exam.start_time), tone: "eg-status-info" };
+  if (now <= end || exam.exam_status === "ongoing") return { label: "AVAILABLE NOW · EXAM IN PROGRESS", tone: "eg-status-success" };
+  return { label: "EXPIRED · SCHEDULE ENDED", tone: "eg-status-danger" };
 }
 
 function groupSummary(exam: Exam) {
@@ -203,7 +200,7 @@ export default function ManageExamsPage() {
                     <h2 className="text-lg font-bold">{exam.title}</h2>
                     <p className="mt-1 text-sm text-slate-400">{exam.subject || "No subject"}</p>
                     <p className="mt-2 text-xs text-slate-400">Created by: <span className="font-medium text-slate-200">{exam.created_by_name || "Unknown"}</span> <span className="capitalize">({exam.created_by_role || "—"})</span></p>
-                    <p className="mt-4 text-xs font-semibold text-cyan-300">{statusFor(exam)}</p>
+                    <div className="mt-4"><span className={`inline-flex min-h-9 max-w-full items-center rounded-full border px-4 py-2 text-xs font-extrabold tracking-wide ${statusFor(exam).tone}`}>{statusFor(exam).label}</span><p className="mt-2 text-xs text-slate-400">Student attempts and evaluation progress are available under Students &amp; Evaluation.</p></div>
                     <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
                       <div><dt className="text-xs text-slate-500">Published</dt><dd className="mt-1 text-slate-200">{formatDate(exam.published_at)}</dd></div>
                       <div><dt className="text-xs text-slate-500">Scheduled start</dt><dd className="mt-1 text-slate-200">{formatDate(exam.start_time)}</dd></div>
