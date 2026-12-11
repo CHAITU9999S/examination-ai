@@ -169,7 +169,7 @@ body {
 .eg-home .bg-blue-500\/15 { background-color: rgba(36,126,145,.16); }
 .eg-home .text-cyan-300 { color: #8fd1d0; }
 .eg-home .bg-cyan-600 { background-color: #247e91; }
-.eg-home .hover\\:bg-cyan-500:hover { background-color: #2c91a4; }
+.eg-home .hover\:bg-cyan-500:hover { background-color: #2c91a4; }
 .eg-workspace-header {
   border-bottom: 1px solid rgba(148,170,190,.15);
   background: rgba(12,25,39,.92);
