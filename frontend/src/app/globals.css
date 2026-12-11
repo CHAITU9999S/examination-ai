@@ -802,3 +802,56 @@ input[type="reset"]:not(:disabled):hover,
   background-color: #63d1c5 !important;
   color: #082e35 !important;
 }
+
+
+/* Final button refinement: muted blue-green with readable medium-weight labels. */
+:root {
+  --eg-button-bg: #347b7e;
+  --eg-button-bg-hover: #3d8788;
+  --eg-button-border: rgba(132, 185, 183, .48);
+  --eg-button-text: #f2f7f6;
+  --eg-button-focus: rgba(117, 184, 181, .82);
+}
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]),
+:where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action),
+:where(a[class*="bg-"], a[class*="rounded-lg"][class*="px-"][class*="py-"]) {
+  border-color: var(--eg-button-border) !important;
+  background: linear-gradient(135deg, #3d8587, var(--eg-button-bg)) !important;
+  background-color: var(--eg-button-bg) !important;
+  color: var(--eg-button-text) !important;
+  font-weight: 600 !important;
+  box-shadow: 0 2px 7px rgba(4, 18, 25, .14) !important;
+}
+:where(button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]):not(:disabled):not([aria-disabled="true"]):hover,
+:where(a.eg-primary-action, a.eg-secondary-action, a.eg-danger-action, a[class*="bg-"], a[class*="rounded-lg"][class*="px-"][class*="py-"]):hover {
+  border-color: rgba(150, 198, 195, .62) !important;
+  background: linear-gradient(135deg, #438d8e, #3b8284) !important;
+  background-color: #3b8284 !important;
+  color: #f7faf9 !important;
+  font-weight: 600 !important;
+  box-shadow: 0 3px 9px rgba(4, 18, 25, .17) !important;
+  filter: none;
+  transform: translateY(-1px);
+}
+button[class], button:not([class]),
+input[type="button"], input[type="submit"], input[type="reset"],
+[role="button"] {
+  border-color: var(--eg-button-border) !important;
+  background: linear-gradient(135deg, #3d8587, var(--eg-button-bg)) !important;
+  background-color: var(--eg-button-bg) !important;
+  color: var(--eg-button-text) !important;
+  font-weight: 600 !important;
+  box-shadow: 0 2px 7px rgba(4, 18, 25, .14) !important;
+}
+button[class]:not(:disabled):not([aria-disabled="true"]):hover,
+button:not([class]):not(:disabled):not([aria-disabled="true"]):hover,
+input[type="button"]:not(:disabled):hover,
+input[type="submit"]:not(:disabled):hover,
+input[type="reset"]:not(:disabled):hover,
+[role="button"]:not([aria-disabled="true"]):hover {
+  border-color: rgba(150, 198, 195, .62) !important;
+  background: linear-gradient(135deg, #438d8e, #3b8284) !important;
+  background-color: #3b8284 !important;
+  color: #f7faf9 !important;
+  font-weight: 600 !important;
+}
