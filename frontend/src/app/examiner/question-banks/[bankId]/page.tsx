@@ -80,7 +80,7 @@ export default function QuestionBankDetailPage() {
       throw new Error("Unable to load this question bank.");
     }
     const profile = await profileRes.json();
-    if (profile.role !== "admin" && profile.role !== "examiner") throw new Error("Only Admins and Examiners can manage question banks.");
+    if (profile.role !== "examiner") { router.replace(profile.role === "admin" ? "/staff/question-banks" : "/login"); return; }
     setDashboardHref(profile.role === "admin" ? "/admin/dashboard" : "/examiner/dashboard");
     const banks = await banksRes.json();
     const bank = banks.find((item: { id: number; name: string }) => item.id === Number(bankId));
