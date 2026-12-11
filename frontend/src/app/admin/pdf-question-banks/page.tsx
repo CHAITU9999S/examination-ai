@@ -33,7 +33,9 @@ export default function AdminPDFQuestionBanksPage() {
       const data = await response.json().catch(() => ({}));
       if (!profileResponse.ok || !response.ok) throw new Error(data.detail || "Unable to load PDF question banks.");
       if (profile.role !== "admin") { router.replace(profile.role === "examiner" ? "/examiner/dashboard" : "/login"); return; }
-      setAuthorized(true); setBanks(Array.isArray(data) ? data : []);
+      const requestedCreator = new URLSearchParams(window.location.search).get("created_by");
+      const allBanks = Array.isArray(data) ? data as PdfBank[] : [];
+      setAuthorized(true); setBanks(requestedCreator ? allBanks.filter((bank) => Number(bank.created_by) === Number(requestedCreator)) : allBanks);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load PDF question banks."); }
     finally { setLoading(false); }
   }, [router]);
