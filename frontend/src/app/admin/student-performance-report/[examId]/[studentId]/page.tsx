@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import AdminSectionNavigation from "../../../components/AdminSectionNavigation";
 import { getExactScoreStyle, getReviewTone, getReviewToneClass } from "@/lib/report-visuals";
 
@@ -96,8 +96,7 @@ export default function AdminStudentPerformanceReportPage() {
   const router = useRouter();
   const examId = Number(params.examId);
   const studentId = Number(params.studentId);
-  const searchParams = useSearchParams();
-  const reportView = searchParams.get("view") === "paper" ? "paper" : "performance";
+  const [reportView, setReportView] = useState<"performance" | "paper">("performance");
   const [report, setReport] = useState<StudentReport | null>(null);
   const [studentName, setStudentName] = useState("");
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -157,6 +156,11 @@ export default function AdminStudentPerformanceReportPage() {
   }, [load]);
 
   const question = report?.paper?.[questionIndex] || null;
+
+  useEffect(() => {
+    const requestedView = new URLSearchParams(window.location.search).get("view");
+    setReportView(requestedView === "paper" ? "paper" : "performance");
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
