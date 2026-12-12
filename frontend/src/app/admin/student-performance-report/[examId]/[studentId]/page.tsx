@@ -3,9 +3,8 @@ import type { CSSProperties } from "react";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import AdminSectionNavigation from "../../../components/AdminSectionNavigation";
-import ProctoringReportPanel from "@/components/ProctoringReportPanel";
 import { getExactScoreStyle, getReviewTone, getReviewToneClass } from "@/lib/report-visuals";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -97,6 +96,8 @@ export default function AdminStudentPerformanceReportPage() {
   const router = useRouter();
   const examId = Number(params.examId);
   const studentId = Number(params.studentId);
+  const searchParams = useSearchParams();
+  const reportView = searchParams.get("view") === "paper" ? "paper" : "performance";
   const [report, setReport] = useState<StudentReport | null>(null);
   const [studentName, setStudentName] = useState("");
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -204,6 +205,7 @@ export default function AdminStudentPerformanceReportPage() {
         {error && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-red-300">{error}</div>}
         {loading ? <p className="py-12 text-center text-slate-400">Loading student report...</p> : report && (
           <>
+            {reportView === "performance" && <>
             <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
               <p className="text-sm text-cyan-300">{studentName}</p>
               <h1 className="mt-2 text-3xl font-bold">{report.exam_title}</h1>
@@ -284,8 +286,9 @@ export default function AdminStudentPerformanceReportPage() {
                 ) : <p className="mt-4 text-sm text-slate-400">No examination pauses were recorded.</p>}
               </section>
             )}
-            <ProctoringReportPanel sessionId={report.session_id} />
-            {report.paper_is_preview && <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-4 text-sm text-amber-200">No examination session was created for this student. The questions below are a generated paper preview using the current examination selection settings; no submitted answers or marks are recorded.</p>}
+                        </>}
+            {reportView === "paper" && <>
+{report.paper_is_preview && <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-4 text-sm text-amber-200">No examination session was created for this student. The questions below are a generated paper preview using the current examination selection settings; no submitted answers or marks are recorded.</p>}
             <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><h2 className="text-xl font-bold">Assigned Question Paper</h2><p className="mt-1 text-sm text-slate-400">Question {questionIndex + 1} of {report.paper.length}</p></div>
@@ -320,6 +323,7 @@ export default function AdminStudentPerformanceReportPage() {
                 <button type="button" onClick={() => setQuestionIndex((value) => Math.min(report.paper.length - 1, value + 1))} disabled={questionIndex >= report.paper.length - 1} className="rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold hover:bg-cyan-500 disabled:opacity-40">Next →</button>
               </div>
             </section>
+            </>}
           </>
         )}
       </div>

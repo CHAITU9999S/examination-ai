@@ -186,6 +186,14 @@ export default function ProctoringReportPanel({ sessionId }: { sessionId: number
   const sampled = history?.last_heartbeat_signals?.client_reported_monitoring_metrics;
   const percent = (part?: number, whole?: number) =>
     whole && whole > 0 && typeof part === "number" ? `${Math.round(part / whole * 1000) / 10}%` : "Not available";
+  const eventBars = Object.entries(counts).filter(([, value]) => typeof value === "number" && value > 0).map(([label, value]) => ({ label: label.replaceAll("_", " "), value: Number(value) }));
+  const sampledBars = [
+    { label: "Face present", value: Number(sampled?.face_present_seconds || 0) },
+    { label: "Multiple faces", value: Number(sampled?.multiple_face_seconds || 0) },
+    { label: "Face missing", value: Number(sampled?.face_missing_seconds || 0) },
+    { label: "Gaze on screen", value: Number(sampled?.gaze_on_screen_seconds || 0) },
+    { label: "Gaze away", value: Number(sampled?.gaze_away_seconds || 0) },
+  ].filter((item) => item.value > 0);
   const metrics = [
     { label: "Single face present", value: percent(sampled?.face_present_seconds, sampled?.monitoring_seconds) },
     { label: "Gaze on screen", value: percent(sampled?.gaze_on_screen_seconds, sampled?.gaze_measured_seconds) },
@@ -224,6 +232,16 @@ export default function ProctoringReportPanel({ sessionId }: { sessionId: number
             {metrics.map((metric) => <Metric key={metric.label} label={metric.label} value={metric.value} />)}
           </div>
 
+          <div className="mt-5 grid gap-4 lg:grid-cols-2">
+            <section className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
+              <h3 className="font-semibold text-white">Proctoring event activity</h3><p className="mt-1 text-xs text-slate-400">Recorded event counts for this session only.</p>
+              {eventBars.length ? <div className="mt-4 space-y-3">{eventBars.map((item) => { const max = Math.max(...eventBars.map((bar) => bar.value), 1); return <div key={item.label}><div className="mb-1 flex justify-between gap-3 text-xs"><span className="capitalize text-slate-300">{item.label}</span><strong className="tabular-nums text-white">{item.value}</strong></div><div className="h-2.5 overflow-hidden rounded-full bg-slate-700"><div className="h-full rounded-full bg-cyan-400" style={{ width: (Math.max(3, item.value / max * 100)) + "%" }} /></div></div>; })}</div> : <p className="mt-4 text-sm text-slate-400">No event-count data was recorded.</p>}
+            </section>
+            <section className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
+              <h3 className="font-semibold text-white">Face and gaze activity</h3><p className="mt-1 text-xs text-slate-400">Browser monitoring samples reported for this session.</p>
+              {sampledBars.length ? <div className="mt-4 space-y-3">{sampledBars.map((item) => { const max = Math.max(...sampledBars.map((bar) => bar.value), 1); return <div key={item.label}><div className="mb-1 flex justify-between gap-3 text-xs"><span className="text-slate-300">{item.label}</span><strong className="tabular-nums text-white">{item.value}s</strong></div><div className="h-2.5 overflow-hidden rounded-full bg-slate-700"><div className="h-full rounded-full bg-emerald-400" style={{ width: (Math.max(3, item.value / max * 100)) + "%" }} /></div></div>; })}</div> : <p className="mt-4 text-sm text-slate-400">No face/gaze monitoring sample data was recorded.</p>}
+            </section>
+          </div>
           <div className="mt-4 rounded-xl bg-slate-800/70 p-4 text-sm text-slate-300">
             <p>Last heartbeat: {dateText(history.last_heartbeat_at)}</p>
             <p className="mt-1">Session status: {(history.session_status || "unknown").replaceAll("_", " ")}</p>
