@@ -12,11 +12,10 @@ type SectionItem = { title: string; description: string; href: string; related?:
 const sections: Record<string, { title: string; description: string; items: SectionItem[] }> = {
   users: {
     title: "User Management",
-    description: "Create accounts, manage user status, review activity, and access retained records.",
+    description: "Create accounts, manage user status, and access retained records.",
     items: [
       { title: "Creation", description: "Create Admin, Examiner, and Student accounts.", href: "/admin/users?view=create" },
       { title: "User Management", description: "View account status and activate, deactivate, or delete users.", href: "/admin/users?view=manage" },
-      { title: "Activity Logs", description: "Review activity by Admin, Examiner, and Student in chronological order.", href: "/admin/activity-logs" },
       { title: "Retained Data", description: "Review preserved examinations, submissions, and audit records.", href: "/admin/retained-data" },
     ],
   },
