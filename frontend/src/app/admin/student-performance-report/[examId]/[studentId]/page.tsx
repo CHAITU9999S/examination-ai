@@ -96,7 +96,7 @@ export default function AdminStudentPerformanceReportPage() {
   const router = useRouter();
   const examId = Number(params.examId);
   const studentId = Number(params.studentId);
-  const [reportView, setReportView] = useState<"performance" | "paper">("performance");
+  const [reportView, setReportView] = useState<"performance" | "paper" | "combined">("combined");
   const [report, setReport] = useState<StudentReport | null>(null);
   const [studentName, setStudentName] = useState("");
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -159,7 +159,7 @@ export default function AdminStudentPerformanceReportPage() {
 
   useEffect(() => {
     const requestedView = new URLSearchParams(window.location.search).get("view");
-    setReportView(requestedView === "paper" ? "paper" : "performance");
+    setReportView(requestedView === "paper" ? "paper" : requestedView === "performance" ? "performance" : "combined");
   }, []);
 
   useEffect(() => {
@@ -209,7 +209,7 @@ export default function AdminStudentPerformanceReportPage() {
         {error && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-red-300">{error}</div>}
         {loading ? <p className="py-12 text-center text-slate-400">Loading student report...</p> : report && (
           <>
-            {reportView === "performance" && <>
+            {reportView !== "paper" && <>
             <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
               <p className="text-sm text-cyan-300">{studentName}</p>
               <h1 className="mt-2 text-3xl font-bold">{report.exam_title}</h1>
@@ -298,7 +298,7 @@ export default function AdminStudentPerformanceReportPage() {
                 <p className="mt-1 text-sm text-slate-400">{report.subject || "No subject"}</p>
               </section>
             )}
-            {reportView === "paper" && <>
+            {reportView !== "performance" && <>
 {report.paper_is_preview && <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-4 text-sm text-amber-200">No examination session was created for this student. The questions below are a generated paper preview using the current examination selection settings; no submitted answers or marks are recorded.</p>}
             <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
