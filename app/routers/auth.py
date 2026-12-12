@@ -11,7 +11,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import (
-    ACCESS_TOKEN_EXPIRE_MINUTES,
     JWT_SECRET_KEY,
     JWT_ALGORITHM,
     create_access_token,
@@ -282,7 +281,7 @@ def login(
         access_token=access_token,
         refresh_token=refresh_token,
         token_type="bearer",
-        expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        expires_in=0,
         user={
             "id": user.id,
             "full_name": user.full_name,
@@ -325,7 +324,7 @@ def refresh_account_access_token(
         access_token=access_token,
         refresh_token=replacement_refresh_token,
         token_type="bearer",
-        expires_in=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        expires_in=0,
         user={
             "id": user.id,
             "full_name": user.full_name,
