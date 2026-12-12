@@ -93,7 +93,7 @@ function Metric({ label, value, detail, valueStyle }: { label: string; value: st
   );
 }
 
-export default function ProctoringReportPanel({ sessionId }: { sessionId: number | null | undefined }) {
+export default function ProctoringReportPanel({ sessionId, showCharts = false }: { sessionId: number | null | undefined; showCharts?: boolean }) {
   const [history, setHistory] = useState<ProctoringHistory | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -232,6 +232,7 @@ export default function ProctoringReportPanel({ sessionId }: { sessionId: number
             {metrics.map((metric) => <Metric key={metric.label} label={metric.label} value={metric.value} />)}
           </div>
 
+          {showCharts && (
           <div className="mt-5 grid gap-4 lg:grid-cols-2">
             <section className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
               <h3 className="font-semibold text-white">Proctoring event activity</h3><p className="mt-1 text-xs text-slate-400">Recorded event counts for this session only.</p>
@@ -242,6 +243,7 @@ export default function ProctoringReportPanel({ sessionId }: { sessionId: number
               {sampledBars.length ? <div className="mt-4 space-y-3">{sampledBars.map((item) => { const max = Math.max(...sampledBars.map((bar) => bar.value), 1); return <div key={item.label}><div className="mb-1 flex justify-between gap-3 text-xs"><span className="text-slate-300">{item.label}</span><strong className="tabular-nums text-white">{item.value}s</strong></div><div className="h-2.5 overflow-hidden rounded-full bg-slate-700"><div className="h-full rounded-full bg-emerald-400" style={{ width: (Math.max(3, item.value / max * 100)) + "%" }} /></div></div>; })}</div> : <p className="mt-4 text-sm text-slate-400">No face/gaze monitoring sample data was recorded.</p>}
             </section>
           </div>
+          )}
           <div className="mt-4 rounded-xl bg-slate-800/70 p-4 text-sm text-slate-300">
             <p>Last heartbeat: {dateText(history.last_heartbeat_at)}</p>
             <p className="mt-1">Session status: {(history.session_status || "unknown").replaceAll("_", " ")}</p>
