@@ -115,11 +115,14 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Completed</p><p className="mt-1 font-semibold text-emerald-300">{completedStudentCount}</p></div>
      <div className="rounded-lg bg-slate-800 p-3"><p className="text-xs text-slate-400">Not completed</p><p className="mt-1 font-semibold text-amber-300">{notCompletedStudentCount}</p></div>
     </div>
+     {readOnly && (
         <div className="mt-5 flex flex-wrap gap-3 border-t border-white/10 pt-4">
       <Link href={readOnly ? "/admin/exams/" + examId + "/question-bank" : "/staff/examinations/" + examId} className="rounded-lg bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-cyan-500">{readOnly?"View Exam Question Bank":"View Question Sources"}</Link>
       <a href="#evaluation-details" className="rounded-lg bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-cyan-500">Evaluation Details</a>
       <Link href="/staff/proctoring" className="rounded-lg bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-cyan-500">Open Proctoring Review</Link>
      </div>
+
+     )}
 </section>}
    {assignmentMessage&&<div role="status" className="mt-5 rounded-xl border border-blue-400/30 bg-blue-500/10 p-4 text-sm text-blue-200">{assignmentMessage}</div>}
    {showAssign&&!readOnly&&<section className="mt-6 rounded-2xl border border-blue-400/30 bg-slate-900 p-5">
@@ -153,6 +156,7 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
     })}</div>}
    </section>
    
+   {!readOnly && <div className="mt-6 flex flex-wrap gap-3"><Link href={`/staff/examinations/${examId}`} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10">View Question Sources</Link><a href="#evaluation-details" className="rounded-lg border border-cyan-500/40 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-500/10">Evaluation Details</a><Link href="/staff/proctoring" className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10">Open Proctoring Review</Link></div>}
   </div>
  </main>;
 }

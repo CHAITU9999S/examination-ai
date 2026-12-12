@@ -60,6 +60,9 @@ export default function StudentPerformancePage() {
   const [error, setError] = useState("");
 
   const dashboardHref = role === "examiner" ? "/examiner/dashboard" : "/admin/dashboard";
+  const totalAssignments = students.reduce((sum, student) => sum + student.total_assigned_examinations, 0);
+  const totalTaken = students.reduce((sum, student) => sum + student.total_taken_examinations, 0);
+  const trackedExaminations = new Set(students.flatMap((student) => student.attempts.map((attempt) => attempt.exam_id))).size;
 
   const loadStudents = useCallback(async () => {
     setLoading(true);
@@ -160,6 +163,13 @@ export default function StudentPerformancePage() {
         </div>
 
         {error && <div role="alert" className="mt-5 rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-red-300">{error}</div>}
+
+        {role === "examiner" && <section className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl border border-white/10 bg-slate-900 p-4"><p className="text-sm text-slate-400">Students</p><p className="mt-1 text-2xl font-bold">{students.length}</p></div>
+          <div className="rounded-xl border border-white/10 bg-slate-900 p-4"><p className="text-sm text-slate-400">Assigned examinations</p><p className="mt-1 text-2xl font-bold">{totalAssignments}</p></div>
+          <div className="rounded-xl border border-white/10 bg-slate-900 p-4"><p className="text-sm text-slate-400">My examinations</p><p className="mt-1 text-2xl font-bold">{trackedExaminations}</p><Link href="/staff/manage-exams" className="mt-2 inline-block text-xs font-semibold text-cyan-300">View my examinations →</Link></div>
+          <div className="rounded-xl border border-white/10 bg-slate-900 p-4"><p className="text-sm text-slate-400">Examinations taken</p><p className="mt-1 text-2xl font-bold">{totalTaken}</p></div>
+        </section>}
 
         <section className="mt-6 rounded-2xl border border-white/10 bg-slate-900 p-5">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
