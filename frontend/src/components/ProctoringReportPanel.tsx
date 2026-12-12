@@ -93,13 +93,14 @@ function Metric({ label, value, detail, valueStyle }: { label: string; value: st
   );
 }
 
-export default function ProctoringReportPanel({ sessionId, showCharts = false }: { sessionId: number | null | undefined; showCharts?: boolean }) {
+export default function ProctoringReportPanel({ sessionId, showCharts = true }: { sessionId: number | null | undefined; showCharts?: boolean }) {
   const [history, setHistory] = useState<ProctoringHistory | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [decisionReason, setDecisionReason] = useState("");
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionMessage, setDecisionMessage] = useState("");
+  const [showAllReviews, setShowAllReviews] = useState(false);
 
   useEffect(() => {
     if (!sessionId || !Number.isInteger(sessionId) || sessionId <= 0) {
@@ -182,6 +183,21 @@ export default function ProctoringReportPanel({ sessionId, showCharts = false }:
 
   const counts = history?.event_counts || history?.last_heartbeat_signals?.event_counts || {};
   const events = history?.events || [];
+  const chronologicalEvents = [...events].sort((a, b) =>
+    String(a.created_at || "").localeCompare(String(b.created_at || "")) || a.event_id - b.event_id
+  );
+  const reviewGroups = chronologicalEvents.reduce<Array<{ key: string; eventType: string; events: ProctorEvent[] }>>((groups, event) => {
+    const descriptionKey = (event.description || "").trim().toLocaleLowerCase().replace(/\s+/g, " ");
+    const previous = groups[groups.length - 1];
+    const previousDescriptionKey = (previous?.events[previous.events.length - 1]?.description || "").trim().toLocaleLowerCase().replace(/\s+/g, " ");
+    if (previous && previous.eventType === event.event_type && previousDescriptionKey === descriptionKey) {
+      previous.events.push(event);
+    } else {
+      groups.push({ key: String(event.event_id), eventType: event.event_type, events: [event] });
+    }
+    return groups;
+  }, []);
+  const visibleReviewGroups = showAllReviews ? reviewGroups.slice().reverse() : reviewGroups.slice(-3).reverse();
   const suspicion = Number(history?.suspicion_score || 0);
   const sampled = history?.last_heartbeat_signals?.client_reported_monitoring_metrics;
   const percent = (part?: number, whole?: number) =>
@@ -288,32 +304,75 @@ export default function ProctoringReportPanel({ sessionId, showCharts = false }:
             {decisionMessage && <p role="status" className="mt-2 text-sm text-emerald-300">{decisionMessage}</p>}
           </section>
 
+          <section className="mt-6 rounded-xl border border-cyan-400/20 bg-slate-800/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-semibold text-white">Proctoring review summaries</h3>
+                <p className="mt-1 text-xs text-slate-400">Consecutive matching events are grouped into one review with a time range.</p>
+              </div>
+              <span className="rounded-full bg-cyan-400/10 px-3 py-1 text-xs font-semibold text-cyan-200">{reviewGroups.length} review(s)</span>
+            </div>
+            {reviewGroups.length === 0 ? (
+              <p className="mt-3 text-sm text-slate-400">No proctoring review summaries are available.</p>
+            ) : (
+              <>
+                <div className="mt-3 space-y-3">
+                  {visibleReviewGroups.map((group) => {
+                    const first = group.events[0];
+                    const last = group.events[group.events.length - 1];
+                    const descriptions = Array.from(new Set(group.events.map((item) => item.description?.trim()).filter((value): value is string => Boolean(value))));
+                    const range = group.events.length > 1
+                      ? `From ${dateText(first.created_at)} to ${dateText(last.created_at)}`
+                      : dateText(first.created_at);
+                    return (
+                      <article key={group.key} className={`rounded-lg border p-3 ${getReviewToneClass(getReviewTone(group.eventType, first.description))}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-semibold capitalize text-white">{group.eventType.replaceAll("_", " ")}</p>
+                          <span className="rounded-full bg-slate-950/50 px-2.5 py-1 text-xs font-semibold text-cyan-100">{group.events.length} event(s)</span>
+                        </div>
+                        <p className="mt-2 text-xs font-medium text-slate-300">{range}</p>
+                        {descriptions.map((description) => <p key={description} className="mt-2 text-sm text-slate-200">{description}</p>)}
+                        <p className="mt-2 text-xs text-slate-400">Total suspicion points: {group.events.reduce((sum, item) => sum + Number(item.suspicion_points || 0), 0)} · Latest cumulative score: {last.cumulative_suspicion_score ?? 0}</p>
+                      </article>
+                    );
+                  })}
+                </div>
+                {reviewGroups.length > 3 && (
+                  <button type="button" onClick={() => setShowAllReviews((value) => !value)} className="mt-4 rounded-lg border border-cyan-300/30 bg-cyan-500/10 px-4 py-2 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-500/20">
+                    {showAllReviews ? "Show latest 3 reviews" : `View all ${reviewGroups.length} reviews`}
+                  </button>
+                )}
+              </>
+            )}
+          </section>
+
           <h3 className="mt-6 font-semibold">Recorded proctoring events</h3>
           {events.length === 0 ? (
             <p className="mt-2 text-sm text-slate-400">No individual violation events were recorded for this session.</p>
           ) : (
             <div className="mt-3 max-h-96 space-y-2 overflow-y-auto">
-              {events.map((event, index) => (
-                <article key={event.event_id} className={`rounded-lg border p-3 ${getReviewToneClass(getReviewTone(event.event_type, event.description))}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-semibold capitalize">{event.event_type.replaceAll("_", " ")}</p>
-                    <time className="text-xs text-slate-500">{dateText(event.created_at)}</time>
-                  </div>
-                  <p className={`mt-2 rounded-lg border p-3 text-sm ${getReviewToneClass(getReviewTone(event.event_type, event.description))}`}>{event.description || "No additional description."}</p>
-                  {(event.event_type === "network_disconnect" || event.event_type === "manual_pause") && (
-                    <p className="mt-1 text-xs font-medium text-amber-200">
-                      Pause duration: {pauseDurationText(events, index)}
-                    </p>
-                  )}
-                  <p className="mt-1 text-xs text-slate-500">Points: {event.suspicion_points ?? 0} · Cumulative score: {event.cumulative_suspicion_score ?? 0}</p>
-                  {event.snapshot_data && (
-                    <div className="mt-3">
-                      <p className="mb-2 text-xs font-semibold text-amber-200">Event-triggered evidence snapshot</p>
-                      <Image src={event.snapshot_data} alt={`Webcam evidence for ${event.event_type.replaceAll("_", " ")} event`} width={320} height={240} unoptimized className="max-h-60 w-auto rounded-lg border border-white/10 object-contain" />
+              {chronologicalEvents.slice().reverse().map((event, index) => {
+                const chronologicalIndex = chronologicalEvents.findIndex((item) => item.event_id === event.event_id);
+                return (
+                  <article key={event.event_id} className={`rounded-lg border p-3 ${getReviewToneClass(getReviewTone(event.event_type, event.description))}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold capitalize">{event.event_type.replaceAll("_", " ")}</p>
+                      <time className="text-xs text-slate-500">{dateText(event.created_at)}</time>
                     </div>
-                  )}
-                </article>
-              ))}
+                    <p className={`mt-2 rounded-lg border p-3 text-sm ${getReviewToneClass(getReviewTone(event.event_type, event.description))}`}>{event.description || "No additional description."}</p>
+                    {(event.event_type === "network_disconnect" || event.event_type === "manual_pause") && (
+                      <p className="mt-1 text-xs font-medium text-amber-200">Pause duration: {pauseDurationText(chronologicalEvents, chronologicalIndex)}</p>
+                    )}
+                    <p className="mt-1 text-xs text-slate-500">Points: {event.suspicion_points ?? 0} · Cumulative score: {event.cumulative_suspicion_score ?? 0}</p>
+                    {event.snapshot_data && (
+                      <div className="mt-3">
+                        <p className="mb-2 text-xs font-semibold text-amber-200">Event-triggered evidence snapshot</p>
+                        <Image src={event.snapshot_data} alt={`Webcam evidence for ${event.event_type.replaceAll("_", " ")} event`} width={320} height={240} unoptimized className="max-h-60 w-auto rounded-lg border border-white/10 object-contain" />
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           )}
 
