@@ -45,6 +45,7 @@ export default function AdminQuestionBankViewPage() {
   const [marksRevisionsUsed, setMarksRevisionsUsed] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [questionImages, setQuestionImages] = useState<Record<number, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -80,6 +81,33 @@ export default function AdminQuestionBankViewPage() {
   }, [examId, router]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const questions = (bank?.questions || []).filter((question) => question.question_image_available);
+    if (!questions.length) { setQuestionImages({}); return; }
+    const token = localStorage.getItem("examguard_access_token");
+    if (!token) return;
+    let cancelled = false;
+    const objectUrls: string[] = [];
+    async function loadQuestionImages() {
+      const entries = await Promise.all(questions.map(async (question) => {
+        try {
+          const response = await fetch(API_URL + "/questions/" + question.question_id + "/image", { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
+          if (!response.ok) return null;
+          const url = URL.createObjectURL(await response.blob());
+          objectUrls.push(url);
+          return [question.question_id, url] as const;
+        } catch { return null; }
+      }));
+      if (!cancelled) {
+        const next: Record<number, string> = {};
+        entries.forEach((entry) => { if (entry) next[entry[0]] = entry[1]; });
+        setQuestionImages(next);
+      }
+    }
+    void loadQuestionImages();
+    return () => { cancelled = true; objectUrls.forEach((url) => URL.revokeObjectURL(url)); };
+  }, [bank?.questions]);
+
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -111,6 +139,7 @@ export default function AdminQuestionBankViewPage() {
                   <article key={question.question_id} className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
                     <p className="text-xs text-cyan-300">Question {question.question_order} · {question.question_type} · {question.difficulty} · {question.marks} marks</p>
                     <p className="mt-2 whitespace-pre-wrap">{question.question_text}</p>
+                    {question.question_image_available && (questionImages[question.question_id] ? <img src={questionImages[question.question_id]} alt={`Question ${question.question_order} image`} className="mt-3 max-h-80 max-w-full rounded-lg border border-white/10 object-contain" /> : <p className="mt-2 text-xs text-slate-400">Loading question image or image unavailable.</p>)}
                     {question.tags && question.tags.length > 0 && <p className="mt-2 text-xs text-slate-400">Tags: {question.tags.join(", ")}</p>}
                     {question.options && question.options.length > 0 && (
                       <ul className="mt-3 space-y-1 text-sm text-slate-300">
@@ -121,7 +150,7 @@ export default function AdminQuestionBankViewPage() {
                     )}
                     {question.expected_answer && <p className="mt-3 text-sm text-slate-400">Expected answer: {question.expected_answer}</p>}
                     {question.model_answer_text && <p className="mt-2 text-sm text-slate-400">Model answer: {question.model_answer_text}</p>}
-                    {question.question_image_available && <p className="mt-2 text-xs text-cyan-300">Question prompt image attached</p>}
+                    
                   </article>
                 ))}
               </div>
