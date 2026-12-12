@@ -291,6 +291,13 @@ export default function AdminStudentPerformanceReportPage() {
               </section>
             )}
                         </>}
+            {reportView === "paper" && (
+              <section className="rounded-2xl border border-white/10 bg-slate-900 p-5">
+                <p className="text-sm font-semibold text-cyan-300">{studentName}</p>
+                <h1 className="mt-2 text-2xl font-bold">{report.exam_title}</h1>
+                <p className="mt-1 text-sm text-slate-400">{report.subject || "No subject"}</p>
+              </section>
+            )}
             {reportView === "paper" && <>
 {report.paper_is_preview && <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-4 text-sm text-amber-200">No examination session was created for this student. The questions below are a generated paper preview using the current examination selection settings; no submitted answers or marks are recorded.</p>}
             <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
