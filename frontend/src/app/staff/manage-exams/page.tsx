@@ -145,6 +145,28 @@ export default function ManageExamsPage() {
     }
   }
 
+  async function unpublishExam(exam: Exam) {
+    setWorkingId(exam.id);
+    setError("");
+    setMessage("");
+    try {
+      const headers = getHeaders();
+      if (!headers) return;
+      const response = await fetch(`${API_URL}/exams/${exam.id}/unpublish`, {
+        method: "POST",
+        headers,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Unable to unpublish this examination.");
+      setMessage(data.message || "Examination unpublished successfully.");
+      await loadExams();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to unpublish this examination.");
+    } finally {
+      setWorkingId(null);
+    }
+  }
+
   async function deleteExam(exam: Exam) {
     if (!window.confirm(`Delete "${exam.title}" and its related examination records? This cannot be undone.`)) return;
     setWorkingId(exam.id);
@@ -193,7 +215,7 @@ export default function ManageExamsPage() {
               </select>
             </div>
           </div>
-          <ActionProgressBar active={workingId !== null} label="Publishing or deleting examination" />
+          <ActionProgressBar active={workingId !== null} label="Publishing, unpublishing or deleting examination" />
           {loading ? <p className="py-12 text-center text-slate-400">Loading examinations...</p> : visibleExams.length === 0 ? <p className="py-12 text-center text-slate-400">{exams.length ? "No examinations match your search." : "You have not created any examinations yet."}</p> : (
             <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {visibleExams.map((exam) => (
@@ -217,7 +239,11 @@ export default function ManageExamsPage() {
                   <div className="mt-5 flex flex-wrap gap-2 border-t border-white/10 pt-4">
                     <Link href={`/staff/manage-exams/${exam.id}`} className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold hover:bg-cyan-500">Students & Evaluation</Link>
                     <Link href={`/examiner/exams/${exam.id}/question-bank`} className="rounded-lg border border-white/20 px-3 py-2 text-xs hover:bg-white/10">Edit</Link>
-                    {exam.published_at ? <span className="rounded-lg border border-emerald-500/40 px-3 py-2 text-xs text-emerald-300">Published</span> : <button type="button" onClick={() => publishExam(exam)} disabled={workingId !== null} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold hover:bg-emerald-500 disabled:opacity-50">{workingId === exam.id ? "Publishing..." : "Publish Examination"}</button>}
+                    {exam.published_at ? (
+                      exam.start_time && Date.parse(exam.start_time) <= Date.now()
+                        ? <span className="rounded-lg border border-emerald-500/40 px-3 py-2 text-xs text-emerald-300">Published · Start reached</span>
+                        : <button type="button" onClick={() => unpublishExam(exam)} disabled={workingId !== null} className="rounded-lg border border-amber-500/40 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/10 disabled:opacity-50">{workingId === exam.id ? "Unpublishing..." : "Unpublish Examination"}</button>
+                    ) : <button type="button" onClick={() => publishExam(exam)} disabled={workingId !== null} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold hover:bg-emerald-500 disabled:opacity-50">{workingId === exam.id ? "Publishing..." : "Publish Examination"}</button>}
                     <button type="button" onClick={() => deleteExam(exam)} disabled={workingId !== null} className="rounded-lg border border-red-500/40 px-3 py-2 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-50">{workingId === exam.id ? "Deleting..." : "Delete"}</button>
                   </div>
                 </article>

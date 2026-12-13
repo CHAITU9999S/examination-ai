@@ -88,6 +88,14 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
   catch(err){setAssignmentMessage(err instanceof Error?err.message:"Unable to assign students.");}
   finally{setSaving(false);}
  }
+ async function revokeStudentAccess(student:Student){
+  if(exam?.start_time&&Date.now()>=Date.parse(exam.start_time)){setAssignmentMessage("Student access can only be revoked before the scheduled start time.");return;}
+  if(!window.confirm(`Revoke ${student.full_name}'s access to this examination? Their attempt history will be kept.`))return;
+  setSaving(true);setAssignmentMessage("");setError("");
+  try{const h=getHeaders();if(!h)return;const response=await fetch(`${API_URL}/exams/${examId}/assignments/${student.student_id}`,{method:"DELETE",headers:h});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||"Unable to revoke student access.");setAssignmentMessage(data.message||"Student access revoked.");await load();}
+  catch(err){setAssignmentMessage(err instanceof Error?err.message:"Unable to revoke student access.");}
+  finally{setSaving(false);}
+ }
  if(loading)return <main className="min-h-screen bg-slate-950 p-10 text-center text-slate-300">Loading examination...</main>;
  return <main className="min-h-screen bg-slate-950 text-white">
   <header className="border-b border-white/10 bg-slate-900"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
@@ -146,6 +154,7 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
        {readOnly && student.student_exam_status==="completed" && <Link href={`/admin/student-performance-report/${examId}/${student.student_id}`} className="rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10">Question Paper & Performance</Link>}
        {readOnly && student.student_exam_status!=="completed" && <span className="rounded-lg border border-amber-400/20 px-3 py-2 text-xs text-amber-200">Exam not yet completed</span>}
        {student.session_id&&<Link href={`/staff/pause-history/${student.session_id}?return_to=${encodeURIComponent(readOnly?`/admin/exams/${examId}`:`/staff/manage-exams/${examId}`)}`} className="rounded-lg border border-amber-400/30 px-3 py-2 text-xs text-amber-200 hover:bg-amber-500/10">Pause & Resume History</Link>}
+       {!readOnly&&student.is_active&&(!exam?.start_time||Date.now()<Date.parse(exam.start_time))&&<button type="button" onClick={()=>void revokeStudentAccess(student)} disabled={saving} className="rounded-lg border border-red-500/40 px-3 py-2 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-50">Revoke Access</button>}
       </div></div>
       <div className="mt-4 grid gap-3 sm:grid-cols-3 text-sm">
        <div className="rounded-lg bg-slate-900/70 p-3"><p className="text-xs text-slate-500">Evaluation</p><p className="mt-1 font-medium">{evaluationLabel}</p>{graded.map((q,i)=><p key={q.question_order} className="mt-1 text-xs text-slate-400">Q{q.question_order}: {q.evaluation_history.map(h=>h.marks).join(" → ")||q.awarded_marks} / {q.maximum_marks} · Latest: {q.awarded_marks}</p>)}</div>

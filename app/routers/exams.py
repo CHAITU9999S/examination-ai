@@ -1669,7 +1669,9 @@ def assign_exam_to_students(
     if current_user.role != UserRole.ADMIN.value and exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can assign students.")
     # Enforce the schedule deadline on the server, including direct API calls.
-    if exam.end_time is not None and datetime.utcnow() >= exam.end_time:
+    scheduled_end = normalize_to_naive_utc(exam.end_time)
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    if scheduled_end is not None and now_utc >= scheduled_end:
         raise HTTPException(
             status_code=409,
             detail="Exam has ended. New students cannot be assigned.",
@@ -2110,8 +2112,9 @@ def list_eligible_students_for_exam(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can assign students.")
-    now = datetime.utcnow()
-    assignment_closed = bool(exam.end_time is not None and now >= exam.end_time)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    scheduled_end = normalize_to_naive_utc(exam.end_time)
+    assignment_closed = bool(scheduled_end is not None and now >= scheduled_end)
     assigned_ids = {
         row[0] for row in db.query(ExamAssignment.student_id).filter(
             ExamAssignment.exam_id == exam_id,
@@ -2757,9 +2760,11 @@ def publish_exam(
     scheduled_start = normalize_to_naive_utc(exam.start_time)
     scheduled_end = normalize_to_naive_utc(exam.end_time)
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    minimum_schedule_time = now_utc + timedelta(seconds=1)
     if has_start and (
         scheduled_start is None or scheduled_end is None
-        or now_utc >= scheduled_start or now_utc >= scheduled_end
+        or scheduled_start < minimum_schedule_time
+        or scheduled_end < minimum_schedule_time
     ):
         raise HTTPException(
             status_code=409,
@@ -2824,6 +2829,42 @@ def publish_exam(
     }
 
 
+@router.post("/{exam_id}/unpublish")
+def unpublish_exam(
+    exam_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    """Hide a published examination again, but only before its scheduled start."""
+    exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
+    if exam is None:
+        raise HTTPException(status_code=404, detail="Exam not found.")
+    if exam.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the examination creator can unpublish this exam.")
+    if exam.published_at is None:
+        return {"message": "Examination is already unpublished.", "exam_id": exam.id}
+
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    scheduled_start = normalize_to_naive_utc(exam.start_time)
+    if scheduled_start is not None and now_utc >= scheduled_start:
+        raise HTTPException(status_code=409, detail="An examination can only be unpublished before its scheduled start time.")
+
+    started_session = db.query(ExamSession.id).filter(
+        ExamSession.exam_id == exam_id,
+        (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started"),
+    ).first()
+    if started_session is not None:
+        raise HTTPException(status_code=409, detail="An examination cannot be unpublished after a student session has started.")
+
+    exam.published_at = None
+    _audit_exam_action(db, current_user.id, "examination_unpublished", {
+        "exam_id": exam.id,
+        "title": exam.title,
+    })
+    db.commit()
+    return {"message": "Examination unpublished successfully. It is now hidden from all student examination sections.", "exam_id": exam.id}
+
+
 @router.patch("/{exam_id}/schedule")
 def update_exam_schedule(
     exam_id: int,
@@ -2831,7 +2872,7 @@ def update_exam_schedule(
     db: Session = Depends(get_db),
     current_user=Depends(require_role("examiner")),
 ):
-    """Change the schedule until the exam starts; missed unpublished exams can be rescheduled."""
+    """Update an upcoming schedule, or only its end after a published start."""
     exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
@@ -2839,39 +2880,70 @@ def update_exam_schedule(
         raise HTTPException(status_code=403, detail="Only the examination creator can schedule this exam.")
 
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    minimum_schedule_time = now_utc + timedelta(seconds=1)
     current_start = normalize_to_naive_utc(exam.start_time)
-    if exam.published_at is not None and current_start is not None and now_utc >= current_start:
-        raise HTTPException(status_code=409, detail="The examination has already reached its published start time. Its schedule can no longer be changed.")
+    current_end = normalize_to_naive_utc(exam.end_time)
+
+    # Once the closing time has arrived, the schedule is final.
+    if current_end is not None and now_utc >= current_end:
+        raise HTTPException(status_code=409, detail="The scheduled end time has been reached. The examination schedule can no longer be changed.")
 
     sessions = db.query(ExamSession).filter(ExamSession.exam_id == exam_id).all()
-    started_sessions = [session for session in sessions if session.started_at is not None or session.status != "not_started"]
+    started_sessions = [
+        session for session in sessions
+        if session.started_at is not None or session.status != "not_started"
+    ]
     if started_sessions:
         raise HTTPException(status_code=409, detail="The examination schedule cannot change after a student examination session has started.")
 
-    try:
-        validate_exam_config(
-            exam.duration_minutes, data.start_time, data.end_time,
-            exam.selection_rules, exam.total_questions,
-            exam.gaze_tracking_sensitivity, exam.max_tab_switch_warnings,
-        )
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
+    requested_start = normalize_schedule_input_to_naive_utc(data.start_time)
+    requested_end = normalize_schedule_input_to_naive_utc(data.end_time)
+    if requested_start is None or requested_end is None:
+        raise HTTPException(status_code=400, detail="Set both the examination start and end times.")
 
-    exam.start_time = normalize_schedule_input_to_naive_utc(data.start_time)
-    exam.end_time = normalize_schedule_input_to_naive_utc(data.end_time)
+    # A published exam's start becomes immutable once reached. Its end may
+    # still be adjusted, provided the existing schedule has not ended.
+    start_is_locked = (
+        current_start is not None
+        and now_utc >= current_start
+        and exam.published_at is not None
+    )
+    if start_is_locked:
+        if requested_start != current_start:
+            raise HTTPException(status_code=409, detail="The scheduled start time is locked because it has already been reached.")
+        if requested_end < minimum_schedule_time:
+            raise HTTPException(status_code=400, detail="The new end time must be at least one second in the future.")
+        if requested_end <= current_start:
+            raise HTTPException(status_code=400, detail="End time must be after the scheduled start time.")
+        new_start = current_start
+        new_end = requested_end
+    else:
+        # An unpublished missed start may be moved forward for publication,
+        # but both replacement values must be at least one second ahead.
+        if requested_start < minimum_schedule_time:
+            raise HTTPException(status_code=400, detail="Start time must be at least one second in the future.")
+        if requested_end < minimum_schedule_time:
+            raise HTTPException(status_code=400, detail="End time must be at least one second in the future.")
+        if requested_end <= requested_start:
+            raise HTTPException(status_code=400, detail="End time must be after start time.")
+        new_start = requested_start
+        new_end = requested_end
+
+    exam.start_time = new_start
+    exam.end_time = new_end
     for session in sessions:
-        session.prestart_expires_at = exam.end_time
+        session.prestart_expires_at = new_end
     _audit_exam_action(db, current_user.id, "examination_scheduled", {
         "exam_id": exam.id,
-        "start_time": exam.start_time.isoformat(),
-        "end_time": exam.end_time.isoformat(),
+        "start_time": new_start.isoformat(),
+        "end_time": new_end.isoformat(),
     })
     db.commit()
     return {
         "message": "Examination schedule saved.",
         "exam_id": exam.id,
-        "start_time": exam.start_time.replace(tzinfo=timezone.utc).isoformat(),
-        "end_time": exam.end_time.replace(tzinfo=timezone.utc).isoformat(),
+        "start_time": new_start.replace(tzinfo=timezone.utc).isoformat(),
+        "end_time": new_end.replace(tzinfo=timezone.utc).isoformat(),
     }
 
 
@@ -3023,6 +3095,7 @@ def get_exam_details(
         "selection_rules": exam.selection_rules or {},
         "start_time": exam.start_time.replace(tzinfo=timezone.utc) if exam.start_time and exam.start_time.tzinfo is None else exam.start_time,
         "end_time": exam.end_time.replace(tzinfo=timezone.utc) if exam.end_time and exam.end_time.tzinfo is None else exam.end_time,
+        "published_at": exam.published_at.replace(tzinfo=timezone.utc) if exam.published_at and exam.published_at.tzinfo is None else exam.published_at,
         "negative_marking": exam.negative_marking,
         "proctoring_enabled": exam.proctoring_enabled,
         "gaze_tracking_sensitivity": exam.gaze_tracking_sensitivity,

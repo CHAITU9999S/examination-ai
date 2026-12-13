@@ -1,6 +1,6 @@
 
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 INDIA_TIME_ZONE = ZoneInfo("Asia/Kolkata")
@@ -180,14 +180,15 @@ def validate_exam_config(
         tzinfo=None
     )
 
-    if normalized_start and normalized_start < now:
+    minimum_schedule_time = now + timedelta(seconds=1)
+    if normalized_start and normalized_start < minimum_schedule_time:
         raise ValueError(
-            "Start time cannot be in the past"
+            "Start time must be at least one second in the future."
         )
 
-    if normalized_end and normalized_end <= now:
+    if normalized_end and normalized_end < minimum_schedule_time:
         raise ValueError(
-            "End time must be in the future"
+            "End time must be at least one second in the future."
         )
 
     # -------------------------------------
@@ -224,11 +225,37 @@ def validate_exam_config(
             "negative_marks_by_question",
             "mandatory_questions_enabled",
             "mandatory_question_count",
+            # Supported legacy fields retained by older examination forms.
+            "difficulty_distribution",
+            "instructions",
+            "exam_instructions",
+            "mandatory_question_type",
+            "mandatory_question_difficulty",
+            "mandatory_question_marks",
         }
 
         if not set(selection_rules).issubset(allowed_keys):
             raise ValueError(
                 "Unknown selection rule"
+            )
+
+        for instruction_key in ("instructions", "exam_instructions"):
+            instruction_value = selection_rules.get(instruction_key)
+            if instruction_value is not None and not (
+                isinstance(instruction_value, str)
+                or (
+                    isinstance(instruction_value, list)
+                    and all(isinstance(item, str) for item in instruction_value)
+                )
+            ):
+                raise ValueError(f"{instruction_key} must be text or a list of text values.")
+
+        if "difficulty_distribution" in selection_rules:
+            validate_distribution(
+                selection_rules["difficulty_distribution"],
+                VALID_DIFFICULTIES,
+                total_questions,
+                "difficulty_distribution",
             )
 
         if "mandatory_questions_enabled" in selection_rules and not isinstance(selection_rules["mandatory_questions_enabled"], bool):

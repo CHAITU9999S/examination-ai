@@ -49,6 +49,7 @@ interface ExamConfiguration {
   selection_rules: Record<string, unknown>;
   start_time: string;
   end_time: string;
+  published_at?: string | null;
   negative_marking: boolean;
   proctoring_enabled: boolean;
   gaze_tracking_sensitivity: number | null;
@@ -546,6 +547,27 @@ export default function ExamQuestionBankPage() {
       return;
     }
 
+    const now = Date.now();
+    const minimumFutureTime = now + 1000;
+    const currentStart = examConfig.start_time ? new Date(istDateTimeToIso(examConfig.start_time)).getTime() : null;
+    const currentEnd = examConfig.end_time ? new Date(istDateTimeToIso(examConfig.end_time)).getTime() : null;
+    const startLocked = Boolean(examConfig.published_at && currentStart !== null && now >= currentStart);
+    if (currentEnd !== null && now >= currentEnd) {
+      setError("The scheduled end time has been reached. The examination schedule can no longer be changed.");
+      return;
+    }
+    if (startLocked && currentStart !== new Date(startTime).getTime()) {
+      setError("The scheduled start time is locked because it has already been reached.");
+      return;
+    }
+    if (startLocked ? new Date(endTime).getTime() < minimumFutureTime : (
+      new Date(startTime).getTime() < minimumFutureTime || new Date(endTime).getTime() < minimumFutureTime
+    )) {
+      setError(startLocked
+        ? "The new end time must be at least one second in the future."
+        : "Both examination times must be at least one second in the future.");
+      return;
+    }
     if (new Date(endTime) <= new Date(startTime)) {
       setError("The examination closing time must be after its opening time.");
       return;
@@ -918,18 +940,24 @@ export default function ExamQuestionBankPage() {
                   This examination schedule has expired. If no student examination session has been created, you can set a new future opening and closing time below. Save the new schedule before assigning students.
                 </div>
               )}
+            {examConfig.published_at && examConfig.start_time && new Date(istDateTimeToIso(examConfig.start_time)).getTime() <= Date.now() && examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() > Date.now() && (
+              <p className="mt-2 text-xs text-amber-300">The scheduled start has been reached. The start time is locked; you may adjust only the closing time until the scheduled end.</p>
+            )}
+            {!examConfig.published_at && examConfig.start_time && new Date(istDateTimeToIso(examConfig.start_time)).getTime() <= Date.now() && examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() > Date.now() && (
+              <p className="mt-2 text-xs text-amber-300">This examination is still unpublished and its opening time has passed. Move both times into the future, save, and then publish it.</p>
+            )}
             <p className="mt-2 text-xs text-slate-400">
-              To reopen an expired examination, choose a future opening time and closing time, then save the schedule. Your existing questions and examination details will be kept.
+              Both times must be at least one second in the future whenever a new schedule is set. Once a published examination starts, only its end time can be adjusted before the scheduled end.
             </p>
             <form onSubmit={saveExamSchedule} className="mt-4 grid gap-4 sm:grid-cols-2">
               <label className="text-sm text-slate-300">Opening time (IST)
-                <input required type="datetime-local" value={examConfig.start_time} onChange={(e) => setExamConfig((v) => v ? { ...v, start_time: e.target.value } : v)} className={fieldClass + " mt-2"} />
+                <input required type="datetime-local" value={examConfig.start_time} disabled={working || !examConfig.can_edit || Boolean(examConfig.published_at && examConfig.start_time && new Date(istDateTimeToIso(examConfig.start_time)).getTime() <= Date.now()) || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} onChange={(e) => setExamConfig((v) => v ? { ...v, start_time: e.target.value } : v)} className={fieldClass + " mt-2 disabled:cursor-not-allowed disabled:opacity-50"} />
               </label>
               <label className="text-sm text-slate-300">Closing time (IST)
-                <input required type="datetime-local" value={examConfig.end_time} onChange={(e) => setExamConfig((v) => v ? { ...v, end_time: e.target.value } : v)} className={fieldClass + " mt-2"} />
+                <input required type="datetime-local" value={examConfig.end_time} disabled={working || !examConfig.can_edit || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} onChange={(e) => setExamConfig((v) => v ? { ...v, end_time: e.target.value } : v)} className={fieldClass + " mt-2 disabled:cursor-not-allowed disabled:opacity-50"} />
               </label>
               <div className="sm:col-span-2">
-                <button type="submit" disabled={working || !examConfig.can_edit} className="rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold hover:bg-cyan-500 disabled:opacity-40">
+                <button type="submit" disabled={working || !examConfig.can_edit || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} className="rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold hover:bg-cyan-500 disabled:opacity-40">
                   Save Examination Schedule
                 </button>
                 {!examConfig.can_edit && <p className="mt-2 text-xs text-slate-500">Only the examination creator can change this schedule.</p>}

@@ -134,6 +134,22 @@ def test_rejects_non_boolean_mandatory_question_selection_flag():
         )
 
 
+def test_accepts_legacy_difficulty_distribution_and_instructions():
+    rules = {
+        "difficulty_distribution": {"easy": 2, "medium": 1, "hard": 1},
+        "instructions": ["Read carefully."],
+        "exam_instructions": "No external resources.",
+    }
+    assert validate_exam_config(60, selection_rules=rules, total_questions=4) is True
+
+
+def test_rejects_schedule_less_than_one_second_in_future():
+    start = datetime.now(timezone.utc) + timedelta(milliseconds=100)
+    end = start + timedelta(hours=1)
+    with pytest.raises(ValueError, match="at least one second"):
+        validate_exam_config(60, start, end)
+
+
 def test_rejects_unknown_selection_rule():
     rules = {
         "difficulty": "Easy",

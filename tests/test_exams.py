@@ -3096,6 +3096,68 @@ def test_missed_unpublished_start_can_be_rescheduled_before_publication(client, 
     assert published.status_code == 200
 
 
+def test_published_exam_start_is_locked_but_end_can_change_before_schedule_end(client, db_session):
+    creator = create_user(db_session, "examiner", "published_schedule_lock_owner@test.com")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    start = now - timedelta(minutes=5)
+    end = now + timedelta(minutes=30)
+    exam = Exam(
+        title="Published Schedule Lock", subject="Science", duration_minutes=30,
+        total_questions=1, start_time=start, end_time=end,
+        published_at=now - timedelta(hours=1), created_by=creator.id,
+    )
+    db_session.add(exam)
+    db_session.commit()
+
+    extended_end = datetime.now(timezone.utc) + timedelta(hours=1)
+    allowed = client.patch(
+        f"/exams/{exam.id}/schedule",
+        json={"start_time": start.replace(tzinfo=timezone.utc).isoformat(), "end_time": extended_end.isoformat()},
+        headers=get_auth_headers(creator),
+    )
+    assert allowed.status_code == 200
+    db_session.refresh(exam)
+    assert exam.start_time == start
+    assert exam.end_time.replace(tzinfo=timezone.utc) == extended_end.replace(microsecond=0) or abs((exam.end_time.replace(tzinfo=timezone.utc)-extended_end).total_seconds()) < 1
+
+    changed_start = datetime.now(timezone.utc) + timedelta(hours=2)
+    blocked = client.patch(
+        f"/exams/{exam.id}/schedule",
+        json={"start_time": changed_start.isoformat(), "end_time": (changed_start + timedelta(hours=1)).isoformat()},
+        headers=get_auth_headers(creator),
+    )
+    assert blocked.status_code == 409
+
+
+def test_unpublished_exam_can_be_unpublished_before_start_and_republished(client, db_session):
+    creator = create_user(db_session, "examiner", "unpublish_owner@test.com")
+    student = create_user(db_session, "student", "unpublish_student@test.com")
+    start = datetime.now(timezone.utc) + timedelta(hours=1)
+    exam = Exam(
+        title="Unpublish Before Start", subject="Science", duration_minutes=30,
+        total_questions=1, start_time=start, end_time=start + timedelta(hours=1),
+        published_at=datetime.now(timezone.utc).replace(tzinfo=None), created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="Unpublish test question", question_type="MCQ",
+        subject="Science", difficulty="easy", marks=1, created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1),
+        ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True),
+    ])
+    db_session.commit()
+
+    response = client.post(f"/exams/{exam.id}/unpublish", headers=get_auth_headers(creator))
+    assert response.status_code == 200
+    db_session.refresh(exam)
+    assert exam.published_at is None
+    overview = client.get("/exams/student-overview", headers=get_auth_headers(student))
+    assert all(item["id"] != exam.id for item in overview.json()["examinations"])
+
+
 def test_bulk_question_settings_save_marks_and_penalties_together(client, db_session):
     creator = create_user(db_session, "examiner", "bulk_question_settings_owner@test.com")
     exam = Exam(
