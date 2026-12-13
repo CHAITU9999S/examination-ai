@@ -179,8 +179,8 @@ export default function StudentPerformancePage() {
                 type="search"
                 value={searchTerm}
                 onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="Search student or examination"
-                aria-label="Search students and examinations"
+                placeholder="Search student name, email, or department"
+                aria-label="Search students"
                 className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm text-white"
               />
               <select
@@ -207,7 +207,7 @@ export default function StudentPerformancePage() {
           ) : (
             <div className="space-y-3">
               {visibleStudents.map((student) => (
-                <article key={student.student_id} className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
+                <article key={student.student_id} onClick={role === "examiner" ? () => router.push(`/examiner/student-tracking/${student.student_id}`) : undefined} onKeyDown={role === "examiner" ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); router.push(`/examiner/student-tracking/${student.student_id}`); } } : undefined} tabIndex={role === "examiner" ? 0 : undefined} role={role === "examiner" ? "link" : undefined} aria-label={role === "examiner" ? `View examinations assigned to ${student.student_name}` : undefined} className={`rounded-xl border border-white/10 bg-slate-800/60 p-4 ${role === "examiner" ? "cursor-pointer transition hover:border-cyan-400/40 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-cyan-300" : ""}`}>
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <span>
                       <span className="block font-semibold">{student.student_name}</span>
@@ -217,12 +217,9 @@ export default function StudentPerformancePage() {
                       <span className="rounded-lg bg-slate-900 px-3 py-2">{student.total_assigned_examinations} assigned</span>
                       <span className="rounded-lg bg-slate-900 px-3 py-2">{student.total_taken_examinations} taken</span>
                       {role === "admin" && <Link href={`/admin/track-users/students/${student.student_id}`} className="font-semibold text-cyan-300">View student →</Link>}
+                      {role === "examiner" && <span className="font-semibold text-cyan-300">View assigned examinations →</span>}
                     </span>
                   </div>
-                  {role === "examiner" && <div className="mt-4 border-t border-white/10 pt-3">
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Your examinations assigned to this student</p>
-                    <div className="flex flex-wrap gap-2">{student.attempts.map((attempt) => <Link key={attempt.assignment_id} href={`/staff/manage-exams/${attempt.exam_id}`} className="rounded-lg border border-cyan-400/20 bg-slate-900 px-3 py-2 text-xs text-cyan-200 hover:border-cyan-300/50">{attempt.exam_title} · {attempt.status_label} →</Link>)}</div>
-                  </div>}
                 </article>
               ))}
             </div>

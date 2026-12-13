@@ -99,6 +99,7 @@ export default function ExaminerResultsPage() {
   const [message, setMessage] = useState("");
   const [facePhotoUrls, setFacePhotoUrls] = useState<Record<number, string>>({});
   const [evaluationView, setEvaluationView] = useState<"pending" | "completed">("pending");
+  const [resultsSection, setResultsSection] = useState<"evaluations" | "historical">("evaluations");
 
   const loadSessions = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -277,6 +278,11 @@ export default function ExaminerResultsPage() {
         </div>
 
         {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">{error}</div>}
+        <div className="mt-8 flex flex-wrap gap-2 rounded-xl border border-white/10 bg-slate-900 p-2" role="tablist" aria-label="Results sections">
+          <button type="button" role="tab" aria-selected={resultsSection === "evaluations"} onClick={() => setResultsSection("evaluations")} className={`rounded-lg px-5 py-2.5 text-sm font-semibold transition ${resultsSection === "evaluations" ? "bg-cyan-600 text-white" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}>Evaluations</button>
+          <button type="button" role="tab" aria-selected={resultsSection === "historical"} onClick={() => setResultsSection("historical")} className={`rounded-lg px-5 py-2.5 text-sm font-semibold transition ${resultsSection === "historical" ? "bg-cyan-600 text-white" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}>Historical Results <span className="ml-1 text-xs">({history.length})</span></button>
+        </div>
+        {resultsSection === "evaluations" && <>
         <section className="mt-8 space-y-6">
           {(() => {
             const examSessions = new Map<number, ReviewSession[]>();
@@ -408,8 +414,8 @@ export default function ExaminerResultsPage() {
             </div>
           )}
         </section>
-
-        <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-6">
+        </>}
+        {resultsSection === "historical" && <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-xl font-bold">Historical Results</h2>
@@ -427,7 +433,7 @@ export default function ExaminerResultsPage() {
               </table>
             </div>
           )}
-        </section>
+        </section>}
       </div>
     </main>
   );
