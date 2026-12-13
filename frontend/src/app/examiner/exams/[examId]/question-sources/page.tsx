@@ -194,6 +194,7 @@ export default function ExaminerExamQuestionSourcesPage() {
             <p className="mt-1 text-sm text-slate-400">Examination / Question Sources</p>
           </div>
           <div className="flex gap-2">
+            <Link href={"/examiner/exams/" + examId + "/question-bank"} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-sm text-cyan-300">← Back to Examination Form</Link>
             <Link href="/examiner/question-banks" className="rounded-lg border border-white/20 px-4 py-2 text-sm">My Question Banks</Link>
             <Link href="/staff/manage-exams" className="rounded-lg border border-white/20 px-4 py-2 text-sm">My Examinations</Link>
           </div>

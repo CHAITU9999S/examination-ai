@@ -199,6 +199,7 @@ export default function SelectBankForExamPage() {
             <p className="text-sm text-slate-400">Choose questions for your examination</p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Link href={"/examiner/exams/" + examId + "/question-bank"} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-sm text-cyan-300">← Back to Examination Form</Link>
             <Link href="/staff/question-banks" className="rounded-lg border border-white/20 px-4 py-2 text-sm">Question Banks</Link>
             <Link href="/examiner/question-banks" className="rounded-lg border border-cyan-500/40 px-4 py-2 text-sm text-cyan-300">Manage Question Bank</Link>
             <Link href={dashboardHref} className="rounded-lg border border-white/20 px-4 py-2 text-sm">Dashboard</Link>

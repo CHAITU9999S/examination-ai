@@ -41,8 +41,8 @@ def _audit_exam_action(db: Session, actor_id: int, action: str, details: dict):
     ))
 
 
-def _ensure_exam_bank_not_started(exam: Exam) -> None:
-    """Prevent question-bank changes once the scheduled start instant is reached."""
+def _ensure_exam_bank_not_started(exam: Exam, db: Session, invalidate_unstarted: bool = False) -> None:
+    """Prevent changes after a published start or an actual student session start."""
     scheduled_start = normalize_to_naive_utc(exam.start_time)
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     if scheduled_start is not None and now_utc >= scheduled_start:
@@ -50,6 +50,22 @@ def _ensure_exam_bank_not_started(exam: Exam) -> None:
             status_code=status.HTTP_409_CONFLICT,
             detail="The examination has started. Its question bank can no longer be changed.",
         )
+    if db.query(ExamSession.id).filter(
+        ExamSession.exam_id == exam.id,
+        (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started"),
+    ).first() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A student examination session has started. Its question bank can no longer be changed.",
+        )
+    if invalidate_unstarted:
+        unstarted_sessions = db.query(ExamSession).filter(
+            ExamSession.exam_id == exam.id,
+            ExamSession.started_at.is_(None),
+            ExamSession.status == "not_started",
+        ).all()
+        for session in unstarted_sessions:
+            session.selected_question_ids = None
 
 
 # ==========================================
@@ -827,9 +843,10 @@ def add_exam_question(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the examination creator can add questions.",
         )
-    _ensure_exam_bank_not_started(exam)
+    _ensure_exam_bank_not_started(exam, db, invalidate_unstarted=True)
     if db.query(ExamSession.id).filter(
-        ExamSession.exam_id == exam_id
+        ExamSession.exam_id == exam_id,
+        (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started"),
     ).first() is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -961,9 +978,10 @@ def remove_exam_question(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the examination creator can remove questions.",
         )
-    _ensure_exam_bank_not_started(exam)
+    _ensure_exam_bank_not_started(exam, db, invalidate_unstarted=True)
     if db.query(ExamSession.id).filter(
-        ExamSession.exam_id == exam_id
+        ExamSession.exam_id == exam_id,
+        (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started"),
     ).first() is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -1023,7 +1041,7 @@ def assign_exam_questions(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the examination creator can change its question assignments.",
         )
-    _ensure_exam_bank_not_started(exam)
+    _ensure_exam_bank_not_started(exam, db, invalidate_unstarted=True)
 
     if any(
         isinstance(question_id, bool)
@@ -1268,8 +1286,8 @@ def update_mandatory_question(
         raise HTTPException(status_code=404, detail="Examination not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the examination creator can change mandatory questions.")
-    _ensure_exam_bank_not_started(exam)
-    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+    _ensure_exam_bank_not_started(exam, db, invalidate_unstarted=True)
+    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id, (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started")).first():
         raise HTTPException(status_code=409, detail="Mandatory questions cannot change after a student session has been created.")
     is_mandatory = data.get("is_mandatory")
     if not isinstance(is_mandatory, bool):
@@ -1395,8 +1413,8 @@ def reuse_questions_from_previous_banks(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can add questions.")
-    _ensure_exam_bank_not_started(exam)
-    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+    _ensure_exam_bank_not_started(exam, db, invalidate_unstarted=True)
+    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id, (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started")).first():
         raise HTTPException(status_code=409, detail="The question bank is locked after an exam session is created.")
     if len(data.question_ids) != len(set(data.question_ids)):
         raise HTTPException(status_code=400, detail="Duplicate question IDs are not allowed.")
@@ -1595,8 +1613,8 @@ def delete_exam_question_bank(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the examination creator can delete this question bank.")
-    _ensure_exam_bank_not_started(exam)
-    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+    _ensure_exam_bank_not_started(exam, db, invalidate_unstarted=True)
+    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id, (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started")).first():
         raise HTTPException(
             status_code=409,
             detail="A question bank cannot be deleted after an exam session has been created.",
@@ -1676,7 +1694,7 @@ def assign_exam_to_students(
             status_code=409,
             detail="Exam has ended. New students cannot be assigned.",
         )
-    _ensure_exam_bank_not_started(exam)
+    _ensure_exam_bank_not_started(exam, db)
     if len(data.student_ids) != len(set(data.student_ids)):
         raise HTTPException(status_code=400, detail="Duplicate student IDs are not allowed.")
 
@@ -1926,8 +1944,8 @@ def configure_question_timer(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can configure question timers.")
-    _ensure_exam_bank_not_started(exam)
-    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+    _ensure_exam_bank_not_started(exam, db)
+    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id, (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started")).first():
         raise HTTPException(status_code=409, detail="Question timers cannot change after an exam session is created.")
     assignment = db.query(ExamQuestion).filter(
         ExamQuestion.exam_id == exam_id,
@@ -1962,8 +1980,8 @@ def configure_question_negative_marks(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can configure question penalties.")
-    _ensure_exam_bank_not_started(exam)
-    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+    _ensure_exam_bank_not_started(exam, db)
+    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id, (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started")).first():
         raise HTTPException(status_code=409, detail="Question penalties cannot change after an exam session is created.")
     question = db.query(QuestionBank).join(
         ExamQuestion, ExamQuestion.question_id == QuestionBank.id
@@ -2014,8 +2032,8 @@ def update_exam_configuration(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the examination creator can edit this exam.")
-    _ensure_exam_bank_not_started(exam)
-    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+    _ensure_exam_bank_not_started(exam, db, invalidate_unstarted=True)
+    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id, (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started")).first():
         raise HTTPException(status_code=409, detail="Exam configuration is locked after a student session is created.")
 
     try:
@@ -2185,7 +2203,7 @@ def generate_exam_configuration_solution(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the examination creator can generate a solution.")
-    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id, (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started")).first():
         raise HTTPException(status_code=409, detail="Exam configuration is locked after a student session is created.")
 
     rows = db.query(QuestionBank).join(
@@ -2583,8 +2601,8 @@ def update_exam_question_marks(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the examination creator can change question settings.")
-    _ensure_exam_bank_not_started(exam)
-    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
+    _ensure_exam_bank_not_started(exam, db, invalidate_unstarted=True)
+    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id, (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started")).first():
         raise HTTPException(status_code=409, detail="Question settings cannot change after a student session has been created.")
 
     questions = db.query(QuestionBank).join(
@@ -2887,7 +2905,7 @@ def update_exam_schedule(
     current_end = normalize_to_naive_utc(exam.end_time)
 
     # Once the closing time has arrived, the schedule is final.
-    if current_end is not None and now_utc >= current_end:
+    if exam.published_at is not None and current_end is not None and now_utc >= current_end:
         raise HTTPException(status_code=409, detail="The scheduled end time has been reached. The examination schedule can no longer be changed.")
 
     sessions = db.query(ExamSession).filter(ExamSession.exam_id == exam_id).all()
@@ -3110,6 +3128,9 @@ def get_exam_details(
             current_user.role == UserRole.EXAMINER.value
             and exam.created_by == current_user.id
             and (normalize_to_naive_utc(exam.start_time) is None or datetime.now(timezone.utc).replace(tzinfo=None) < normalize_to_naive_utc(exam.start_time))
-            and db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first() is None
+            and db.query(ExamSession.id).filter(
+                ExamSession.exam_id == exam_id,
+                (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started"),
+            ).first() is None
         ),
     }
