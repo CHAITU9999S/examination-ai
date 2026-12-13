@@ -114,6 +114,17 @@ def test_accepts_mandatory_question_selection_flag():
     assert validate_exam_config(60, selection_rules=rules, total_questions=5) is True
 
 
+def test_accepts_mandatory_question_count_within_paper_size():
+    rules = {"mandatory_questions_enabled": True, "mandatory_question_count": 3}
+    assert validate_exam_config(60, selection_rules=rules, total_questions=5) is True
+
+
+def test_rejects_mandatory_question_count_above_paper_size():
+    rules = {"mandatory_questions_enabled": True, "mandatory_question_count": 6}
+    with pytest.raises(ValueError, match="mandatory_question_count"):
+        validate_exam_config(60, selection_rules=rules, total_questions=5)
+
+
 def test_rejects_non_boolean_mandatory_question_selection_flag():
     with pytest.raises(ValueError, match="mandatory_questions_enabled must be true or false"):
         validate_exam_config(

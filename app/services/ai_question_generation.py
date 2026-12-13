@@ -63,17 +63,21 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
         mandatory_requested < 0 or mandatory_requested > int(exam.total_questions or 0)
     ):
         raise ValueError("The mandatory question count must be between zero and the configured paper size.")
+    target_groups = None
+    target_difficulty_counts = None
+    target_type_counts = None
     if group_counts:
-        target_groups = {
-            key: max(int(count) * 2, int(count))
-            for key, count in group_counts.items()
-            if int(count) > 0
-        }
+        target_groups = {key: int(count) * 2 for key, count in group_counts.items() if int(count) > 0}
         pool_count = sum(target_groups.values())
+    elif isinstance(rules.get("difficulty_counts"), dict) and isinstance(rules.get("question_type_counts"), dict):
+        target_difficulty_counts = {key: int(count) * 2 for key, count in rules["difficulty_counts"].items()}
+        target_type_counts = {key: int(count) * 2 for key, count in rules["question_type_counts"].items()}
+        pool_count = sum(target_difficulty_counts.values())
+        if pool_count != sum(target_type_counts.values()):
+            raise ValueError("The configured question-type and difficulty totals must match.")
     else:
         paper_count = int(exam.total_questions or 0)
         pool_count = max(paper_count, min(max(paper_count * 2, paper_count + 5), 100))
-        target_groups = None
 
     if pool_count <= 0:
         raise ValueError("The examination must have a valid question count before generating questions.")
@@ -104,7 +108,17 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
         distribution_instruction = (
             "Generate exactly this many questions in each type/difficulty group: "
             + json.dumps(target_groups)
-            + ". The counts represent a reusable question pool, not one student's paper."
+            + ". These are strict exact counts for the generated reusable question pool. "
+            "Do not substitute another question type or difficulty level."
+        )
+    elif target_difficulty_counts is not None and target_type_counts is not None:
+        distribution_instruction = (
+            "Generate exactly this many questions at each difficulty level: "
+            + json.dumps(target_difficulty_counts)
+            + ". Generate exactly this many questions of each question type: "
+            + json.dumps(target_type_counts)
+            + ". Both distributions are strict exact counts for the generated reusable question pool. "
+            "Do not substitute another question type or difficulty level."
         )
     elif marks_mode == "question_groups" and marks_by_group:
         eligible_groups = [key for key, value in marks_by_group.items() if isinstance(value, (int, float)) and value > 0]
@@ -122,10 +136,7 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
         )
         if rules.get("difficulty"):
             distribution_instruction += " Use only difficulty: " + str(rules["difficulty"]) + "."
-        if isinstance(rules.get("difficulty_counts"), dict):
-            distribution_instruction += " Respect this difficulty distribution as eligibility guidance: " + json.dumps(rules["difficulty_counts"]) + "."
-        if isinstance(rules.get("question_type_counts"), dict):
-            distribution_instruction += " Respect these question types as eligibility guidance: " + json.dumps(rules["question_type_counts"]) + "."
+        
     if mandatory_enabled:
         if mandatory_requested is None:
             remaining_capacity = max(0, int(exam.total_questions or 0) - int(mandatory_already_selected or 0))
@@ -218,6 +229,37 @@ PDF TEXT:
                     item["difficulty"] = "medium"
             except (TypeError, ValueError):
                 pass
+    # Never save a pool whose generated type/level distribution drifts from settings.
+    if target_groups is not None:
+        actual_groups = {}
+        for item in questions:
+            key = f'{str(item.get("difficulty") or "").lower()}|{str(item.get("question_type") or "")}'
+            actual_groups[key] = actual_groups.get(key, 0) + 1
+        mismatches = {key: {"required": count, "generated": actual_groups.get(key, 0)} for key, count in target_groups.items() if actual_groups.get(key, 0) != count}
+        unexpected = {key: count for key, count in actual_groups.items() if key not in target_groups and count}
+        if mismatches or unexpected or len(questions) != pool_count:
+            raise ValueError(
+                "AI did not generate the exact question type and difficulty counts configured for this examination. "
+                "Please generate again or add the missing eligible questions from the Question Bank."
+            )
+    elif target_difficulty_counts is not None and target_type_counts is not None:
+        actual_difficulties = {key: 0 for key in target_difficulty_counts}
+        actual_types = {key: 0 for key in target_type_counts}
+        for item in questions:
+            difficulty = str(item.get("difficulty") or "").lower()
+            question_type = str(item.get("question_type") or "")
+            if difficulty in actual_difficulties:
+                actual_difficulties[difficulty] += 1
+            if question_type in actual_types:
+                actual_types[question_type] += 1
+        if actual_difficulties != target_difficulty_counts or actual_types != target_type_counts or len(questions) != pool_count:
+            raise ValueError(
+                "AI did not generate the exact question-type and difficulty distributions configured for this examination. "
+                "Please generate again or add the missing eligible questions from the Question Bank."
+            )
+    elif rules.get("difficulty") and any(str(item.get("difficulty") or "").lower() != str(rules["difficulty"]).lower() for item in questions):
+        raise ValueError("AI generated questions outside the examination's configured difficulty level.")
+
     generated_mandatory_count = sum(1 for item in questions if item["is_mandatory"])
     if mandatory_enabled:
         if mandatory_requested is not None and generated_mandatory_count > mandatory_remaining:

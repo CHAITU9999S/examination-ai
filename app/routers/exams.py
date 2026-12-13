@@ -1290,8 +1290,13 @@ def update_mandatory_question(
                 ExamQuestion.exam_id == exam_id,
                 ExamQuestion.is_mandatory.is_(True),
             ).count()
-            if mandatory_count >= int(exam.total_questions or 0):
-                raise HTTPException(status_code=400, detail="Mandatory questions cannot exceed the number of questions in each student's paper.")
+            configured_mandatory_count = rules.get("mandatory_question_count")
+            mandatory_limit = int(configured_mandatory_count) if configured_mandatory_count not in (None, "") else int(exam.total_questions or 0)
+            if mandatory_count >= mandatory_limit:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"You configured exactly {mandatory_limit} mandatory question(s). No more can be selected.",
+                )
     assignment.is_mandatory = is_mandatory
     _audit_exam_action(db, current_user.id, "exam_mandatory_question_updated", {
         "exam_id": exam_id, "question_id": question_id, "is_mandatory": is_mandatory,
@@ -2017,6 +2022,24 @@ def update_exam_configuration(
     ).filter(ExamQuestion.exam_id == exam_id).all()
     assigned_count = len(assigned_questions)
     configured_question_count = data.total_questions if data.total_questions is not None else sum((data.selection_rules or {}).get("group_counts", {}).values()) or None
+    existing_mandatory_count = db.query(ExamQuestion.id).filter(
+        ExamQuestion.exam_id == exam_id,
+        ExamQuestion.is_mandatory.is_(True),
+    ).count()
+    new_rules = data.selection_rules if isinstance(data.selection_rules, dict) else {}
+    new_mandatory_count = int(
+        new_rules.get("mandatory_question_count", configured_question_count or 0) or 0
+    )
+    if existing_mandatory_count > new_mandatory_count:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{existing_mandatory_count} mandatory question(s) are already selected. Remove the extra selection(s) before reducing the configured mandatory count to {new_mandatory_count}.",
+        )
+    if existing_mandatory_count and not new_rules.get("mandatory_questions_enabled"):
+        raise HTTPException(
+            status_code=400,
+            detail="Remove the selected mandatory questions before disabling mandatory question selection.",
+        )
     # Allow the creator to save configuration while building a question pool
     # from multiple banks. Student paper generation checks the final pool size.
     configured_groups = (data.selection_rules or {}).get("group_counts") or {}

@@ -379,11 +379,12 @@ async def generate_questions_from_exam_pdfs(
         ))
         db.commit()
         requested_paper_count = int(exam.total_questions or 0)
-        expected_generated_count = (
-            sum(max(int(count) * 2, int(count)) for count in group_counts.values() if int(count) > 0)
-            if isinstance(group_counts, dict) and group_counts
-            else max(requested_paper_count, min(max(requested_paper_count * 2, requested_paper_count + 5), 100))
-        )
+        if isinstance(group_counts, dict) and group_counts:
+            expected_generated_count = sum(int(count) * 2 for count in group_counts.values() if int(count) > 0)
+        elif isinstance(rules.get("difficulty_counts"), dict):
+            expected_generated_count = sum(int(count) * 2 for count in rules["difficulty_counts"].values())
+        else:
+            expected_generated_count = max(requested_paper_count, min(max(requested_paper_count * 2, requested_paper_count + 5), 100))
         mandatory_shortfall = (
             max(0, mandatory_requested - manual_mandatory_count - mandatory_created)
             if mandatory_requested is not None and mandatory_enabled else 0

@@ -903,6 +903,14 @@ export default function ExamQuestionBankPage() {
                         <input type="number" min="0" max={Number(examConfig.total_questions || 0)} step="1" value={String(examConfig.selection_rules?.mandatory_question_count ?? 0)} onChange={(e) => setExamConfig((v) => v ? { ...v, selection_rules: { ...(v.selection_rules || {}), mandatory_question_count: Number(e.target.value || 0), mandatory_questions_enabled: Number(e.target.value || 0) > 0 } } : v)} className={fieldClass + " mt-2"} />
                       </label>
                     </div>
+                    {Boolean(examConfig.selection_rules?.mandatory_questions_enabled) && (
+                      <p className="mt-3 text-xs font-medium text-cyan-200">
+                        {questions.filter((question) => question.is_mandatory).length} of {Number(examConfig.selection_rules?.mandatory_question_count ?? examConfig.total_questions ?? 0)} mandatory questions selected.
+                        {questions.filter((question) => question.is_mandatory).length !== Number(examConfig.selection_rules?.mandatory_question_count ?? examConfig.total_questions ?? 0)
+                          ? " Select exactly the configured number before publishing."
+                          : " The mandatory selection count is satisfied."}
+                      </p>
+                    )}
                   </div>
                   <p className="text-xs text-slate-400 sm:col-span-2">Question selection respects the configured question count, type/difficulty groups and Total Marks when provided. Randomized papers use different eligible question combinations where available.</p>
                   <label className="flex items-center gap-2 text-sm text-slate-200"><input type="radio" name="editQuestionMode" checked={!useConfigGroupCounts && !usesLegacyTypeDifficulty} onChange={() => { setUseConfigGroupCounts(false); setUsesLegacyTypeDifficulty(false); }} />Select a total number of questions (any type and difficulty)</label>
@@ -1071,7 +1079,7 @@ export default function ExamQuestionBankPage() {
                   <div className="mt-4 flex flex-wrap items-center gap-3">
                     {examConfig?.randomize_questions && Boolean(examConfig?.selection_rules?.mandatory_questions_enabled) && (
                       <label className="flex items-center gap-2 text-xs font-semibold text-cyan-200">
-                        <input type="checkbox" checked={Boolean(question.is_mandatory)} onChange={(event) => void toggleMandatoryQuestion(question.question_id, event.target.checked)} disabled={working || !examConfig?.can_edit || (!question.is_mandatory && questions.filter((item) => item.is_mandatory).length >= Number(examConfig?.total_questions || 0))} />
+                        <input type="checkbox" checked={Boolean(question.is_mandatory)} onChange={(event) => void toggleMandatoryQuestion(question.question_id, event.target.checked)} disabled={working || !examConfig?.can_edit || (!question.is_mandatory && questions.filter((item) => item.is_mandatory).length >= Number(examConfig?.selection_rules?.mandatory_question_count ?? examConfig?.total_questions ?? 0))} />
                         {question.is_mandatory ? "Mandatory — included in every student's paper" : "Include in every student's paper"}
                       </label>
                     )}

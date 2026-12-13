@@ -223,6 +223,7 @@ def validate_exam_config(
             "question_marks",
             "negative_marks_by_question",
             "mandatory_questions_enabled",
+            "mandatory_question_count",
         }
 
         if not set(selection_rules).issubset(allowed_keys):
@@ -232,6 +233,16 @@ def validate_exam_config(
 
         if "mandatory_questions_enabled" in selection_rules and not isinstance(selection_rules["mandatory_questions_enabled"], bool):
             raise ValueError("mandatory_questions_enabled must be true or false.")
+        mandatory_question_count = selection_rules.get("mandatory_question_count", 0)
+        if (
+            isinstance(mandatory_question_count, bool)
+            or not isinstance(mandatory_question_count, int)
+            or mandatory_question_count < 0
+            or (total_questions is not None and mandatory_question_count > total_questions)
+        ):
+            raise ValueError("mandatory_question_count must be a whole number between zero and the total number of examination questions.")
+        if mandatory_question_count > 0 and not selection_rules.get("mandatory_questions_enabled", False):
+            raise ValueError("Enable mandatory question selection when a mandatory question count is configured.")
 
         marks_mode = selection_rules.get("marks_mode")
         if marks_mode is not None and marks_mode not in {
