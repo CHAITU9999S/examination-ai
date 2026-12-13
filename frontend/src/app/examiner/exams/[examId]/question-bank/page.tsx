@@ -449,7 +449,6 @@ export default function ExamQuestionBankPage() {
     selectionRules.mandatory_questions_enabled = Boolean(
       examConfig.randomize_questions && selectionRules.mandatory_questions_enabled
     );
-    delete selectionRules.mandatory_question_count;
     delete selectionRules.mandatory_question_type;
     delete selectionRules.mandatory_question_difficulty;
     delete selectionRules.mandatory_question_marks;
@@ -898,20 +897,10 @@ export default function ExamQuestionBankPage() {
                   <label className="flex items-center gap-2 text-sm text-slate-300 sm:col-span-2"><input type="checkbox" checked={examConfig.randomize_questions} onChange={(e) => setExamConfig((v) => v ? { ...v, randomize_questions: e.target.checked } : v)} />Randomized question selection</label>
                   <div className="sm:col-span-2 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
                     <h4 className="font-semibold text-white">Mandatory Questions (Optional)</h4>
-                    <p className="mt-1 text-xs text-slate-400">Set the required number, type and difficulty. AI-generated questions from PDFs that match these conditions are marked mandatory automatically. For Question Bank-only exams, select matching existing questions below. Mandatory questions appear in every student's paper.</p>
-                    <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                      <label className="text-sm text-slate-300">Number required
+                    <p className="mt-1 text-xs text-slate-400">Choose only how many questions must appear in every student's paper. Select the specific mandatory questions from this examination's question bank; no type or difficulty restriction is required.</p>
+                    <div className="mt-3 max-w-xs">
+                      <label className="text-sm text-slate-300">Number of mandatory questions
                         <input type="number" min="0" max={Number(examConfig.total_questions || 0)} step="1" value={String(examConfig.selection_rules?.mandatory_question_count ?? 0)} onChange={(e) => setExamConfig((v) => v ? { ...v, selection_rules: { ...(v.selection_rules || {}), mandatory_question_count: Number(e.target.value || 0), mandatory_questions_enabled: Number(e.target.value || 0) > 0 } } : v)} className={fieldClass + " mt-2"} />
-                      </label>
-                      <label className="text-sm text-slate-300">Required type
-                        <select value={String(examConfig.selection_rules?.mandatory_question_type || "MCQ")} disabled={Number(examConfig.selection_rules?.mandatory_question_count || 0) === 0} onChange={(e) => setExamConfig((v) => v ? { ...v, selection_rules: { ...(v.selection_rules || {}), mandatory_question_type: e.target.value } } : v)} className={fieldClass + " mt-2"}>
-                          {configQuestionTypes.map((type) => <option key={type} value={type}>{type}</option>)}
-                        </select>
-                      </label>
-                      <label className="text-sm text-slate-300">Required difficulty
-                        <select value={String(examConfig.selection_rules?.mandatory_question_difficulty || "medium")} disabled={Number(examConfig.selection_rules?.mandatory_question_count || 0) === 0} onChange={(e) => setExamConfig((v) => v ? { ...v, selection_rules: { ...(v.selection_rules || {}), mandatory_question_difficulty: e.target.value } } : v)} className={fieldClass + " mt-2"}>
-                          {configDifficulties.map((level) => <option key={level} value={level}>{level}</option>)}
-                        </select>
                       </label>
                     </div>
                   </div>

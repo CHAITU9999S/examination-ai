@@ -36,6 +36,11 @@ export default function ExaminerExamQuestionSourcesPage() {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [generationOutcome, setGenerationOutcome] = useState<{
+    generated: number;
+    expected: number;
+    mandatoryShortfall: number;
+  } | null>(null);
 
   const headers = useCallback(() => {
     const token = localStorage.getItem("examguard_access_token");
@@ -120,6 +125,7 @@ export default function ExaminerExamQuestionSourcesPage() {
     setWorking(true);
     setError("");
     setMessage("");
+    setGenerationOutcome(null);
     try {
       const auth = headers();
       if (!auth) return;
@@ -135,6 +141,16 @@ export default function ExaminerExamQuestionSourcesPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to generate questions from the selected PDFs.");
       setMessage(data.message || "AI-generated questions were added.");
+      if (data.generation_incomplete) {
+        setGenerationOutcome({
+          generated: Number(data.generated_question_count || 0),
+          expected: Number(data.expected_generated_question_count || 0),
+          mandatoryShortfall: Number(data.mandatory_question_shortfall || 0),
+        });
+        setSelectedIds([]);
+        setNewFiles([]);
+        return;
+      }
       if (mode === "both") {
         router.push("/examiner/exams/" + examId + "/select-question-bank");
       } else {
@@ -169,6 +185,19 @@ export default function ExaminerExamQuestionSourcesPage() {
         </div>
         {error && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">{error}</div>}
         {message && <div role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-300">{message}</div>}
+        {generationOutcome && (
+          <section role="alertdialog" aria-labelledby="generation-outcome-title" className="rounded-2xl border border-amber-400/30 bg-amber-400/10 p-5">
+            <h2 id="generation-outcome-title" className="text-lg font-semibold text-amber-100">The PDF produced a partial question set</h2>
+            <p className="mt-2 text-sm text-slate-200">
+              AI generated {generationOutcome.generated} of the {generationOutcome.expected} expected questions. You can continue with these questions and add more from Question Banks or manual entry.
+              {generationOutcome.mandatoryShortfall > 0 ? " " + generationOutcome.mandatoryShortfall + " mandatory question(s) still need to be selected." : ""}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button type="button" onClick={() => router.push("/examiner/exams/" + examId + "/question-bank")} className="rounded-lg bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-cyan-500">Proceed with generated questions</button>
+              <button type="button" onClick={() => { setGenerationOutcome(null); setMessage("Select another PDF to generate additional questions. Previously generated questions are kept."); }} className="rounded-lg border border-white/20 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/5">Upload another PDF</button>
+            </div>
+          </section>
+        )}
 
         <section className="rounded-2xl border border-white/10 bg-slate-900 p-5">
           <h2 className="text-lg font-semibold">Question source</h2>

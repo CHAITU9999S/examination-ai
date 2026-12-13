@@ -7,13 +7,16 @@ import { usePathname } from "next/navigation";
 type Crumb = { href: string; label: string };
 type Breadcrumbs = { ancestors: Crumb[]; current: string };
 type GlobalProgress = { visible: boolean; percent: number; label: string; complete: boolean; failed: boolean };
-function progressLabel(url: string) {
-  if (url.includes("/generate-from-pdf")) return "Reading PDFs and generating questions";
+function progressLabel(url: string, method: string) {
+  if (url.includes("/generate-from-pdf")) return "Analysing PDF and generating questions";
+  if (method === "DELETE") return "Deleting the selected item";
   if (url.includes("/upload") || url.includes("/pdf")) return "Uploading or processing your file";
   if (url.includes("/submit")) return "Submitting your examination";
+  if (url.includes("/question")) return "Adding or updating questions";
   if (url.includes("/report") || url.includes("/result")) return "Preparing examination reports";
-  if (url.includes("/exam")) return "Loading examination information";
-  return "Loading your workspace";
+  if (method === "POST" && url.includes("/exam")) return "Saving examination details";
+  if (method === "POST" || method === "PUT" || method === "PATCH") return "Saving your changes";
+  return "Processing your request";
 }
 const hiddenProgress: GlobalProgress = { visible: false, percent: 0, label: "Loading your workspace", complete: false, failed: false };
 
@@ -246,8 +249,15 @@ export default function SectionBreadcrumbNavigation() {
     window.fetch = ((...args: Parameters<typeof fetch>) => {
       const request = args[0];
       const url = typeof request === "string" ? request : request instanceof URL ? request.toString() : request.url;
+      const requestMethod = String(
+        args[1]?.method || (typeof Request !== "undefined" && request instanceof Request ? request.method : "GET")
+      ).toUpperCase();
+      // Ignore ordinary reads and authentication traffic. Opening/closing sections
+      // and loading dashboards must not display a progress overlay.
+      if (!["POST", "PUT", "PATCH", "DELETE"].includes(requestMethod)) return originalFetch(...args);
+      if (/\/(auth\/(login|refresh|logout)|token\/refresh)(\/|\?|$)/i.test(url)) return originalFetch(...args);
       pending += 1;
-      if (url.includes("/generate-from-pdf") || pending === 1) label = progressLabel(url);
+      if (pending === 1) label = progressLabel(url, requestMethod);
       if (pending === 1) {
         if (hideTimer !== undefined) window.clearTimeout(hideTimer);
         hideTimer = undefined;
@@ -330,7 +340,7 @@ export default function SectionBreadcrumbNavigation() {
       {loadingProgress.visible && (
         <div role="status" aria-live="polite" style={{ position: "fixed", inset: "0 0 auto", zIndex: 10050, pointerEvents: "none" }}>
           <div aria-hidden="true" style={{ height: 3, width: "100%", overflow: "hidden", background: "rgba(148,170,190,.12)" }}>
-            <span style={{ display: "block", height: "100%", width: (loadingProgress.complete ? 100 : loadingProgress.percent) + "%", background: "linear-gradient(90deg,#287e91,#78c7c4)", transition: "width .2s ease", boxShadow: "0 0 12px rgba(94,196,201,.4)" }} />
+            <span style={{ display: "block", height: "100%", width: (loadingProgress.complete ? 100 : loadingProgress.percent) + "%", background: "linear-gradient(90deg,#ff0000 0%,#ff7f00 16.66%,#ffff00 33.33%,#00a000 50%,#0000ff 66.66%,#4b0082 83.33%,#8b00ff 100%)", transition: "width .2s ease", boxShadow: "0 0 12px rgba(94,196,201,.4)" }} />
           </div>
           <div style={{ position: "fixed", top: 14, right: 14, width: "min(360px,calc(100vw - 28px))", padding: "13px 15px 11px", border: "1px solid rgba(94,196,201,.24)", borderRadius: 13, background: "rgba(13,27,42,.97)", color: "#e8eef5", boxShadow: "0 14px 38px rgba(0,0,0,.32)", backdropFilter: "blur(14px)", pointerEvents: "auto" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 12 }}>

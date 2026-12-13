@@ -396,25 +396,6 @@ def generate_session_question_ids(
         required_mandatory_count = 0
     if len(mandatory_questions) != required_mandatory_count:
         raise ValueError(f"Select exactly {required_mandatory_count} mandatory question(s) before students start.")
-    required_mandatory_type = rules.get("mandatory_question_type")
-    required_mandatory_difficulty = rules.get("mandatory_question_difficulty")
-    for mandatory_question in mandatory_questions:
-        actual_type = _enum_value(mandatory_question.question_type)
-        actual_difficulty = _enum_value(mandatory_question.difficulty)
-        if required_mandatory_type and actual_type != required_mandatory_type:
-            raise ValueError(f"Every mandatory question must be of type {required_mandatory_type}.")
-        if required_mandatory_difficulty and actual_difficulty != required_mandatory_difficulty:
-            raise ValueError(f"Every mandatory question must have {required_mandatory_difficulty} difficulty.")
-        required_mandatory_marks = rules.get("mandatory_question_marks")
-        if required_mandatory_marks not in (None, ""):
-            try:
-                actual_marks = get_question_maximum_marks(exam, mandatory_question)
-                if not math.isclose(float(actual_marks), float(required_mandatory_marks), rel_tol=0, abs_tol=0.01):
-                    raise ValueError(f"Every mandatory question must be worth {required_mandatory_marks} marks.")
-            except (TypeError, ValueError) as error:
-                if isinstance(error, ValueError) and str(error).startswith("Every mandatory question"):
-                    raise
-                raise ValueError("The mandatory question marks do not match the examination's configured marks.")
     if len(mandatory_questions) > question_count:
         raise ValueError("The number of mandatory questions cannot exceed the configured paper size.")
 
