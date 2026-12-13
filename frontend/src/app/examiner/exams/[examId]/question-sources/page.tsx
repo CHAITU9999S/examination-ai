@@ -13,6 +13,7 @@ type PdfBank = {
   original_filename: string;
   size_bytes: number;
   created_at: string;
+  created_by_name?: string;
 };
 
 type SourceMode = "pdf" | "bank" | "both";
@@ -52,14 +53,14 @@ export default function ExaminerExamQuestionSourcesPage() {
     setError("");
     try {
       const [pdfResponse, examResponse] = await Promise.all([
-        fetch(API_URL + "/question-banks/pdf", { headers: auth, cache: "no-store" }),
+        fetch(API_URL + "/question-banks/pdf/browse", { headers: auth, cache: "no-store" }),
         fetch(API_URL + "/exams/" + examId, { headers: auth, cache: "no-store" }),
       ]);
       const [pdfData, examData] = await Promise.all([
         pdfResponse.json().catch(() => []),
         examResponse.json().catch(() => ({})),
       ]);
-      if (!pdfResponse.ok) throw new Error(pdfData.detail || "Unable to load your uploaded PDFs.");
+      if (!pdfResponse.ok) throw new Error(pdfData.detail || "Unable to load the shared PDF library.");
       if (!examResponse.ok) throw new Error(examData.detail || "Unable to load this examination.");
       if (!examData.can_edit) throw new Error("Only the examination creator can choose question sources.");
       setPdfs(Array.isArray(pdfData) ? pdfData : []);
@@ -189,7 +190,7 @@ export default function ExaminerExamQuestionSourcesPage() {
           <>
             <section className="rounded-2xl border border-white/10 bg-slate-900 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div><h2 className="text-lg font-semibold">Select uploaded PDF files</h2><p className="mt-1 text-sm text-slate-400">You can select any number of PDFs from your existing uploads.</p></div>
+                <div><h2 className="text-lg font-semibold">Select from all uploaded PDF question banks</h2><p className="mt-1 text-sm text-slate-400">You can select PDFs uploaded by any examiner.</p></div>
                 <button type="button" onClick={loadSources} disabled={loading} className="rounded-lg border border-white/20 px-3 py-2 text-sm disabled:opacity-50">Refresh</button>
               </div>
               {loading ? <p className="py-8 text-center text-slate-400">Loading PDFs...</p> : pdfs.length === 0 ? <p className="py-8 text-center text-slate-400">No uploaded PDFs found. Upload a new file below.</p> : (
@@ -197,7 +198,7 @@ export default function ExaminerExamQuestionSourcesPage() {
                   {pdfs.map((pdf) => (
                     <label key={pdf.id} className="flex items-center gap-3 rounded-lg border border-white/10 bg-slate-800/60 p-3">
                       <input type="checkbox" checked={selectedIds.includes(pdf.id)} onChange={(event) => togglePdf(pdf.id, event.target.checked)} />
-                      <span className="min-w-0 flex-1"><span className="block font-medium">{pdf.name}</span><span className="block truncate text-xs text-slate-400">{pdf.original_filename}</span></span>
+                      <span className="min-w-0 flex-1"><span className="block font-medium">{pdf.name}</span><span className="block truncate text-xs text-slate-400">{pdf.original_filename}</span><span className="block text-xs text-slate-500">Uploaded by: {pdf.created_by_name || "Deleted account"}</span></span>
                       <span className="text-xs text-slate-400">{formatBytes(pdf.size_bytes)}</span>
                     </label>
                   ))}

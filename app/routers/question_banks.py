@@ -174,9 +174,9 @@ def list_examiner_pdf_question_banks(
 @router.get("/pdf/browse")
 def browse_all_pdf_question_banks(
     db: Session = Depends(get_db),
-    current_admin=Depends(require_role("admin")),
+    current_user=Depends(require_role("admin", "examiner")),
 ):
-    """Allow Admins to view the inventory of every Examiner-uploaded PDF without management access."""
+    """Allow Admins and Examiners to browse every uploaded PDF for examination sources."""
     rows = db.query(ExaminerPDFQuestionBank, User).outerjoin(
         User, User.id == ExaminerPDFQuestionBank.created_by
     ).order_by(

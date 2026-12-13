@@ -185,10 +185,9 @@ async def generate_questions_from_exam_pdfs(
         if selected_ids:
             saved_pdfs = db.query(ExaminerPDFQuestionBank).filter(
                 ExaminerPDFQuestionBank.id.in_(selected_ids),
-                ExaminerPDFQuestionBank.created_by == current_user.id,
             ).all()
             if len(saved_pdfs) != len(selected_ids):
-                raise HTTPException(status_code=404, detail="One or more selected PDFs could not be found in your PDF library.")
+                raise HTTPException(status_code=404, detail="One or more selected PDFs could not be found in the shared PDF library.")
 
         source_texts = []
         source_names = []
