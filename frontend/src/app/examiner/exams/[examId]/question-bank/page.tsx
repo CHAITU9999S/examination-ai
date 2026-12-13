@@ -91,7 +91,12 @@ const defaultConfigGroupMarks: Record<string, string> = Object.fromEntries(
   )
 );
 const fieldClass = "w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-500";
-const cardClass = "rounded-2xl border border-white/10 bg-slate-900 p-5";
+const cardClass = "rounded-2xl border border-white/10 bg-slate-900 p-3 sm:p-4";
+
+function SectionFeedback({ error, message }: { error?: string; message?: string }) {
+  if (!error && !message) return null;
+  return <div role={error ? "alert" : "status"} className={`rounded-lg border px-3 py-2 text-sm ${error ? "border-red-500/30 bg-red-500/10 text-red-300" : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"}`}>{error || message}</div>;
+}
 
 export default function ExamQuestionBankPage() {
   const params = useParams<{ examId: string }>();
@@ -134,6 +139,10 @@ export default function ExamQuestionBankPage() {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [sectionFeedback, setSectionFeedback] = useState<Record<string, { error?: string; message?: string }>>({});
+  const setSectionError = (section: string, error: string) => setSectionFeedback((current) => ({ ...current, [section]: { error } }));
+  const setSectionMessage = (section: string, message: string) => setSectionFeedback((current) => ({ ...current, [section]: { message } }));
+  const clearSectionFeedback = (section: string) => setSectionFeedback((current) => ({ ...current, [section]: {} }));
   const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[]; solutionIssueIndexes: number[] } | null>(null);
   const [configurationSolution, setConfigurationSolution] = useState<{ issueIndex: number; explanation: string; changes: string[]; totalQuestions: number; totalMarks: number | null; selectionRules: Record<string, unknown> } | null>(null);
 
@@ -279,25 +288,26 @@ export default function ExamQuestionBankPage() {
   }
 
   async function addQuestion(event: FormEvent<HTMLFormElement>) {
+    clearSectionFeedback("question");
     event.preventDefault();
-    setError("");
-    setMessage("");
+    setSectionError("question", "");
+    setSectionMessage("question", "");
     const objective = questionType === "MCQ" || questionType === "multi_select";
     const cleanedOptions = options.map((item) => item.trim());
     if (!questionText.trim() || !subject.trim()) {
-      setError("Enter the question and subject.");
+      setSectionError("question", "Enter the question and subject.");
       return;
     }
     if (objective && (cleanedOptions.some((item) => !item) || cleanedOptions.length < 2)) {
-      setError("Complete all four objective options.");
+      setSectionError("question", "Complete all four objective options.");
       return;
     }
     if (questionType === "MCQ" && !Number.isInteger(Number(correctOption))) {
-      setError("Choose the correct option.");
+      setSectionError("question", "Choose the correct option.");
       return;
     }
     if (questionType === "multi_select" && correctOptions.length === 0) {
-      setError("Select at least one correct option.");
+      setSectionError("question", "Select at least one correct option.");
       return;
     }
     const groupKey = difficulty + "|" + questionType;
@@ -305,7 +315,7 @@ export default function ExamQuestionBankPage() {
       ? Number(configGroupMarks[groupKey])
       : Number(marks);
     if (!Number.isFinite(questionMarksValue) || questionMarksValue <= 0) {
-      setError(configMarksMode === "question_groups"
+      setSectionError("question", configMarksMode === "question_groups"
         ? "Set positive marks for this question's type/difficulty group in Examination Settings first."
         : "Enter positive original question-bank marks.");
       return;
@@ -350,10 +360,10 @@ export default function ExamQuestionBankPage() {
       setTags("");
       setOptions(["", "", "", ""]);
       setPromptImage(null);
-      setMessage("Question added to this examination bank.");
+      setSectionMessage("question", "Question added to this examination bank.");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to add question.");
+      setSectionError("question", err instanceof Error ? err.message : "Unable to add question.");
     } finally {
       setWorking(false);
     }
@@ -368,37 +378,39 @@ export default function ExamQuestionBankPage() {
   }
 
   async function removeQuestion(questionId: number) {
+    clearSectionFeedback("questionBank");
     if (!window.confirm("Remove this question from this examination bank? Original/source questions will be preserved.")) return;
-    setWorking(true); setError(""); setMessage("");
+    setWorking(true); setSectionError("questionBank", ""); setSectionMessage("questionBank", "");
     try {
       await request(`/exams/${examId}/questions/${questionId}`, { method: "DELETE" });
-      setMessage("Question removed from this examination bank.");
+      setSectionMessage("questionBank", "Question removed from this examination bank.");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to remove question.");
+      setSectionError("questionBank", err instanceof Error ? err.message : "Unable to remove question.");
     } finally { setWorking(false); }
   }
 
   async function updateExamConfiguration(event: FormEvent<HTMLFormElement>) {
+    clearSectionFeedback("configuration");
     event.preventDefault();
     if (!examConfig) return;
     const parsedQuestionTimes = useConfigQuestionTimers
       ? Object.fromEntries(Object.entries(configQuestionTimeLimits).filter(([, value]) => value.trim() !== "").map(([key, value]) => [key, Number(value)])) as Record<string, number>
       : {};
     if (Object.values(parsedQuestionTimes).some((value) => !Number.isInteger(value) || value < 1 || value > 7200)) {
-      setError("Each question-group time must be a whole number of seconds between 1 and 7200.");
+      setSectionError("configuration", "Each question-group time must be a whole number of seconds between 1 and 7200.");
       return;
     }
     if (useConfigQuestionTimers && Object.keys(parsedQuestionTimes).length === 0) {
-      setError("Enter at least one question-group time limit.");
+      setSectionError("configuration", "Enter at least one question-group time limit.");
       return;
     }
     if (!useConfigOverallTimer && !useConfigQuestionTimers) {
-      setError("Select an overall examination timer, question timers, or both.");
+      setSectionError("configuration", "Select an overall examination timer, question timers, or both.");
       return;
     }
     if (useConfigOverallTimer && (!Number.isInteger(examConfig.duration_minutes) || Number(examConfig.duration_minutes) <= 0)) {
-      setError("Overall examination time must be a positive whole number of minutes.");
+      setSectionError("configuration", "Overall examination time must be a positive whole number of minutes.");
       return;
     }
     const existingRules = examConfig.selection_rules || {};
@@ -418,7 +430,7 @@ export default function ExamQuestionBankPage() {
     if (configMarksMode === "total" || configMarksMode === "question_bank") {
       totalMarks = examConfig.total_marks == null ? null : Number(examConfig.total_marks);
       if (totalMarks === null || !Number.isFinite(totalMarks) || totalMarks <= 0) {
-        setError("Enter a positive Total Marks value.");
+        setSectionError("configuration", "Enter a positive Total Marks value.");
         return;
       }
     } else if (configMarksMode === "question_groups") {
@@ -427,7 +439,7 @@ export default function ExamQuestionBankPage() {
           .map(([key, value]) => [key, Number(value)])
       ) as Record<string, number>;
       if (!Object.keys(parsedMarks).length || Object.values(parsedMarks).some((value) => !Number.isFinite(value) || value <= 0)) {
-        setError("Enter positive marks for the question type/difficulty groups used by this examination.");
+        setSectionError("configuration", "Enter positive marks for the question type/difficulty groups used by this examination.");
         return;
       }
       if (useConfigGroupCounts) {
@@ -435,7 +447,7 @@ export default function ExamQuestionBankPage() {
           .filter(([key, count]) => Number(count || 0) > 0 && parsedMarks[key] === undefined)
           .map(([key]) => key.replace("|", " / "));
         if (unmarkedGroups.length) {
-          setError(`Enter marks for every selected question group: ${unmarkedGroups.join(", ")}.`);
+          setSectionError("configuration", `Enter marks for every selected question group: ${unmarkedGroups.join(", ")}.`);
           return;
         }
       }
@@ -454,12 +466,12 @@ export default function ExamQuestionBankPage() {
         Object.entries(configGroupCounts).map(([key, value]) => [key, Number(value || 0)])
       ) as Record<string, number>;
       if (Object.values(parsed).some((value) => !Number.isInteger(value) || value < 0)) {
-        setError("Question group counts must be non-negative whole numbers.");
+        setSectionError("configuration", "Question group counts must be non-negative whole numbers.");
         return;
       }
       parsedGroupCounts = parsed;
       if (Object.values(parsed).reduce((sum, value) => sum + value, 0) <= 0) {
-        setError("Configure at least one question in the type/difficulty groups.");
+        setSectionError("configuration", "Configure at least one question in the type/difficulty groups.");
         return;
       }
       selectionRules.group_counts = parsed;
@@ -472,7 +484,7 @@ export default function ExamQuestionBankPage() {
       ? Object.values(parsedGroupCounts).reduce((sum, value) => sum + value, 0)
       : Number(examConfig.total_questions);
     if (!Number.isInteger(totalQuestionCount) || totalQuestionCount <= 0) {
-      setError("Total number of questions must be a positive whole number.");
+      setSectionError("configuration", "Total number of questions must be a positive whole number.");
       return;
     }
     if (useConfigOverallTimer && useConfigQuestionTimers && questions.length >= totalQuestionCount) {
@@ -482,7 +494,7 @@ export default function ExamQuestionBankPage() {
           if (count <= 0) continue;
           const seconds = parsedQuestionTimes[group];
           if (!Number.isInteger(seconds) || seconds < 1 || seconds > 7200) {
-            setError(`Set a valid individual time limit for the ${group.replace("|", " ")} question group.`);
+            setSectionError("configuration", `Set a valid individual time limit for the ${group.replace("|", " ")} question group.`);
             return;
           }
           totalQuestionTimeSeconds += count * seconds;
@@ -493,7 +505,7 @@ export default function ExamQuestionBankPage() {
           return parsedQuestionTimes[group] ?? question.question_time_limit_seconds ?? null;
         });
         if (candidateTimes.some((seconds) => seconds == null)) {
-          setError("Set an individual time limit for every question that may appear in the examination.");
+          setSectionError("configuration", "Set an individual time limit for every question that may appear in the examination.");
           return;
         }
         totalQuestionTimeSeconds = (candidateTimes as number[])
@@ -504,12 +516,12 @@ export default function ExamQuestionBankPage() {
 
       const overallDurationSeconds = Number(examConfig.duration_minutes) * 60;
       if (totalQuestionTimeSeconds > overallDurationSeconds) {
-        setError(`The total individual question time is ${totalQuestionTimeSeconds} seconds, but the overall examination time is only ${overallDurationSeconds} seconds. Increase the overall time or reduce the question time limits.`);
+        setSectionError("configuration", `The total individual question time is ${totalQuestionTimeSeconds} seconds, but the overall examination time is only ${overallDurationSeconds} seconds. Increase the overall time or reduce the question time limits.`);
         return;
       }
     }
 
-    setWorking(true); setError(""); setMessage("");
+    setWorking(true); setSectionError("configuration", ""); setSectionMessage("configuration", "");
     try {
       await request(`/exams/${examId}`, {
         method: "PUT",
@@ -523,17 +535,18 @@ export default function ExamQuestionBankPage() {
           end_time: examConfig.end_time ? istDateTimeToIso(examConfig.end_time) : null,
         }),
       });
-      setMessage("Examination configuration updated successfully.");
+      setSectionMessage("configuration", "Examination configuration updated successfully.");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to update examination configuration.");
+      setSectionError("configuration", err instanceof Error ? err.message : "Unable to update examination configuration.");
     } finally { setWorking(false); }
   }
 
   async function saveExamSchedule(event: FormEvent<HTMLFormElement>) {
+    clearSectionFeedback("schedule");
     event.preventDefault();
     if (!examConfig?.start_time || !examConfig.end_time) {
-      setError("Enter both the examination opening and closing times.");
+      setSectionError("schedule", "Enter both the examination opening and closing times.");
       return;
     }
 
@@ -543,7 +556,7 @@ export default function ExamQuestionBankPage() {
       startTime = istDateTimeToIso(examConfig.start_time);
       endTime = istDateTimeToIso(examConfig.end_time);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Enter valid examination times.");
+      setSectionError("schedule", err instanceof Error ? err.message : "Enter valid examination times.");
       return;
     }
 
@@ -553,44 +566,45 @@ export default function ExamQuestionBankPage() {
     const currentEnd = examConfig.end_time ? new Date(istDateTimeToIso(examConfig.end_time)).getTime() : null;
     const startLocked = Boolean(examConfig.published_at && currentStart !== null && now >= currentStart);
     if (currentEnd !== null && now >= currentEnd) {
-      setError("The scheduled end time has been reached. The examination schedule can no longer be changed.");
+      setSectionError("schedule", "The scheduled end time has been reached. The examination schedule can no longer be changed.");
       return;
     }
     if (startLocked && currentStart !== new Date(startTime).getTime()) {
-      setError("The scheduled start time is locked because it has already been reached.");
+      setSectionError("schedule", "The scheduled start time is locked because it has already been reached.");
       return;
     }
     if (startLocked ? new Date(endTime).getTime() < minimumFutureTime : (
       new Date(startTime).getTime() < minimumFutureTime || new Date(endTime).getTime() < minimumFutureTime
     )) {
-      setError(startLocked
+      setSectionError("schedule", startLocked
         ? "The new end time must be at least one second in the future."
         : "Both examination times must be at least one second in the future.");
       return;
     }
     if (new Date(endTime) <= new Date(startTime)) {
-      setError("The examination closing time must be after its opening time.");
+      setSectionError("schedule", "The examination closing time must be after its opening time.");
       return;
     }
 
     setWorking(true);
-    setError("");
-    setMessage("");
+    setSectionError("schedule", "");
+    setSectionMessage("schedule", "");
     try {
       await request(`/exams/${examId}/schedule`, {
         method: "PATCH",
         body: JSON.stringify({ start_time: startTime, end_time: endTime }),
       });
-      setMessage("Examination schedule saved.");
+      setSectionMessage("schedule", "Examination schedule saved.");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to save the examination schedule.");
+      setSectionError("schedule", err instanceof Error ? err.message : "Unable to save the examination schedule.");
     } finally {
       setWorking(false);
     }
   }
 
   async function saveAllQuestionChanges() {
+    clearSectionFeedback("questionBank");
     if (!examConfig) return;
     const payload: Record<string, unknown> = {};
     if (configMarksMode === "total") {
@@ -599,7 +613,7 @@ export default function ExamQuestionBankPage() {
         Number(questionSettingsDrafts[question.question_id]?.maximumMarks ?? question.marks),
       ]));
       if (Object.values(questionMarks).some((value) => !Number.isFinite(value) || value <= 0 || Math.round(value * 100) !== value * 100)) {
-        setError("Enter a positive maximum mark with at most two decimal places for every question.");
+        setSectionError("questionBank", "Enter a positive maximum mark with at most two decimal places for every question.");
         return;
       }
       payload.question_marks = questionMarks;
@@ -610,7 +624,7 @@ export default function ExamQuestionBankPage() {
         Number(questionSettingsDrafts[question.question_id]?.negativeMarks ?? question.negative_marks ?? 0),
       ]));
       if (Object.values(negativeMarks).some((value) => !Number.isFinite(value) || value < 0 || Math.round(value * 100) !== value * 100)) {
-        setError("Enter non-negative negative marks with at most two decimal places for every question.");
+        setSectionError("questionBank", "Enter non-negative negative marks with at most two decimal places for every question.");
         return;
       }
       payload.negative_marks_by_question = negativeMarks;
@@ -621,26 +635,27 @@ export default function ExamQuestionBankPage() {
       );
     }
     if (Object.keys(payload).length === 0) {
-      setError("There are no editable question settings in the current marks mode.");
+      setSectionError("questionBank", "There are no editable question settings in the current marks mode.");
       return;
     }
-    setWorking(true); setError(""); setMessage("");
+    setWorking(true); setSectionError("questionBank", ""); setSectionMessage("questionBank", "");
     try {
       await request(`/exams/${examId}/question-marks`, {
         method: "PUT",
         body: JSON.stringify(payload),
       });
-      setMessage("All question changes have been saved together.");
+      setSectionMessage("questionBank", "All question changes have been saved together.");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to save all question changes.");
+      setSectionError("questionBank", err instanceof Error ? err.message : "Unable to save all question changes.");
     } finally { setWorking(false); }
   }
 
   async function generateConfigurationSolution(issueIndex: number) {
+    clearSectionFeedback("validation");
     setWorking(true);
-    setError("");
-    setMessage("");
+    setSectionError("validation", "");
+    setSectionMessage("validation", "");
     setConfigurationSolution(null);
     try {
       const data = await request(`/exams/${examId}/configuration-solution`, {
@@ -656,17 +671,18 @@ export default function ExamQuestionBankPage() {
         selectionRules: data.proposed_configuration?.selection_rules || {},
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to generate a configuration solution.");
+      setSectionError("validation", err instanceof Error ? err.message : "Unable to generate a configuration solution.");
     } finally {
       setWorking(false);
     }
   }
 
   async function applyConfigurationSolution() {
+    clearSectionFeedback("validation");
     if (!examConfig || !configurationSolution) return;
     setWorking(true);
-    setError("");
-    setMessage("");
+    setSectionError("validation", "");
+    setSectionMessage("validation", "");
     try {
       await request(`/exams/${examId}`, {
         method: "PUT",
@@ -682,17 +698,18 @@ export default function ExamQuestionBankPage() {
       });
       setConfigurationSolution(null);
       setValidationResult(null);
-      setMessage("The approved solution was applied. Validate the paper again to confirm the updated configuration.");
+      setSectionMessage("validation", "The approved solution was applied. Validate the paper again to confirm the updated configuration.");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to apply the configuration solution.");
+      setSectionError("validation", err instanceof Error ? err.message : "Unable to apply the configuration solution.");
     } finally {
       setWorking(false);
     }
   }
 
   async function validatePaperConfiguration() {
-    setWorking(true); setError(""); setValidationResult(null);
+    clearSectionFeedback("validation");
+    setWorking(true); setSectionError("validation", ""); setValidationResult(null);
     try {
       const data = await request(`/exams/${examId}/validate-configuration`);
       setValidationResult({
@@ -703,19 +720,20 @@ export default function ExamQuestionBankPage() {
         solutionIssueIndexes: Array.isArray(data.solution_issue_indexes) ? data.solution_issue_indexes : [],
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to validate the question paper.");
+      setSectionError("validation", err instanceof Error ? err.message : "Unable to validate the question paper.");
     } finally { setWorking(false); }
   }
 
   async function deleteEntireBank() {
+    clearSectionFeedback("questionBank");
     if (!window.confirm("Delete the entire question bank for this examination? Shared source questions and questions used by other exams will be preserved. This cannot be undone.")) return;
-    setWorking(true); setError(""); setMessage("");
+    setWorking(true); setSectionError("questionBank", ""); setSectionMessage("questionBank", "");
     try {
       await request(`/exams/${examId}/question-bank`, { method: "DELETE" });
-      setMessage("This examination's question bank has been deleted.");
+      setSectionMessage("questionBank", "This examination's question bank has been deleted.");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to delete the question bank.");
+      setSectionError("questionBank", err instanceof Error ? err.message : "Unable to delete the question bank.");
     } finally { setWorking(false); }
   }
 
@@ -730,33 +748,35 @@ export default function ExamQuestionBankPage() {
   }
 
   async function assignSelectedStudents() {
+    clearSectionFeedback("assignments");
     if (!selectedStudents.length) {
-      setError("Select at least one student.");
+      setSectionError("assignments", "Select at least one student.");
       return;
     }
-    setWorking(true); setError(""); setMessage("");
+    setWorking(true); setSectionError("assignments", ""); setSectionMessage("assignments", "");
     try {
       await request(`/exams/${examId}/assignments`, {
         method: "POST",
         body: JSON.stringify({ student_ids: selectedStudents }),
       });
       setSelectedStudents([]);
-      setMessage("Examination assigned to the selected students.");
+      setSectionMessage("assignments", "Examination assigned to the selected students.");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to assign students.");
+      setSectionError("assignments", err instanceof Error ? err.message : "Unable to assign students.");
     } finally { setWorking(false); }
   }
 
   async function removeAssignment(studentId: number) {
+    clearSectionFeedback("assignments");
     if (!window.confirm("Revoke this student's access to the examination? They will no longer be able to open or continue it. Their existing exam records will be kept.")) return;
-    setWorking(true); setError(""); setMessage("");
+    setWorking(true); setSectionError("assignments", ""); setSectionMessage("assignments", "");
     try {
       await request(`/exams/${examId}/assignments/${studentId}`, { method: "DELETE" });
-      setMessage("Student access to this examination has been revoked.");
+      setSectionMessage("assignments", "Student access to this examination has been revoked.");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to remove assignment.");
+      setSectionError("assignments", err instanceof Error ? err.message : "Unable to remove assignment.");
     } finally { setWorking(false); }
   }
 
@@ -801,7 +821,7 @@ export default function ExamQuestionBankPage() {
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       <header className="border-b border-white/10 bg-slate-900">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-5">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-5">
           <div>
             <Link href={staffRole === "admin" ? "/admin/dashboard" : "/examiner/dashboard"} className="text-2xl font-bold">ExamGuard <span className="text-cyan-400">AI</span></Link>
             <p className="mt-1 text-sm text-slate-400">Examination / Question Bank</p>
@@ -810,10 +830,10 @@ export default function ExamQuestionBankPage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl space-y-8 px-5 py-8">
+      <div className="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:space-y-5 sm:px-5 sm:py-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold">Examination Question Bank</h1>
+            <h1 className="text-2xl font-bold">Examination Question Bank</h1>
             <p className="mt-2 text-slate-400">Add new questions, copy questions from earlier banks, set timers, and assign students.</p>
           </div>
           <div className="flex flex-wrap gap-2">{examConfig?.can_edit && <Link href={`/examiner/exams/${examId}/select-question-bank`} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500">+ Select from Question Banks</Link>}{examConfig?.can_edit && <Link href={`/examiner/exams/${examId}/question-sources`} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-sm font-semibold text-cyan-300 hover:bg-cyan-500/10">+ Add PDF Questions</Link>}<button onClick={deleteEntireBank} disabled={working} className="rounded-lg border border-red-500/50 px-4 py-2 text-sm text-red-300 hover:bg-red-500/10 disabled:opacity-40">Delete Entire Bank</button></div>
@@ -831,8 +851,8 @@ export default function ExamQuestionBankPage() {
                 <p className="mt-1 text-sm text-slate-400">Created by: <span className="font-medium text-slate-200">{examConfig.created_by_name || "Unknown"}</span> {examConfig.created_by_role ? <span className="capitalize">({examConfig.created_by_role})</span> : null}</p>
               </div>
             </div>
-            <form onSubmit={updateExamConfiguration} className="mt-5 space-y-5">
-              <div className="grid gap-4 sm:grid-cols-2">
+            <form onSubmit={updateExamConfiguration} className="mt-3 space-y-3">
+              <div className="grid gap-2 sm:grid-cols-2">
                 <label className="text-sm text-slate-300">Examination title
                   <input required maxLength={200} value={examConfig.title} onChange={(e) => setExamConfig((v) => v ? { ...v, title: e.target.value } : v)} className={fieldClass} />
                 </label>
@@ -840,9 +860,9 @@ export default function ExamQuestionBankPage() {
                   <input required maxLength={100} value={examConfig.subject} onChange={(e) => setExamConfig((v) => v ? { ...v, subject: e.target.value } : v)} className={fieldClass} />
                 </label>
               </div>
-              <section className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
-                <h3 className="mb-3 font-semibold text-white">Time Settings</h3>
-                <div className="mb-4 flex flex-wrap gap-5 text-sm text-slate-300">
+              <section className="rounded-lg border border-white/10 bg-slate-800/60 p-2">
+                <h3 className="mb-2 font-semibold text-white">Time Settings</h3>
+                <div className="mb-3 flex flex-wrap gap-4 text-sm text-slate-300">
                   <label className="flex items-center gap-2"><input type="checkbox" checked={useConfigOverallTimer} onChange={(e) => setUseConfigOverallTimer(e.target.checked)} />Overall examination timer</label>
                   <label className="flex items-center gap-2"><input type="checkbox" checked={useConfigQuestionTimers} onChange={(e) => setUseConfigQuestionTimers(e.target.checked)} />Individual question timers by type and difficulty</label>
                 </div>
@@ -855,9 +875,9 @@ export default function ExamQuestionBankPage() {
                   <table className="w-full min-w-[720px] text-left text-xs"><thead><tr className="border-b border-white/10 text-slate-400"><th className="p-2">Difficulty</th>{configQuestionTypes.map((type) => <th key={type} className="p-2">{type}</th>)}</tr></thead><tbody>{configDifficulties.map((level) => <tr key={level} className="border-b border-white/5"><th className="p-2 capitalize">{level}</th>{configQuestionTypes.map((type) => { const key = level + "|" + type; return <td key={key} className="p-2"><input type="number" min="1" max="7200" step="1" value={configQuestionTimeLimits[key] ?? ""} onChange={(e) => setConfigQuestionTimeLimits((current) => ({ ...current, [key]: e.target.value }))} placeholder="Seconds" className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-white" /></td>; })}</tr>)}</tbody></table>
                 </div>}
               </section>
-              <section className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
-                <h3 className="mb-3 font-semibold text-white">Marks Settings</h3>
-                <div className="grid gap-3 sm:grid-cols-2">
+              <section className="rounded-lg border border-white/10 bg-slate-800/60 p-2">
+                <h3 className="mb-2 font-semibold text-white">Marks Settings</h3>
+                <div className="grid gap-2 sm:grid-cols-2">
                   <label className="flex items-center gap-2 text-sm text-slate-200"><input type="radio" name="editMarksMode" checked={configMarksMode === "total"} onChange={() => setConfigMarksMode("total")} />Total marks for the complete examination</label>
                   <label className="flex items-center gap-2 text-sm text-slate-200"><input type="radio" name="editMarksMode" checked={configMarksMode === "question_groups"} onChange={() => setConfigMarksMode("question_groups")} />Marks per question by type and difficulty</label>
                   <label className="flex items-center gap-2 text-sm text-slate-200 sm:col-span-2"><input type="radio" name="editMarksMode" checked={configMarksMode === "question_bank"} onChange={() => setConfigMarksMode("question_bank")} />Use marks assigned to individual questions in the question bank</label>
@@ -871,9 +891,9 @@ export default function ExamQuestionBankPage() {
                 </div>}
                 {configMarksMode === "question_bank" && <p className="mt-3 text-xs text-slate-400">The original question-bank marks are used without modification. Enter the exact Total Marks required for every student's paper; the system selects questions whose original marks add up to that total. Individual question marks cannot be edited in this mode.</p>}
               </section>
-              <section className="rounded-xl border border-white/10 bg-slate-800/60 p-4">
-                <h3 className="mb-3 font-semibold text-white">Examination Settings</h3>
-                <div className="grid gap-4 sm:grid-cols-2">
+              <section className="rounded-lg border border-white/10 bg-slate-800/60 p-2">
+                <h3 className="mb-2 font-semibold text-white">Examination Settings</h3>
+                <div className="grid gap-2 sm:grid-cols-2">
                   <label className="flex items-center gap-2 text-sm text-slate-300 sm:col-span-2"><input type="checkbox" checked={examConfig.randomize_questions} onChange={(e) => setExamConfig((v) => v ? { ...v, randomize_questions: e.target.checked } : v)} />Randomized question selection</label>
                   <div className="sm:col-span-2 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
                     <h4 className="font-semibold text-white">Mandatory Questions (Optional)</h4>
@@ -919,6 +939,7 @@ export default function ExamQuestionBankPage() {
               <button type="submit" disabled={working || !examConfig.can_edit} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:opacity-40">
                 Save Examination Configuration
               </button>
+                <SectionFeedback {...sectionFeedback.configuration} />
             </form>
           </section>
         )}
@@ -949,7 +970,7 @@ export default function ExamQuestionBankPage() {
             <p className="mt-2 text-xs text-slate-400">
               Both times must be at least one second in the future whenever a new schedule is set. Once a published examination starts, only its end time can be adjusted before the scheduled end.
             </p>
-            <form onSubmit={saveExamSchedule} className="mt-4 grid gap-4 sm:grid-cols-2">
+            <form onSubmit={saveExamSchedule} className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="text-sm text-slate-300">Opening time (IST)
                 <input required type="datetime-local" value={examConfig.start_time} disabled={working || !examConfig.can_edit || Boolean(examConfig.published_at && examConfig.start_time && new Date(istDateTimeToIso(examConfig.start_time)).getTime() <= Date.now()) || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} onChange={(e) => setExamConfig((v) => v ? { ...v, start_time: e.target.value } : v)} className={fieldClass + " mt-2 disabled:cursor-not-allowed disabled:opacity-50"} />
               </label>
@@ -960,6 +981,7 @@ export default function ExamQuestionBankPage() {
                 <button type="submit" disabled={working || !examConfig.can_edit || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} className="rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold hover:bg-cyan-500 disabled:opacity-40">
                   Save Examination Schedule
                 </button>
+                <SectionFeedback {...sectionFeedback.schedule} />
                 {!examConfig.can_edit && <p className="mt-2 text-xs text-slate-500">Only the examination creator can change this schedule.</p>}
               </div>
             </form>
@@ -968,9 +990,9 @@ export default function ExamQuestionBankPage() {
 
         <section className={cardClass}>
           <h2 className="text-xl font-semibold">Add a New Question</h2>
-          <form onSubmit={addQuestion} className="mt-5 space-y-4">
-            <textarea required value={questionText} onChange={(e) => setQuestionText(e.target.value)} placeholder="Write the question..." rows={3} className={fieldClass} />
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <form onSubmit={addQuestion} className="mt-3 space-y-3">
+            <textarea required value={questionText} onChange={(e) => setQuestionText(e.target.value)} placeholder="Write the question..." rows={2} className={fieldClass} />
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <label className="text-sm text-slate-300">Question type
                 <select value={questionType} onChange={(e) => setQuestionType(e.target.value as QuestionType)} className={fieldClass}>
                   <option value="MCQ">MCQ</option><option value="multi_select">Multiple select</option><option value="short_answer">Short answer</option><option value="long_answer">Long answer</option><option value="image_upload">Image upload</option>
@@ -997,9 +1019,9 @@ export default function ExamQuestionBankPage() {
               </label>
             </div>
             {(questionType === "MCQ" || questionType === "multi_select") && (
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-2 sm:grid-cols-2">
                 {options.map((option, index) => (
-                  <div key={index} className="rounded-lg border border-white/10 bg-slate-800/60 p-3">
+                  <div key={index} className="rounded-lg border border-white/10 bg-slate-800/60 p-2">
                     <input value={option} onChange={(e) => setOptions((old) => old.map((v, i) => i === index ? e.target.value : v))} placeholder={`Option ${index + 1}`} className={fieldClass} />
                     <label className="mt-2 flex items-center gap-2 text-xs text-slate-300">
                       <input type={questionType === "MCQ" ? "radio" : "checkbox"} name="correct-option" checked={questionType === "MCQ" ? correctOption === String(index) : correctOptions.includes(index)} onChange={() => questionType === "MCQ" ? setCorrectOption(String(index)) : toggleCorrect(index)} />
@@ -1009,7 +1031,7 @@ export default function ExamQuestionBankPage() {
                 ))}
               </div>
             )}
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-2 sm:grid-cols-2">
               <label className="text-sm text-slate-300">Expected answer
                 <textarea value={expectedAnswer} onChange={(e) => setExpectedAnswer(e.target.value)} rows={2} className={fieldClass} />
               </label>
@@ -1024,6 +1046,7 @@ export default function ExamQuestionBankPage() {
               <input type="file" accept="image/png,image/jpeg,image/webp,image/tiff,image/bmp" onChange={(e) => setPromptImage(e.target.files?.[0] || null)} className="mt-2 block w-full text-sm text-slate-300" />
             </label>
             <button disabled={working} className="rounded-lg bg-cyan-600 px-5 py-2.5 font-semibold hover:bg-cyan-500 disabled:opacity-50">{working ? "Saving..." : "Add Question"}</button>
+            <SectionFeedback {...sectionFeedback.question} />
           </form>
         </section>
 
@@ -1036,14 +1059,15 @@ export default function ExamQuestionBankPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {(configMarksMode === "total" || Boolean(examConfig?.negative_marking) || Boolean(examConfig?.randomize_questions && examConfig?.selection_rules?.mandatory_questions_enabled)) && <button type="button" onClick={() => void saveAllQuestionChanges()} disabled={working || questionMarksLocked || !examConfig?.can_edit || questions.length === 0} className="rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">{working ? "Saving Changes..." : "Save All Question Changes"}</button>}
+              <SectionFeedback {...sectionFeedback.questionBank} />
               <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className={fieldClass + " w-auto"}><option value="all">All types</option><option value="MCQ">MCQ</option><option value="multi_select">Multiple select</option><option value="short_answer">Short answer</option><option value="long_answer">Long answer</option><option value="image_upload">Image upload</option></select>
               <select value={filterDifficulty} onChange={(e) => setFilterDifficulty(e.target.value)} className={fieldClass + " w-auto"}><option value="all">All levels</option><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select>
             </div>
           </div>
           {loading ? <p className="py-8 text-slate-400">Loading bank...</p> : filteredQuestions.length === 0 ? <p className="py-8 text-slate-400">No questions match this filter.</p> : (
-            <div className="mt-5 space-y-3">
+            <div className="mt-2 space-y-2">
               {filteredQuestions.map((question) => (
-                <article key={question.question_id} className="rounded-xl border border-white/10 bg-slate-800/50 p-4">
+                <article key={question.question_id} className="rounded-lg border border-white/10 bg-slate-800/50 p-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <p className="text-xs text-cyan-300">Q{question.question_order} · {question.question_type} · {question.difficulty} · {question.marks} marks</p>
@@ -1062,7 +1086,7 @@ export default function ExamQuestionBankPage() {
                     </div>
                     <button onClick={() => removeQuestion(question.question_id)} disabled={working} className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-40">Remove from Bank</button>
                   </div>
-                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
                     {examConfig?.randomize_questions && Boolean(examConfig?.selection_rules?.mandatory_questions_enabled) && (
                       <label className="flex items-center gap-2 text-xs font-semibold text-cyan-200">
                         <input type="checkbox" checked={Boolean(question.is_mandatory)} onChange={(event) => toggleMandatoryQuestion(question.question_id, event.target.checked)} disabled={working || !examConfig?.can_edit || (!question.is_mandatory && questions.filter((item) => item.is_mandatory).length >= Number(examConfig?.selection_rules?.mandatory_question_count ?? examConfig?.total_questions ?? 0))} />
@@ -1103,6 +1127,7 @@ export default function ExamQuestionBankPage() {
             </div>
             <button onClick={validatePaperConfiguration} disabled={working} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50">Validate Paper Configuration</button>
           </div>
+          <SectionFeedback {...sectionFeedback.validation} />
           {validationResult && (
             <div role={validationResult.valid ? "status" : "alert"} className={`mt-4 rounded-lg border p-4 text-sm ${validationResult.valid ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : "border-amber-500/30 bg-amber-500/10 text-amber-100"}`}>
               <p className="font-semibold">{validationResult.message}</p>
@@ -1141,7 +1166,7 @@ export default function ExamQuestionBankPage() {
         <section className={cardClass}>
           <h2 className="text-xl font-semibold">Assign Students</h2>
           <p className="mt-1 text-sm text-slate-400">Assign students at any time before the scheduled closing time. If no schedule has been set, you can assign students first and schedule the examination later. Assigned students will not see it until publication.</p>
-          <div className="mt-4 grid gap-2 md:grid-cols-2">
+          <div className="mt-3 grid gap-2 md:grid-cols-2">
             {students.map((student) => (
               <label key={student.id} className="flex items-center gap-3 rounded-lg bg-slate-800/60 p-3 text-sm">
                 <input type="checkbox" checked={selectedStudents.includes(student.id)} onChange={() => toggleStudent(student.id)} />
@@ -1151,10 +1176,11 @@ export default function ExamQuestionBankPage() {
           </div>
           {students.length === 0 && <p className="py-5 text-sm text-slate-400">No active Student accounts are available.</p>}
           <button onClick={assignSelectedStudents} disabled={working || selectedStudents.length === 0} className="mt-4 rounded-lg bg-cyan-600 px-5 py-2.5 font-semibold hover:bg-cyan-500 disabled:opacity-50">Assign Selected Students ({selectedStudents.length})</button>
-          <div className="mt-6 border-t border-white/10 pt-5">
+           <SectionFeedback {...sectionFeedback.assignments} />
+          <div className="mt-4 border-t border-white/10 pt-4">
             <h3 className="font-semibold">Student Assignment History ({assignedStudents.length})</h3>
             <p className="mt-1 text-xs text-slate-400">This list also shows students whose access was revoked, so examination history remains visible. Access can be revoked only before the scheduled opening time.</p>
-            <div className="mt-3 space-y-2">
+            <div className="mt-2 space-y-2">
               {assignedStudents.map((student) => (
                 <div key={student.student_id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-800/50 p-3 text-sm">
                   <span>
