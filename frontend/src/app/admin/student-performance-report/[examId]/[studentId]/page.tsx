@@ -99,6 +99,7 @@ export default function AdminStudentPerformanceReportPage() {
   const [reportView, setReportView] = useState<"performance" | "paper" | "combined">("combined");
   const [report, setReport] = useState<StudentReport | null>(null);
   const [studentName, setStudentName] = useState("");
+  const [viewerRole, setViewerRole] = useState<"admin" | "examiner">("admin");
   const [questionIndex, setQuestionIndex] = useState(0);
   const [questionImage, setQuestionImage] = useState("");
   const [expectedAnswerImage, setExpectedAnswerImage] = useState("");
@@ -113,24 +114,31 @@ export default function AdminStudentPerformanceReportPage() {
       const token = localStorage.getItem("examguard_access_token");
       if (!token) { router.replace("/login"); return; }
       const headers = { Authorization: `Bearer ${token}` };
-      const [profileResponse, reportResponse, performanceResponse] = await Promise.all([
-        fetch(`${API_URL}/users/me`, { headers, cache: "no-store" }),
-        fetch(`${API_URL}/results/exams/${examId}/students/${studentId}/paper`, { headers, cache: "no-store" }),
-        fetch(`${API_URL}/admin/student-performance`, { headers, cache: "no-store" }),
-      ]);
+      const profileResponse = await fetch(`${API_URL}/users/me`, { headers, cache: "no-store" });
       const profile = await profileResponse.json().catch(() => ({}));
-      const data = await reportResponse.json().catch(() => ({}));
-      const performance = await performanceResponse.json().catch(() => ({}));
-      if ([profileResponse, reportResponse, performanceResponse].some((response) => response.status === 401 || response.status === 403)) {
+      if (!profileResponse.ok || !["admin", "examiner"].includes(profile.role)) {
         router.replace("/login");
         return;
       }
-      if (!profileResponse.ok || !reportResponse.ok || !performanceResponse.ok) {
+      const performancePath = profile.role === "admin" ? "/admin/student-performance" : "/admin/performance";
+      const [reportResponse, performanceResponse] = await Promise.all([
+        fetch(`${API_URL}/results/exams/${examId}/students/${studentId}/paper`, { headers, cache: "no-store" }),
+        fetch(`${API_URL}${performancePath}`, { headers, cache: "no-store" }),
+      ]);
+      const data = await reportResponse.json().catch(() => ({}));
+      const performance = await performanceResponse.json().catch(() => ({}));
+      if ([reportResponse, performanceResponse].some((response) => response.status === 401 || response.status === 403)) {
+        router.replace("/login");
+        return;
+      }
+      if (!reportResponse.ok || !performanceResponse.ok) {
         throw new Error(data.detail || performance.detail || "Unable to load the examination report.");
       }
-      if (profile.role !== "admin") { router.replace("/login"); return; }
-      const student = (Array.isArray(performance.students) ? performance.students : []).find((item: { student_id: number }) => Number(item.student_id) === studentId);
-      if (!student) throw new Error("This student is not available in Admin Student Performance.");
+      const student = (Array.isArray(performance.students) ? performance.students : []).find((item: { student_id: number; attempts?: Array<{ exam_id: number }> }) => Number(item.student_id) === studentId);
+      if (!student || (profile.role === "examiner" && !(student.attempts || []).some((attempt: { exam_id: number }) => Number(attempt.exam_id) === examId))) {
+        throw new Error("This student or examination is not available to your account.");
+      }
+      setViewerRole(profile.role);
       setStudentName(student.student_name);
       setReport(data);
       if (!quiet) setQuestionIndex(0);
@@ -156,6 +164,7 @@ export default function AdminStudentPerformanceReportPage() {
   }, [load]);
 
   const question = report?.paper?.[questionIndex] || null;
+  const isAbsent = Boolean(report && (!report.session_id || ["expired", "not_started", "not_attempted"].includes(report.session_status)));
 
   useEffect(() => {
     const requestedView = new URLSearchParams(window.location.search).get("view");
@@ -201,8 +210,8 @@ export default function AdminStudentPerformanceReportPage() {
     <main className="min-h-screen bg-slate-950 text-white">
       <header className="border-b border-white/10 bg-slate-900">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-5">
-          <div><Link href="/admin/dashboard" className="text-2xl font-bold">ExamGuard <span className="text-blue-400">AI</span></Link><p className="mt-1 text-sm text-slate-400">Administrator / Student Performance Report</p></div>
-          <AdminSectionNavigation previousHref={`/admin/student-examinations/${studentId}?scope=global`} previousLabel="Back to Student Examinations" />
+          <div><Link href={viewerRole === "admin" ? "/admin/dashboard" : "/examiner/dashboard"} className="text-2xl font-bold">ExamGuard <span className="text-blue-400">AI</span></Link><p className="mt-1 text-sm text-slate-400">{viewerRole === "admin" ? "Administrator" : "Examiner"} / Student Performance Report</p></div>
+          <AdminSectionNavigation previousHref={viewerRole === "admin" ? `/admin/student-examinations/${studentId}?scope=global` : `/examiner/student-tracking/${studentId}`} previousLabel={viewerRole === "admin" ? "Back to Student Examinations" : "Back to Student Tracking"} />
         </div>
       </header>
       <div className="mx-auto max-w-5xl space-y-6 px-5 py-8">
@@ -219,7 +228,7 @@ export default function AdminStudentPerformanceReportPage() {
                 <div className="rounded-xl border border-emerald-400/20 bg-emerald-500/5 p-4"><p className="text-xs text-emerald-200">Total marks obtained</p><p className="mt-1 font-semibold tabular-nums"><span className="rounded-md px-1.5 py-0.5" style={getExactScoreStyle(report.obtained_marks, report.total_marks ?? report.exam_details?.total_marks)}>{report.obtained_marks ?? "Not finalised"}</span></p></div>
                 <div className="rounded-xl border border-cyan-400/20 bg-cyan-500/5 p-4"><p className="text-xs text-cyan-200">Maximum / total marks</p><p className="mt-1 font-semibold text-cyan-300 tabular-nums">{report.total_marks ?? report.exam_details?.total_marks ?? "Not available"}</p></div>
                 <div className="rounded-xl border border-violet-400/20 bg-violet-500/5 p-4"><p className="text-xs text-violet-200">Result status</p><p className={`mt-1 font-semibold ${report.result_published ? "text-emerald-300" : "text-amber-300"}`}>{report.result_published ? "Published" : report.result_ready ? "Evaluated · awaiting publication" : "Evaluation pending"}</p></div>
-                <div className="rounded-xl border border-purple-400/20 bg-purple-500/5 p-4"><p className="text-xs text-purple-200">Percentage / Grade</p><p className="mt-1 font-semibold text-purple-300 tabular-nums">{report.result_ready ? `${report.percentage ?? "—"}% / ${report.grade || "—"}` : "Not evaluated"}</p></div>
+                <div className="rounded-xl border border-purple-400/20 bg-purple-500/5 p-4"><p className="text-xs text-purple-200">Percentage / Grade</p><p className="mt-1 font-semibold text-purple-300 tabular-nums">{isAbsent ? "Absent" : report.result_ready ? `${report.percentage ?? "—"}% / ${report.grade || "—"}` : "Not evaluated"}</p></div>
                 <div className="rounded-xl border border-green-400/20 bg-green-500/5 p-4"><p className="text-xs text-green-200">Positive marks earned</p><p className="mt-1 font-semibold text-green-300 tabular-nums">{report.positive_marks_earned ?? "Not evaluated"}</p></div>
                 <div className="rounded-xl border border-rose-400/20 bg-rose-500/5 p-4"><p className="text-xs text-rose-200">Negative marks deducted</p><p className="mt-1 font-semibold text-rose-300 tabular-nums">{report.negative_marks_deducted ?? "Not evaluated"}</p></div>
                 <div className="rounded-xl border border-teal-400/20 bg-teal-500/5 p-4"><p className="text-xs text-teal-200">Correct / Wrong</p><p className="mt-1 font-semibold text-teal-300 tabular-nums">{report.correct_questions ?? "—"} / {report.wrong_questions ?? "—"}</p></div>
@@ -242,7 +251,8 @@ export default function AdminStudentPerformanceReportPage() {
                 </div>
               </div>
             </section>
-            {(report.mark_revision_history || []).length > 0 && (
+            {isAbsent && <section className="rounded-2xl border border-amber-400/30 bg-amber-500/10 p-6"><h2 className="text-xl font-bold text-amber-200">Examiner mark revision</h2><p className="mt-2 text-sm text-amber-100">Exam was expired or unattempted. No mark revision is applicable.</p></section>}
+            {!isAbsent && (report.mark_revision_history || []).length > 0 && (
               <section className="rounded-2xl border border-white/10 bg-slate-900 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-xl font-bold">Paper mark revision history</h2>

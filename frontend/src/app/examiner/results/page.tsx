@@ -265,6 +265,25 @@ export default function ExaminerResultsPage() {
     return submitted && (resultsSection === "pending" ? !session.result_ready : session.result_ready);
   }), [visibleSessions, resultsSection]);
 
+  const evaluationCounts = useMemo(() => {
+    const examSessions = new Map<number, ReviewSession[]>();
+    scopedSessions.forEach((session) => {
+      const current = examSessions.get(session.exam_id) || [];
+      current.push(session);
+      examSessions.set(session.exam_id, current);
+    });
+    const isSubmitted = (session: ReviewSession) => session.session_status === "submitted" || session.session_status === "auto_submitted";
+    const isEvaluated = (exam: OwnedExam) => {
+      if (exam.exam_status === "results_published") return true;
+      const submitted = (examSessions.get(exam.id) || []).filter(isSubmitted);
+      return submitted.length > 0 && submitted.every((session) => session.result_ready);
+    };
+    return {
+      pending: scopedOwnedExams.filter((exam) => !isEvaluated(exam) && (exam.exam_status === "completed_not_evaluated" || (examSessions.get(exam.id) || []).some(isSubmitted))).length,
+      completed: scopedOwnedExams.filter(isEvaluated).length,
+    };
+  }, [scopedOwnedExams, scopedSessions]);
+
   const selectedScopeReady = resultsScope === "student" ? selectedStudentId !== "" : selectedExamId !== "";
 
   return (
@@ -317,8 +336,8 @@ export default function ExaminerResultsPage() {
           : <div className="max-w-xl"><label htmlFor="result-exam-select" className="mb-2 block text-sm font-semibold text-slate-200">Select Examination</label><select id="result-exam-select" value={selectedExamId} onChange={(event) => setSelectedExamId(event.target.value)} className="w-full rounded-lg border border-white/15 bg-slate-800 px-3 py-3 text-sm text-white"><option value="">Select an examination</option>{ownedExams.map((exam) => <option key={exam.id} value={exam.id}>{exam.title}</option>)}</select><p className="mt-2 text-xs text-slate-400">Choose an examination to view its pending evaluations, completed evaluations, and historical results.</p></div>}
         </section>
         <div className="mt-8 flex flex-wrap gap-2 rounded-xl border border-white/10 bg-slate-900 p-2" role="tablist" aria-label="Student or examination result views">
-          <button type="button" role="tab" aria-selected={resultsSection === "pending"} onClick={() => setResultsSection("pending")} className={resultsSection === "pending" ? "rounded-lg bg-amber-500/15 px-5 py-2.5 text-sm font-semibold text-amber-200" : "rounded-lg px-5 py-2.5 text-sm font-semibold text-slate-400 hover:bg-white/5 hover:text-white"}>Evaluation Pending</button>
-          <button type="button" role="tab" aria-selected={resultsSection === "completed"} onClick={() => setResultsSection("completed")} className={resultsSection === "completed" ? "rounded-lg bg-emerald-500/15 px-5 py-2.5 text-sm font-semibold text-emerald-200" : "rounded-lg px-5 py-2.5 text-sm font-semibold text-slate-400 hover:bg-white/5 hover:text-white"}>Evaluation Completed</button>
+          <button type="button" role="tab" aria-selected={resultsSection === "pending"} onClick={() => setResultsSection("pending")} className={resultsSection === "pending" ? "rounded-lg bg-amber-500/15 px-5 py-2.5 text-sm font-semibold text-amber-200" : "rounded-lg px-5 py-2.5 text-sm font-semibold text-slate-400 hover:bg-white/5 hover:text-white"}>Evaluation Pending <span className="ml-1 text-xs">({evaluationCounts.pending})</span></button>
+          <button type="button" role="tab" aria-selected={resultsSection === "completed"} onClick={() => setResultsSection("completed")} className={resultsSection === "completed" ? "rounded-lg bg-emerald-500/15 px-5 py-2.5 text-sm font-semibold text-emerald-200" : "rounded-lg px-5 py-2.5 text-sm font-semibold text-slate-400 hover:bg-white/5 hover:text-white"}>Evaluation Completed <span className="ml-1 text-xs">({evaluationCounts.completed})</span></button>
           <button type="button" role="tab" aria-selected={resultsSection === "historical"} onClick={() => setResultsSection("historical")} className={resultsSection === "historical" ? "rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold text-white" : "rounded-lg px-5 py-2.5 text-sm font-semibold text-slate-400 hover:bg-white/5 hover:text-white"}>Historical Results <span className="ml-1 text-xs">({scopedHistory.length})</span></button>
         </div>
         {resultsSection !== "historical" && <>

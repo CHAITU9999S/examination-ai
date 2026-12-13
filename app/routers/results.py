@@ -549,8 +549,9 @@ def get_admin_student_assigned_paper(
     db: Session = Depends(get_db),
 ):
     """Return a student's assigned paper and answers for Admin performance review."""
-    if current_user.role != "admin":
-        raise HTTPException(status_code=403, detail="Only Admins can view global student performance reports.")
+    role = getattr(current_user.role, "value", current_user.role)
+    if not current_user.is_active or role not in {"admin", "examiner"}:
+        raise HTTPException(status_code=403, detail="Only active exam staff can view student performance reports.")
 
     assignment = db.query(ExamAssignment).filter(
         ExamAssignment.exam_id == exam_id,
@@ -563,6 +564,8 @@ def get_admin_student_assigned_paper(
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Examination not found.")
+    if role == "examiner" and exam.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="You can view reports only for examinations you created.")
     exam_end = normalize_to_naive_utc(exam.end_time)
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     # Admin can inspect a submitted student's internal evaluation immediately;
@@ -729,8 +732,9 @@ def get_admin_student_paper_image(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if current_user.role != "admin":
-        raise HTTPException(status_code=403, detail="Only Admins can view global student performance reports.")
+    role = getattr(current_user.role, "value", current_user.role)
+    if not current_user.is_active or role not in {"admin", "examiner"}:
+        raise HTTPException(status_code=403, detail="Only active exam staff can view student performance reports.")
     assignment = db.query(ExamAssignment).filter(
         ExamAssignment.exam_id == exam_id,
         ExamAssignment.student_id == student_id,
@@ -741,6 +745,8 @@ def get_admin_student_paper_image(
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Examination not found.")
+    if role == "examiner" and exam.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="You can view reports only for examinations you created.")
     exam_end = normalize_to_naive_utc(exam.end_time)
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     session = db.query(ExamSession).filter(

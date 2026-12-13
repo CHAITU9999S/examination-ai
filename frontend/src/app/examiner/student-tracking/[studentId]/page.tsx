@@ -127,7 +127,7 @@ export default function ExaminerTrackedStudentPage() {
                   <span className={`mt-4 inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${statusStyle(attempt.status_label)}`}>{attempt.status_label}</span>
                   <p className="mt-3 text-xs text-slate-400">Evaluation: {attempt.marks_status || "Not evaluated"} · Result: {attempt.result_published ? "Published" : "Not published"}</p>
                 </div>
-                {attempt.session_id ? <Link href={`/staff/manage-exams/${attempt.exam_id}/evaluation/${attempt.session_id}?return_to=%2Fexaminer%2Fstudent-tracking%2F${studentId}`} className="mt-5 inline-flex min-h-10 items-center justify-center rounded-lg bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-cyan-500">View This Student’s Report & Review →</Link> : <p className="mt-5 rounded-lg border border-white/10 bg-slate-900 px-4 py-3 text-center text-xs text-slate-400">No examination session has been started by this student yet.</p>}
+                {attempt.session_id ? <Link href={`/admin/student-performance-report/${attempt.exam_id}/${studentId}`} className="mt-5 inline-flex min-h-10 items-center justify-center rounded-lg bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-cyan-500">View This Student’s Report & Review →</Link> : <p className="mt-5 rounded-lg border border-white/10 bg-slate-900 px-4 py-3 text-center text-xs text-slate-400">No examination session has been started by this student yet.</p>}
               </article>)}
             </div>}
           </section>
