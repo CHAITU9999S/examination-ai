@@ -77,10 +77,6 @@ export default function ExaminerExamsPage() {
   const [suspiciousLimits, setSuspiciousLimits] = useState<Record<string, string>>(defaultSuspiciousLimits);
   const [randomizeQuestions, setRandomizeQuestions] = useState(true);
   const [mandatoryQuestionsEnabled, setMandatoryQuestionsEnabled] = useState(false);
-  const [mandatoryQuestionCount, setMandatoryQuestionCount] = useState("");
-  const [mandatoryQuestionType, setMandatoryQuestionType] = useState("");
-  const [mandatoryQuestionDifficulty, setMandatoryQuestionDifficulty] = useState("");
-  const [mandatoryQuestionMarks, setMandatoryQuestionMarks] = useState("");
   const [useGroupCounts, setUseGroupCounts] = useState(false);
   const [groupCounts, setGroupCounts] = useState<Record<string, string>>(defaultGroupCounts);
 
@@ -154,10 +150,6 @@ export default function ExaminerExamsPage() {
     setSuspiciousLimits(defaultSuspiciousLimits);
     setRandomizeQuestions(true);
     setMandatoryQuestionsEnabled(false);
-    setMandatoryQuestionCount("");
-    setMandatoryQuestionType("");
-    setMandatoryQuestionDifficulty("");
-    setMandatoryQuestionMarks("");
     setUseGroupCounts(false);
     setGroupCounts(defaultGroupCounts);
   }
@@ -313,28 +305,7 @@ export default function ExaminerExamsPage() {
       selectionRules.group_counts = parsedGroupCounts;
     }
     if (marksMode === "question_groups") selectionRules.marks_by_group = parsedGroupMarks;
-    const mandatoryCount = mandatoryQuestionCount.trim() === "" ? null : Number(mandatoryQuestionCount);
-    if (mandatoryQuestionsEnabled && mandatoryCount !== null && (!Number.isInteger(mandatoryCount) || mandatoryCount < 1 || mandatoryCount > questionCount)) {
-      setError("Enter a whole-number mandatory count between 1 and the total number of questions, or leave it blank for AI to decide.");
-      return;
-    }
-    const mandatoryMarks = mandatoryQuestionMarks.trim() === "" ? null : Number(mandatoryQuestionMarks);
-    if (mandatoryQuestionsEnabled && mandatoryMarks !== null && (!Number.isFinite(mandatoryMarks) || mandatoryMarks <= 0)) {
-      setError("Mandatory question marks must be a positive number, or leave them blank for AI to decide.");
-      return;
-    }
-    selectionRules.mandatory_questions_enabled = mandatoryQuestionsEnabled;
-    if (mandatoryQuestionsEnabled) {
-      if (mandatoryCount !== null) selectionRules.mandatory_question_count = mandatoryCount;
-      if (mandatoryQuestionType) selectionRules.mandatory_question_type = mandatoryQuestionType;
-      if (mandatoryQuestionDifficulty) selectionRules.mandatory_question_difficulty = mandatoryQuestionDifficulty;
-      if (mandatoryMarks !== null) selectionRules.mandatory_question_marks = mandatoryMarks;
-    } else {
-      delete selectionRules.mandatory_question_count;
-      delete selectionRules.mandatory_question_type;
-      delete selectionRules.mandatory_question_difficulty;
-      delete selectionRules.mandatory_question_marks;
-    }
+    selectionRules.mandatory_questions_enabled = Boolean(randomizeQuestions && mandatoryQuestionsEnabled);
     if (useQuestionTimers && Object.keys(parsedQuestionTimes).length) {
       selectionRules.question_time_limits = parsedQuestionTimes;
     }
@@ -491,34 +462,7 @@ export default function ExaminerExamsPage() {
                 />
               </div>
             </div>
-            <section className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
-              <h3 className="font-semibold text-white">Mandatory Questions (Optional)</h3>
-              <p className="mt-1 text-sm text-slate-400">Enable this to reserve the same mandatory questions for every student's paper. You may specify any combination of count, type, difficulty and marks, or leave a field blank for AI to decide. Manually selected mandatory Question Bank questions are preserved; AI fills only the remaining mandatory slots in PDF-only and combined examinations.</p>
-              <label className="mt-3 flex items-center gap-3 text-sm text-slate-200">
-                <input type="checkbox" checked={mandatoryQuestionsEnabled} onChange={(event) => setMandatoryQuestionsEnabled(event.target.checked)} className="h-4 w-4" />
-                Enable mandatory questions
-              </label>
-              {mandatoryQuestionsEnabled && <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <label className="text-sm text-slate-300">Number (blank = AI decides)
-                  <input type="number" min="1" max={totalQuestions} step="1" value={mandatoryQuestionCount} onChange={(event) => setMandatoryQuestionCount(event.target.value)} placeholder="AI decides" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
-                </label>
-                <label className="text-sm text-slate-300">Question type
-                  <select value={mandatoryQuestionType} onChange={(event) => setMandatoryQuestionType(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white">
-                    <option value="">AI decides</option>
-                    {questionTypes.map((type) => <option key={type} value={type}>{type}</option>)}
-                  </select>
-                </label>
-                <label className="text-sm text-slate-300">Difficulty
-                  <select value={mandatoryQuestionDifficulty} onChange={(event) => setMandatoryQuestionDifficulty(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white">
-                    <option value="">AI decides</option>
-                    {difficultyLevels.map((level) => <option key={level} value={level}>{level}</option>)}
-                  </select>
-                </label>
-                <label className="text-sm text-slate-300">Marks per mandatory question
-                  <input type="number" min="0.01" step="0.01" value={mandatoryQuestionMarks} onChange={(event) => setMandatoryQuestionMarks(event.target.value)} placeholder="AI decides" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white" />
-                </label>
-              </div>}
-            </section>
+            
             <div className="grid items-start gap-5 xl:grid-cols-3">
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
                 <h3 className="font-semibold">Time Settings</h3>
@@ -652,8 +596,16 @@ export default function ExaminerExamsPage() {
               <section className="min-w-0 rounded-xl border border-white/10 bg-slate-800/60 p-5">
                 <h3 className="font-semibold">Examination Settings</h3>
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <label className="flex items-center gap-3 text-sm sm:col-span-2"><input type="checkbox" checked={randomizeQuestions} onChange={(event) => setRandomizeQuestions(event.target.checked)} className="h-4 w-4" />Randomized question selection</label>
-                <p className="text-xs text-slate-400 sm:col-span-2">When enabled, the system randomly selects questions from this examination's configured question pool for each student's paper. When disabled, each paper follows the configured question-bank order.</p>
+                <label className="flex items-center gap-3 text-sm sm:col-span-2"><input type="checkbox" checked={randomizeQuestions} onChange={(event) => { const enabled = event.target.checked; setRandomizeQuestions(enabled); if (!enabled) setMandatoryQuestionsEnabled(false); }} className="h-4 w-4" />Randomized question selection</label>
+                <p className="text-xs text-slate-400 sm:col-span-2">When enabled, the system randomly selects questions from this examination's configured question pool for each student's paper. When disabled, every student receives the same questions in the configured order.</p>
+                {randomizeQuestions && <section className="rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4 sm:col-span-2">
+                  <h4 className="font-semibold text-white">Mandatory Questions (Optional)</h4>
+                  <p className="mt-1 text-sm text-slate-400">Enable this to mark individual questions from the examination question pool as common to every student's paper. You will select the specific questions after adding questions to this examination. This does not mean students are required to answer them.</p>
+                  <label className="mt-3 flex items-center gap-3 text-sm text-slate-200">
+                    <input type="checkbox" checked={mandatoryQuestionsEnabled} onChange={(event) => setMandatoryQuestionsEnabled(event.target.checked)} className="h-4 w-4" />
+                    Enable mandatory question selection
+                  </label>
+                </section>}
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={!useGroupCounts} onChange={() => setUseGroupCounts(false)} className="h-4 w-4" />Select a total number of questions (any type and difficulty)</label>
                 <label className="flex items-center gap-3 text-sm"><input type="radio" name="questionMode" checked={useGroupCounts} onChange={() => setUseGroupCounts(true)} className="h-4 w-4" />Select question counts by type and difficulty</label>
               {!useGroupCounts && <div>

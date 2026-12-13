@@ -108,6 +108,21 @@ def test_rejects_missing_difficulty_distribution():
         )
 
 
+def test_accepts_mandatory_question_selection_flag():
+    rules = {"mandatory_questions_enabled": True, "marks_mode": "question_bank"}
+
+    assert validate_exam_config(60, selection_rules=rules, total_questions=5) is True
+
+
+def test_rejects_non_boolean_mandatory_question_selection_flag():
+    with pytest.raises(ValueError, match="mandatory_questions_enabled must be true or false"):
+        validate_exam_config(
+            60,
+            selection_rules={"mandatory_questions_enabled": "yes"},
+            total_questions=5,
+        )
+
+
 def test_rejects_unknown_selection_rule():
     rules = {
         "difficulty": "Easy",

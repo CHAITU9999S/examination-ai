@@ -375,17 +375,18 @@ def generate_session_question_ids(
         len(questions),
     )
 
+    mandatory_feature_enabled = bool(rules.get("mandatory_questions_enabled")) and bool(exam.randomize_questions)
     mandatory_ids = {
         row[0] for row in db.query(ExamQuestion.question_id).filter(
             ExamQuestion.exam_id == exam.id,
             ExamQuestion.is_mandatory.is_(True),
         ).all()
-    }
+    } if mandatory_feature_enabled else set()
     mandatory_questions = [question for question in questions if question.id in mandatory_ids]
-    configured_mandatory_count = rules.get("mandatory_question_count")
+    configured_mandatory_count = rules.get("mandatory_question_count") if mandatory_feature_enabled else None
     if configured_mandatory_count not in (None, ""):
         required_mandatory_count = int(configured_mandatory_count)
-    elif rules.get("mandatory_questions_enabled"):
+    elif mandatory_feature_enabled:
         # In Question Bank-only exams the Examiner chooses the mandatory
         # questions manually, so their selected count becomes the final count.
         required_mandatory_count = len(mandatory_questions)

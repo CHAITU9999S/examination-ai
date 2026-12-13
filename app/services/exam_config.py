@@ -222,12 +222,16 @@ def validate_exam_config(
             "marks_mode",
             "question_marks",
             "negative_marks_by_question",
+            "mandatory_questions_enabled",
         }
 
         if not set(selection_rules).issubset(allowed_keys):
             raise ValueError(
                 "Unknown selection rule"
             )
+
+        if "mandatory_questions_enabled" in selection_rules and not isinstance(selection_rules["mandatory_questions_enabled"], bool):
+            raise ValueError("mandatory_questions_enabled must be true or false.")
 
         marks_mode = selection_rules.get("marks_mode")
         if marks_mode is not None and marks_mode not in {
