@@ -203,6 +203,43 @@ def _build_balanced_group_counts(questions, number_of_questions, total_marks=Non
         raise ValueError("The question bank cannot provide the configured balanced question distribution.")
     return {group: count for group, count in counts.items() if count > 0}
 
+
+def _build_diverse_group_counts(questions, number_of_questions, reserved_questions=None):
+    """Allocate optional paper slots across as many eligible types and levels as possible."""
+    reserved_questions = list(reserved_questions or [])
+    available_by_group = {}
+    all_types = {_enum_value(question.question_type) for question in reserved_questions}
+    all_difficulties = {_enum_value(question.difficulty) for question in reserved_questions}
+    selected_types = set(all_types)
+    selected_difficulties = set(all_difficulties)
+    for question in questions:
+        question_type = _enum_value(question.question_type)
+        difficulty = _enum_value(question.difficulty)
+        group = f"{difficulty}|{question_type}"
+        available_by_group[group] = available_by_group.get(group, 0) + 1
+        all_types.add(question_type)
+        all_difficulties.add(difficulty)
+    if number_of_questions < 0 or number_of_questions > sum(available_by_group.values()):
+        raise ValueError("Not enough eligible questions are available for a balanced paper.")
+    target_types = min(4, len(all_types), len(reserved_questions) + number_of_questions)
+    target_difficulties = min(3, len(all_difficulties), len(reserved_questions) + number_of_questions)
+    counts = {}
+    for _ in range(number_of_questions):
+        candidates = [g for g, n in available_by_group.items() if counts.get(g, 0) < n]
+        if not candidates:
+            raise ValueError("The question bank cannot provide the requested diverse paper.")
+        def priority(group):
+            difficulty, question_type = group.split("|", 1)
+            new_type = question_type not in selected_types and len(selected_types) < target_types
+            new_difficulty = difficulty not in selected_difficulties and len(selected_difficulties) < target_difficulties
+            return (int(new_type) + int(new_difficulty), int(new_type), int(new_difficulty), -counts.get(group, 0), group)
+        chosen = max(candidates, key=priority)
+        difficulty, question_type = chosen.split("|", 1)
+        counts[chosen] = counts.get(chosen, 0) + 1
+        selected_types.add(question_type)
+        selected_difficulties.add(difficulty)
+    return {group: count for group, count in counts.items() if count > 0}
+
 def _generate_exact_marks_selection(
     questions,
     number_of_questions,
@@ -212,8 +249,9 @@ def _generate_exact_marks_selection(
     marks_by_group=None,
     question_marks=None,
     randomize=True,
+    reserved_questions=None,
 ):
-    """Select an exact-size paper whose effective question marks equal Total Marks."""
+    """Select an exact-size paper whose marks match while preferring broad type/level diversity."""
     import random
 
     target_cents = round(float(total_marks) * 100)
@@ -305,6 +343,26 @@ def _generate_exact_marks_selection(
     if randomize:
         rng.shuffle(ordered_questions)
 
+    reserved_questions = list(reserved_questions or [])
+    question_by_id = {question.id: question for question in ordered_questions}
+
+    def diversity_score(ids):
+        chosen = reserved_questions + [question_by_id[qid] for qid in ids]
+        types, difficulties, groups = {}, {}, {}
+        for question in chosen:
+            q_type = _enum_value(question.question_type)
+            difficulty = _enum_value(question.difficulty)
+            types[q_type] = types.get(q_type, 0) + 1
+            difficulties[difficulty] = difficulties.get(difficulty, 0) + 1
+            group = f"{difficulty}|{q_type}"
+            groups[group] = groups.get(group, 0) + 1
+        return (
+            len(types), len(difficulties), len(groups),
+            -max(types.values(), default=0),
+            -max(difficulties.values(), default=0),
+            -max(groups.values(), default=0),
+        )
+
     states = {(0, 0): ()}
     for question in ordered_questions:
         marks_cents = effective_marks(question)
@@ -312,23 +370,19 @@ def _generate_exact_marks_selection(
             if count >= number_of_questions or amount + marks_cents > target_cents:
                 continue
             key = (count + 1, amount + marks_cents)
-            if key not in states:
-                states[key] = selected_ids + (question.id,)
+            candidate = selected_ids + (question.id,)
+            current = states.get(key)
+            if current is None or diversity_score(candidate) > diversity_score(current):
+                states[key] = candidate
 
-    candidates = [
-        ids
-        for (count, amount), ids in states.items()
-        if count == number_of_questions and amount == target_cents
-    ]
-    if not candidates:
+    selected_ids = states.get((number_of_questions, target_cents))
+    if selected_ids is None:
         raise ValueError(
             f"The assigned question bank cannot create a paper with exactly "
             f"{number_of_questions} questions and {target_cents / 100:g} total marks. "
             "Add eligible questions or adjust Total Questions/Total Marks."
         )
-
-    # No type/difficulty mix is imposed unless the creator configured group counts.
-    return list(rng.choice(candidates))
+    return list(selected_ids)
 
 
 # ==========================================
@@ -463,6 +517,28 @@ def generate_session_question_ids(
         if sum(remaining_group_counts.values()) != remaining_count:
             raise ValueError("Mandatory questions do not match the configured type/difficulty question counts.")
 
+    elif (
+        not isinstance(difficulty_counts, dict)
+        and not isinstance(question_type_counts, dict)
+        and not rules.get("difficulty")
+        and exam.total_marks is None
+    ):
+        eligible_optional_questions = optional_questions
+        if rules.get("marks_mode") == "question_groups":
+            eligible_marks_groups = {
+                key for key, value in (rules.get("marks_by_group") or {}).items()
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+            }
+            eligible_optional_questions = [
+                question for question in optional_questions
+                if f"{_enum_value(question.difficulty)}|{_enum_value(question.question_type)}" in eligible_marks_groups
+            ]
+        remaining_group_counts = _build_diverse_group_counts(
+            eligible_optional_questions,
+            remaining_count,
+            reserved_questions=mandatory_questions,
+        )
+
     # Give each student a different question set whenever the pool allows it.
     # When question-order randomization is disabled, retain the exam's configured
     # order within each student's unique selection.
@@ -515,6 +591,7 @@ def generate_session_question_ids(
                 marks_by_group=rules.get("marks_by_group"),
                 question_marks=rules.get("question_marks"),
                 randomize=exam.randomize_questions is not False,
+                reserved_questions=mandatory_questions if remaining_group_counts is None else None,
             )
         else:
             optional_ids = generate_paper(

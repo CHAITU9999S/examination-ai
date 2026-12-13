@@ -121,3 +121,30 @@ def test_total_marks_rejects_question_bank_that_cannot_reach_the_target():
         _generate_exact_marks_selection(
             questions, 2, 6, seed="exam-student", randomize=True
         )
+
+
+def test_exact_total_marks_selection_prefers_maximum_type_and_level_diversity():
+    from app.services.session_service import _generate_exact_marks_selection
+
+    question_types = ["MCQ", "multi_select", "short_answer", "long_answer", "image_upload"]
+    difficulties = ["easy", "medium", "hard"]
+    questions = []
+    question_id = 1
+    for difficulty in difficulties:
+        for question_type in question_types:
+            questions.append(SimpleNamespace(
+                id=question_id,
+                question_type=question_type,
+                difficulty=difficulty,
+                marks=1,
+            ))
+            question_id += 1
+
+    selected_ids = _generate_exact_marks_selection(
+        questions, 8, 8, seed="diverse-exact-marks", randomize=True
+    )
+    selected = [question for question in questions if question.id in selected_ids]
+
+    assert len(selected_ids) == 8
+    assert len({question.question_type for question in selected}) >= 4
+    assert len({question.difficulty for question in selected}) == 3

@@ -131,8 +131,12 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
         )
     else:
         distribution_instruction = (
-            "Choose a balanced and appropriate mix of the supported question types "
-            "and difficulty levels. Include multiple levels and types where the source permits."
+            "Build a broadly balanced reusable question pool across the supported question types "
+            "and difficulty levels. Use as many distinct types (up to all five) and levels (up to all three) "
+            "as the PDF genuinely supports; do not concentrate the pool in only one, two, or three types "
+            "or levels when more variety is supported. Spread questions as evenly as practical across "
+            "eligible type/difficulty combinations, while keeping every question relevant to the examination "
+            "subject and source material. Individual student papers must also draw from a diverse mix."
         )
         if rules.get("difficulty"):
             distribution_instruction += " Use only difficulty: " + str(rules["difficulty"]) + "."
@@ -161,6 +165,7 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
 Create original examination questions using only the factual content in the supplied PDF text.
 Examination title: {exam.title}
 Subject: {exam.subject or "Use the source subject"}
+Every question must be directly relevant to this examination title and subject, not merely mention a word from them. Treat the examination subject as a strict scope: ignore unrelated sections in the PDF, avoid generic filler questions, and do not create questions that would belong to a different subject or examination. Each question must assess an important concept actually taught in the selected PDF material, and its answer key must be directly supported by that material.
 Generate exactly {pool_count} questions.
 Supported question types: {json.dumps(type_names)}
 Supported difficulty levels: {json.dumps(difficulty_names)}

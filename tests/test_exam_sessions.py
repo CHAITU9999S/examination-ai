@@ -1160,3 +1160,48 @@ def test_paper_generation_accepts_question_times_equal_to_overall_duration(db_se
     )
 
     assert len(selected_ids) == 2
+
+
+def test_unconfigured_student_papers_use_diverse_types_and_difficulty_levels(db_session):
+    student = create_student(db_session, email="diverse-paper-student@test.com")
+    exam = create_exam(db_session, title="Balanced Unrestricted Paper")
+    exam.total_questions = 8
+    exam.randomize_questions = True
+    exam.selection_rules = {
+        "mandatory_questions_enabled": True,
+        "mandatory_question_count": 1,
+    }
+    db_session.commit()
+
+    question_types = ["MCQ", "multi_select", "short_answer", "long_answer", "image_upload"]
+    difficulties = ["easy", "medium", "hard"]
+    assigned = []
+    for difficulty in difficulties:
+        for question_type in question_types:
+            for index in range(2):
+                question = QuestionBank(
+                    question_text=f"{difficulty} {question_type} question {index}",
+                    question_type=question_type,
+                    subject="General Knowledge",
+                    difficulty=difficulty,
+                    marks=1,
+                    negative_marks=0,
+                )
+                db_session.add(question)
+                db_session.flush()
+                row = ExamQuestion(
+                    exam_id=exam.id,
+                    question_id=question.id,
+                    question_order=len(assigned) + 1,
+                    is_mandatory=(not assigned),
+                )
+                db_session.add(row)
+                assigned.append((question, row))
+    db_session.commit()
+
+    selected_ids = generate_session_question_ids(exam, student.id, db_session)
+    selected_questions = [question for question, _ in assigned if question.id in selected_ids]
+
+    assert len(selected_ids) == 8
+    assert len({question.question_type for question in selected_questions}) >= 4
+    assert len({question.difficulty for question in selected_questions}) == 3
