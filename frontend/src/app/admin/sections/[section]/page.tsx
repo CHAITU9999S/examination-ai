@@ -48,10 +48,10 @@ const sections: Record<string, { title: string; description: string; items: Sect
   },
   "question-banks": {
     title: "Question Bank",
-    description: "Browse all question banks stored in the platform and access the planned PDF question bank area.",
+    description: "Browse all question banks and uploaded PDF question bank files.",
     items: [
       { title: "Question Banks", description: "View all existing question banks in the database, search and sort them, and inspect their full details. Read-only for Admins.", href: "/staff/question-banks" },
-      { title: "PDF Question Banks", description: "Open the PDF question bank area. Its functionality will be added in the next stage.", href: "/admin/pdf-question-banks" },
+      { title: "PDF Question Banks", description: "View PDF question banks uploaded by Examiners.", href: "/admin/pdf-question-banks" },
     ],
   },
   "track-users": {
@@ -71,6 +71,7 @@ export default function AdminSectionPage() {
   const [authorized, setAuthorized] = useState(false);
   const [role, setRole] = useState<"admin" | "examiner" | null>(null);
   const [loading, setLoading] = useState(true);
+  const [questionBankTab, setQuestionBankTab] = useState<"banks" | "pdf">("banks");
   const section = useMemo(() => sections[params.section], [params.section]);
   const dashboardHref = role === "examiner" ? "/examiner/dashboard" : "/admin/dashboard";
   const previousSectionHref = role === "examiner"
@@ -79,9 +80,11 @@ export default function AdminSectionPage() {
       ? "/admin/sections/users"
       : dashboardHref;
   const previousSectionLabel = previousSectionHref === dashboardHref ? "Dashboard" : "User Management";
-  const visibleItems = role === "examiner" && params.section === "examinations"
-    ? section?.items.filter((item) => item.title !== "All Examinations") || []
-    : section?.items || [];
+  const visibleItems = params.section === "question-banks" && role === "admin"
+    ? section?.items.filter((item) => questionBankTab === "banks" ? item.title === "Question Banks" : item.title === "PDF Question Banks") || []
+    : role === "examiner" && params.section === "examinations"
+      ? section?.items.filter((item) => item.title !== "All Examinations") || []
+      : section?.items || [];
   const sectionDescription = role === "examiner" && params.section === "examinations"
     ? "Create and manage examinations created by your account."
     : section?.description || "";
@@ -148,7 +151,11 @@ export default function AdminSectionPage() {
       <div className="mx-auto max-w-7xl px-6 py-10">
         <h1 className="text-3xl font-bold">{section.title}</h1>
         <p className="mt-2 text-slate-400">{sectionDescription}</p>
-        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {params.section === "question-banks" && role === "admin" && <div className="mt-8 flex flex-wrap gap-2 rounded-xl border border-white/10 bg-slate-900 p-2" role="tablist" aria-label="Question bank sections">
+          <button type="button" role="tab" aria-selected={questionBankTab === "banks"} onClick={() => setQuestionBankTab("banks")} className={questionBankTab === "banks" ? "rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm" : "rounded-lg px-5 py-2.5 text-sm font-semibold text-slate-400 hover:bg-white/5 hover:text-white"}>Question Banks</button>
+          <button type="button" role="tab" aria-selected={questionBankTab === "pdf"} onClick={() => setQuestionBankTab("pdf")} className={questionBankTab === "pdf" ? "rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm" : "rounded-lg px-5 py-2.5 text-sm font-semibold text-slate-400 hover:bg-white/5 hover:text-white"}>PDF Question Banks</button>
+        </div>}
+        <div className={params.section === "question-banks" ? "mt-4 grid gap-4 sm:grid-cols-1" : "mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3"}>
           {visibleItems.map((item) => (
             <article key={item.href} className="rounded-xl border border-white/10 bg-slate-900 p-5">
               <h2 className="font-semibold">{item.title}</h2>

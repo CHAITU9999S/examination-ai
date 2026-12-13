@@ -52,8 +52,10 @@ function SessionEvaluationPageContent(){
   return()=>{cancelled=true;};
  },[router]);
  const requestedReturnTo=search.get("return_to");
- const previousHref=readOnly&&requestedReturnTo&&requestedReturnTo.startsWith("/admin/")&&!requestedReturnTo.startsWith("//")
-  ? requestedReturnTo
+ const safeAdminReturn=readOnly&&requestedReturnTo&&requestedReturnTo.startsWith("/admin/")&&!requestedReturnTo.startsWith("//");
+ const safeExaminerReturn=!readOnly&&requestedReturnTo&&requestedReturnTo.startsWith("/examiner/student-tracking/")&&!requestedReturnTo.startsWith("//");
+ const previousHref=safeAdminReturn||safeExaminerReturn
+  ? requestedReturnTo!
   : readOnly? `/admin/exams/${examId}` : `/staff/manage-exams/${examId}`;
  const [data,setData]=useState<ReviewData|null>(null);const [index,setIndex]=useState(0);
  const [marks,setMarks]=useState("");const [feedback,setFeedback]=useState("");const [grade,setGrade]=useState("");

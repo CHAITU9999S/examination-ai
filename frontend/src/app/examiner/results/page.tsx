@@ -18,6 +18,7 @@ interface HistoricalResult {
   assigned_by_name?: string | null;
   assigned_by_role?: string | null;
   student_name: string;
+  student_id: number;
   obtained_marks: number;
   total_marks: number;
   percentage: number;
@@ -98,8 +99,10 @@ export default function ExaminerResultsPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [facePhotoUrls, setFacePhotoUrls] = useState<Record<number, string>>({});
-  const [evaluationView, setEvaluationView] = useState<"pending" | "completed">("pending");
-  const [resultsSection, setResultsSection] = useState<"evaluations" | "historical">("evaluations");
+  const [resultsSection, setResultsSection] = useState<"pending" | "completed" | "historical">("pending");
+  const [resultsScope, setResultsScope] = useState<"student" | "exam">("student");
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [selectedExamId, setSelectedExamId] = useState("");
 
   const loadSessions = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -135,9 +138,13 @@ export default function ExaminerResultsPage() {
       const exams = Array.isArray(examsData) ? examsData : Array.isArray(examsData?.exams) ? examsData.exams : [];
       const scopedExams = profile.role === "admin" ? exams : exams.filter((exam: OwnedExam) => Number(exam.created_by) === Number(profile.id));
       const scopedExamIds = new Set(scopedExams.map((exam: OwnedExam) => Number(exam.id)));
-      setSessions((Array.isArray(sessionData.sessions) ? sessionData.sessions : []).filter((session: ReviewSession) => profile.role === "admin" || scopedExamIds.has(Number(session.exam_id))));
+      const scopedSessions = (Array.isArray(sessionData.sessions) ? sessionData.sessions : []).filter((session: ReviewSession) => profile.role === "admin" || scopedExamIds.has(Number(session.exam_id)));
+      const scopedHistory = (Array.isArray(historyData.results) ? historyData.results : []).filter((item: HistoricalResult) => profile.role === "admin" || scopedExamIds.has(Number(item.exam_id)));
+      setSessions(scopedSessions);
       setOwnedExams(scopedExams);
-      setHistory((Array.isArray(historyData.results) ? historyData.results : []).filter((item: HistoricalResult) => profile.role === "admin" || scopedExamIds.has(Number(item.exam_id))));
+      setHistory(scopedHistory);
+      setSelectedStudentId((current) => current || String(scopedSessions[0]?.student_id ?? scopedHistory[0]?.student_id ?? ""));
+      setSelectedExamId((current) => current || String(scopedExams[0]?.id ?? ""));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load sessions.");
     } finally {
@@ -215,7 +222,24 @@ export default function ExaminerResultsPage() {
     }
   }
 
-  const visibleSessions = useMemo(() => [...sessions]
+  const studentOptions = useMemo(() => {
+    const people = new Map<number, string>();
+    sessions.forEach((item) => people.set(Number(item.student_id), item.student_name));
+    history.forEach((item) => people.set(Number(item.student_id), item.student_name));
+    return [...people.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [sessions, history]);
+  const scopedSessions = useMemo(() => sessions.filter((item) => resultsScope === "student"
+    ? selectedStudentId !== "" && Number(item.student_id) === Number(selectedStudentId)
+    : selectedExamId !== "" && Number(item.exam_id) === Number(selectedExamId)), [sessions, resultsScope, selectedStudentId, selectedExamId]);
+  const scopedHistory = useMemo(() => history.filter((item) => resultsScope === "student"
+    ? selectedStudentId !== "" && Number(item.student_id) === Number(selectedStudentId)
+    : selectedExamId !== "" && Number(item.exam_id) === Number(selectedExamId)), [history, resultsScope, selectedStudentId, selectedExamId]);
+  const scopedOwnedExams = useMemo(() => {
+    if (resultsScope === "exam") return ownedExams.filter((exam) => selectedExamId !== "" && Number(exam.id) === Number(selectedExamId));
+    const studentExamIds = new Set([...scopedSessions.map((item) => Number(item.exam_id)), ...scopedHistory.map((item) => Number(item.exam_id))]);
+    return ownedExams.filter((exam) => studentExamIds.has(Number(exam.id)));
+  }, [ownedExams, resultsScope, selectedExamId, scopedSessions, scopedHistory]);
+  const visibleSessions = useMemo(() => [...scopedSessions]
     .filter((item) => !searchTerm.trim() || [
       item.exam_title, item.student_name, item.creator_name, item.assigned_by_name,
     ].some((value) => String(value || "").toLowerCase().includes(searchTerm.trim().toLowerCase())))
@@ -224,8 +248,8 @@ export default function ExaminerResultsPage() {
       if (sortBy === "student") return a.student_name.localeCompare(b.student_name);
       if (sortBy === "oldest") return String(a.submitted_at || "").localeCompare(String(b.submitted_at || ""));
       return String(b.submitted_at || "").localeCompare(String(a.submitted_at || ""));
-    }), [sessions, searchTerm, sortBy]);
-  const visibleHistory = useMemo(() => [...history]
+    }), [scopedSessions, searchTerm, sortBy]);
+  const visibleHistory = useMemo(() => [...scopedHistory]
     .filter((item) => !searchTerm.trim() || [
       item.exam_title, item.student_name, item.creator_name, item.assigned_by_name,
     ].some((value) => String(value || "").toLowerCase().includes(searchTerm.trim().toLowerCase())))
@@ -235,7 +259,13 @@ export default function ExaminerResultsPage() {
       if (sortBy === "marks") return b.obtained_marks - a.obtained_marks;
       if (sortBy === "oldest") return String(a.submitted_at || "").localeCompare(String(b.submitted_at || ""));
       return String(b.submitted_at || "").localeCompare(String(a.submitted_at || ""));
-    }), [history, searchTerm, sortBy]);
+    }), [scopedHistory, searchTerm, sortBy]);
+  const displayedSessions = useMemo(() => visibleSessions.filter((session) => {
+    const submitted = session.session_status === "submitted" || session.session_status === "auto_submitted";
+    return submitted && (resultsSection === "pending" ? !session.result_ready : session.result_ready);
+  }), [visibleSessions, resultsSection]);
+
+  const selectedScopeReady = resultsScope === "student" ? selectedStudentId !== "" : selectedExamId !== "";
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -278,15 +308,24 @@ export default function ExaminerResultsPage() {
         </div>
 
         {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">{error}</div>}
-        <div className="mt-8 flex flex-wrap gap-2 rounded-xl border border-white/10 bg-slate-900 p-2" role="tablist" aria-label="Results sections">
-          <button type="button" role="tab" aria-selected={resultsSection === "evaluations"} onClick={() => setResultsSection("evaluations")} className={`rounded-lg px-5 py-2.5 text-sm font-semibold transition ${resultsSection === "evaluations" ? "bg-cyan-600 text-white" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}>Evaluations</button>
-          <button type="button" role="tab" aria-selected={resultsSection === "historical"} onClick={() => setResultsSection("historical")} className={`rounded-lg px-5 py-2.5 text-sm font-semibold transition ${resultsSection === "historical" ? "bg-cyan-600 text-white" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}>Historical Results <span className="ml-1 text-xs">({history.length})</span></button>
+        <div className="mt-8 flex flex-wrap gap-2 rounded-xl border border-white/10 bg-slate-900 p-2" role="tablist" aria-label="Results scope">
+          <button type="button" role="tab" aria-selected={resultsScope === "student"} onClick={() => setResultsScope("student")} className={resultsScope === "student" ? "rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold text-white" : "rounded-lg px-5 py-2.5 text-sm font-semibold text-slate-400 hover:bg-white/5 hover:text-white"}>Student Name Wise</button>
+          <button type="button" role="tab" aria-selected={resultsScope === "exam"} onClick={() => setResultsScope("exam")} className={resultsScope === "exam" ? "rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold text-white" : "rounded-lg px-5 py-2.5 text-sm font-semibold text-slate-400 hover:bg-white/5 hover:text-white"}>Examination Wise</button>
         </div>
-        {resultsSection === "evaluations" && <>
+        <section className="mt-4 rounded-xl border border-white/10 bg-slate-900/70 p-4">
+          {resultsScope === "student" ? <div className="max-w-xl"><label htmlFor="result-student-select" className="mb-2 block text-sm font-semibold text-slate-200">Select Student</label><select id="result-student-select" value={selectedStudentId} onChange={(event) => setSelectedStudentId(event.target.value)} className="w-full rounded-lg border border-white/15 bg-slate-800 px-3 py-3 text-sm text-white"><option value="">Select a student</option>{studentOptions.map((student) => <option key={student.id} value={student.id}>{student.name}</option>)}</select><p className="mt-2 text-xs text-slate-400">Pending evaluations, completed evaluations, and historical results below will be limited to the selected student.</p></div>
+          : <div className="max-w-xl"><label htmlFor="result-exam-select" className="mb-2 block text-sm font-semibold text-slate-200">Select Examination</label><select id="result-exam-select" value={selectedExamId} onChange={(event) => setSelectedExamId(event.target.value)} className="w-full rounded-lg border border-white/15 bg-slate-800 px-3 py-3 text-sm text-white"><option value="">Select an examination</option>{ownedExams.map((exam) => <option key={exam.id} value={exam.id}>{exam.title}</option>)}</select><p className="mt-2 text-xs text-slate-400">Choose an examination to view its pending evaluations, completed evaluations, and historical results.</p></div>}
+        </section>
+        <div className="mt-8 flex flex-wrap gap-2 rounded-xl border border-white/10 bg-slate-900 p-2" role="tablist" aria-label="Student or examination result views">
+          <button type="button" role="tab" aria-selected={resultsSection === "pending"} onClick={() => setResultsSection("pending")} className={resultsSection === "pending" ? "rounded-lg bg-amber-500/15 px-5 py-2.5 text-sm font-semibold text-amber-200" : "rounded-lg px-5 py-2.5 text-sm font-semibold text-slate-400 hover:bg-white/5 hover:text-white"}>Evaluation Pending</button>
+          <button type="button" role="tab" aria-selected={resultsSection === "completed"} onClick={() => setResultsSection("completed")} className={resultsSection === "completed" ? "rounded-lg bg-emerald-500/15 px-5 py-2.5 text-sm font-semibold text-emerald-200" : "rounded-lg px-5 py-2.5 text-sm font-semibold text-slate-400 hover:bg-white/5 hover:text-white"}>Evaluation Completed</button>
+          <button type="button" role="tab" aria-selected={resultsSection === "historical"} onClick={() => setResultsSection("historical")} className={resultsSection === "historical" ? "rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold text-white" : "rounded-lg px-5 py-2.5 text-sm font-semibold text-slate-400 hover:bg-white/5 hover:text-white"}>Historical Results <span className="ml-1 text-xs">({scopedHistory.length})</span></button>
+        </div>
+        {resultsSection !== "historical" && <>
         <section className="mt-8 space-y-6">
           {(() => {
             const examSessions = new Map<number, ReviewSession[]>();
-            sessions.forEach((session) => {
+            scopedSessions.forEach((session) => {
               const current = examSessions.get(session.exam_id) || [];
               current.push(session);
               examSessions.set(session.exam_id, current);
@@ -297,8 +336,8 @@ export default function ExaminerResultsPage() {
               const submitted = (examSessions.get(exam.id) || []).filter(isSubmitted);
               return submitted.length > 0 && submitted.every((session) => session.result_ready);
             };
-            const evaluated = ownedExams.filter(isEvaluated);
-            const pending = ownedExams.filter((exam) => !isEvaluated(exam) && (exam.exam_status === "completed_not_evaluated" || (examSessions.get(exam.id) || []).some(isSubmitted)));
+            const evaluated = scopedOwnedExams.filter(isEvaluated);
+            const pending = scopedOwnedExams.filter((exam) => !isEvaluated(exam) && (exam.exam_status === "completed_not_evaluated" || (examSessions.get(exam.id) || []).some(isSubmitted)));
             const renderExam = (exam: OwnedExam, evaluatedState: boolean) => (
               <article key={exam.id} className={`flex flex-col rounded-xl border p-5 ${evaluatedState ? "border-emerald-400/20 bg-emerald-500/[0.04]" : "border-amber-400/20 bg-amber-500/[0.04]"}`}>
                 <div className="flex-1">
@@ -326,16 +365,12 @@ export default function ExaminerResultsPage() {
             return (
               <div className="rounded-2xl border border-white/10 bg-slate-900 p-6">
                 <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div><h2 className="text-xl font-bold">Evaluation</h2><p className="mt-1 text-sm text-slate-400">Choose a status to view only the examinations in that evaluation category.</p></div>
-                  <div className="flex rounded-xl border border-white/10 bg-slate-950 p-1" role="tablist" aria-label="Evaluation status">
-                    <button type="button" role="tab" aria-selected={evaluationView === "pending"} onClick={() => setEvaluationView("pending")} className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${evaluationView === "pending" ? "bg-amber-500/15 text-amber-200" : "text-slate-400 hover:text-white"}`}>Evaluation Pending <span className="ml-1">{pending.length}</span></button>
-                    <button type="button" role="tab" aria-selected={evaluationView === "completed"} onClick={() => setEvaluationView("completed")} className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${evaluationView === "completed" ? "bg-emerald-500/15 text-emerald-200" : "text-slate-400 hover:text-white"}`}>Evaluation Completed <span className="ml-1">{evaluated.length}</span></button>
-                  </div>
+                  <div><h2 className="text-xl font-bold">{resultsSection === "pending" ? "Evaluation Pending" : "Evaluation Completed"}</h2><p className="mt-1 text-sm text-slate-400">Only the selected student or examination is included in this evaluation view.</p></div>
                 </div>
-                {loading ? <p className="py-8 text-center text-slate-400">Loading examinations...</p> :
-                  (evaluationView === "pending" ? pending : evaluated).length === 0 ?
-                    <p className="py-8 text-center text-slate-400">{evaluationView === "pending" ? "No examinations are currently pending evaluation." : "No completed evaluations are available yet."}</p> :
-                    <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">{(evaluationView === "pending" ? pending : evaluated).map((exam) => renderExam(exam, evaluationView === "completed"))}</div>}
+                {!selectedScopeReady ? <p className="py-8 text-center text-slate-400">{resultsScope === "student" ? "Select a student to view their evaluation records." : "Select an examination to view its evaluation records."}</p> : loading ? <p className="py-8 text-center text-slate-400">Loading examinations...</p> :
+                  (resultsSection === "pending" ? pending : evaluated).length === 0 ?
+                    <p className="py-8 text-center text-slate-400">{resultsSection === "pending" ? "No examinations are currently pending evaluation." : "No completed evaluations are available yet."}</p> :
+                    <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">{(resultsSection === "pending" ? pending : evaluated).map((exam) => renderExam(exam, resultsSection === "completed"))}</div>}
               </div>
             );
           })()}
@@ -343,9 +378,11 @@ export default function ExaminerResultsPage() {
         {message && <div role="status" className="mt-6 rounded-xl border border-green-500/30 bg-green-500/10 px-5 py-4 text-sm text-green-300">{message}</div>}
 
         <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-6">
-          {loading ? (
+          {!selectedScopeReady ? (
+            <p className="py-12 text-center text-slate-400">{resultsScope === "student" ? "Select a student to view their submitted examination sessions." : "Select an examination to view its submitted student sessions."}</p>
+          ) : loading ? (
             <p className="py-12 text-center text-slate-400">Loading submitted sessions...</p>
-          ) : visibleSessions.length === 0 ? (
+          ) : displayedSessions.length === 0 ? (
             <p className="py-12 text-center text-slate-400">No submitted sessions are available for review.</p>
           ) : (
             <div className="overflow-x-auto">
@@ -364,7 +401,7 @@ export default function ExaminerResultsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleSessions.map((session) => (
+                  {displayedSessions.map((session) => (
                     <tr key={session.session_id} className="border-b border-white/5 last:border-0">
                       <td className="px-4 py-4 font-semibold">{session.exam_title}<span className="mt-1 block text-xs font-normal text-slate-400">Created by: {session.creator_name || "Unknown"} · Assigned by: {session.assigned_by_name || "Unknown"}</span></td>
                       <td className="px-4 py-4">{session.student_name}</td>
@@ -421,10 +458,12 @@ export default function ExaminerResultsPage() {
               <h2 className="text-xl font-bold">Historical Results</h2>
               <p className="mt-1 text-sm text-slate-400">Previously calculated results for examinations you created.</p>
             </div>
-            <span className="text-sm text-slate-400">{visibleHistory.length} of {history.length} result(s)</span>
+            <span className="text-sm text-slate-400">{visibleHistory.length} of {scopedHistory.length} result(s)</span>
           </div>
-          {visibleHistory.length === 0 ? (
-            <p className="py-8 text-center text-slate-400">No historical results are available.</p>
+          {!selectedScopeReady ? (
+            <p className="py-8 text-center text-slate-400">{resultsScope === "student" ? "Select a student to view their historical results." : "Select an examination to view its historical results."}</p>
+          ) : visibleHistory.length === 0 ? (
+            <p className="py-8 text-center text-slate-400">No historical results are available for this selection.</p>
           ) : (
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[760px] text-left text-sm">
