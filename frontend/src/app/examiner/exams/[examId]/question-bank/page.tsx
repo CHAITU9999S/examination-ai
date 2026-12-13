@@ -945,7 +945,7 @@ export default function ExamQuestionBankPage() {
           </section>
         )}
 
-        {examConfig && (
+        {activeView === "edit" && examConfig && (
           <section className={cardClass}>
             <h2 className="text-xl font-semibold">Examination Schedule</h2>
             <p className="mt-1 text-sm text-slate-400">
@@ -995,7 +995,13 @@ export default function ExamQuestionBankPage() {
             <section className={cardClass}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><h2 className="text-lg font-semibold">Current Question Bank</h2><p className="text-sm text-slate-400">{questions.length} questions · {questions.reduce((sum, question) => sum + Number(question.marks || 0), 0).toFixed(2)} total bank marks</p></div>
-                <button type="button" onClick={() => setActiveView("questions")} className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500">View Current Questions</button>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setActiveView("create-question")} disabled={!examConfig.can_edit} className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-40">+ New Question</button>
+                  <Link href={`/examiner/exams/${examId}/select-question-bank`} aria-disabled={!examConfig.can_edit} className={`rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-500 ${!examConfig.can_edit ? "pointer-events-none opacity-40" : ""}`}>+ Select from Question Banks</Link>
+                  <Link href={`/examiner/exams/${examId}/question-sources`} aria-disabled={!examConfig.can_edit} className={`rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10 ${!examConfig.can_edit ? "pointer-events-none opacity-40" : ""}`}>+ Add PDF Questions</Link>
+                  <button type="button" onClick={deleteEntireBank} disabled={working || !examConfig.can_edit} className="rounded-lg border border-red-500/50 px-3 py-2 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-40">Delete Bank</button>
+                  <button type="button" onClick={() => setActiveView("questions")} className="rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5">View All Questions</button>
+                </div>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                 {["MCQ", "multi_select", "short_answer", "long_answer", "image_upload"].map((type) => <div key={type} className="rounded-lg bg-slate-800/60 p-2"><p className="text-xs text-slate-400">{type.replaceAll("_", " ")}</p><p className="font-semibold">{questions.filter((question) => question.question_type === type).length}</p></div>)}
@@ -1005,8 +1011,8 @@ export default function ExamQuestionBankPage() {
             </section>
             <section className={cardClass}>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div><h2 className="text-lg font-semibold">Assigned Students</h2><p className="text-sm text-slate-400">{assignedStudents.filter((student) => student.is_active).length} currently assigned · {assignedStudents.filter((student) => !student.is_active).length} revoked</p></div>
-                <button type="button" onClick={() => setActiveView("assignments")} className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500">View Assigned Students</button>
+                <div><h2 className="text-lg font-semibold">Student Assignation History</h2><p className="text-sm text-slate-400">{assignedStudents.length} total records · {assignedStudents.filter((student) => student.is_active).length} active · {assignedStudents.filter((student) => !student.is_active).length} revoked</p></div>
+                <button type="button" onClick={() => setActiveView("assignments")} className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500">View History & Manage</button>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
                 <div className="rounded-lg bg-slate-800/60 p-3"><p className="text-xs text-slate-400">Total active student accounts</p><p className="text-xl font-semibold">{students.length + assignedStudents.filter((student) => student.is_active).length}</p></div>
@@ -1018,7 +1024,7 @@ export default function ExamQuestionBankPage() {
 
         {activeView === "create-question" && (
         <section className={cardClass}>
-          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Add a New Question</h2><button type="button" onClick={() => setActiveView("questions")} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/5">← Back to Question Bank</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Add a New Question</h2><button type="button" onClick={() => setActiveView("edit")} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/5">← Back to Examination Form</button></div>
           <ActionProgressBar active={working && workingSection === "question"} label="Saving new question" />
           <form onSubmit={addQuestion} className="mt-3 space-y-3">
             <textarea required value={questionText} onChange={(e) => setQuestionText(e.target.value)} placeholder="Write the question..." rows={2} className={fieldClass} />
@@ -1092,10 +1098,6 @@ export default function ExamQuestionBankPage() {
               {examConfig?.randomize_questions && Boolean(examConfig?.selection_rules?.mandatory_questions_enabled) && <p className="mt-2 text-xs text-cyan-200">{questions.filter((question) => question.is_mandatory).length} mandatory question(s) selected. These exact questions will appear in every student's paper; other questions are randomised.</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => setActiveView("create-question")} disabled={!examConfig?.can_edit} className="rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">+ Add Question</button>
-              {examConfig?.can_edit && <Link href={`/examiner/exams/${examId}/select-question-bank`} className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500">+ Select from Question Banks</Link>}
-              {examConfig?.can_edit && <Link href={`/examiner/exams/${examId}/question-sources`} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10">+ Add PDF Questions</Link>}
-              <button type="button" onClick={deleteEntireBank} disabled={working || !examConfig?.can_edit} className="rounded-lg border border-red-500/50 px-4 py-2 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-40">Delete Bank</button>
               <button type="button" onClick={() => void saveAllQuestionChanges()} disabled={working || questionMarksLocked || !examConfig?.can_edit || questions.length === 0} className="rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">{working ? "Saving Changes..." : "Save Question Changes"}</button>
               <SectionFeedback {...sectionFeedback.questions} />
               <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className={fieldClass + " w-auto"}><option value="all">All types</option><option value="MCQ">MCQ</option><option value="multi_select">Multiple select</option><option value="short_answer">Short answer</option><option value="long_answer">Long answer</option><option value="image_upload">Image upload</option></select>
@@ -1159,7 +1161,7 @@ export default function ExamQuestionBankPage() {
 
         )}
 
-{activeView === "questions" && (
+{activeView === "edit" && (
         <section className={cardClass}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1209,7 +1211,7 @@ export default function ExamQuestionBankPage() {
 
 {activeView === "assignments" && (
         <section className={cardClass}>
-          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Assign Students</h2><button type="button" onClick={() => setActiveView("edit")} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/5">← Back to Examination Form</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Student Assignation History & Management</h2><button type="button" onClick={() => setActiveView("edit")} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/5">← Back to Examination Form</button></div>
           <ActionProgressBar active={working && workingSection === "assignments"} label="Saving student assignments" />
           <p className="mt-1 text-sm text-slate-400">Assign students at any time before the scheduled closing time. If no schedule has been set, you can assign students first and schedule the examination later. Assigned students will not see it until publication.</p>
           <div className="mt-3 grid gap-2 md:grid-cols-2">
