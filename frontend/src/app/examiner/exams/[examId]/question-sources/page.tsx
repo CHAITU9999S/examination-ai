@@ -269,20 +269,15 @@ export default function ExaminerExamQuestionSourcesPage() {
           <Link href="/staff/manage-exams" className="rounded-lg border border-white/20 px-4 py-3 text-sm">Cancel</Link>
           {mode === "bank" ? (
             <button type="button" onClick={continueWithBankOnly} className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500">Choose Question Bank Questions</button>
-          ) : (
-            <button type="button" onClick={generateFromPdfs} disabled={working || loading} className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50">{working ? "Analysing PDFs and generating questions..." : mode === "both" ? "Generate Questions & Continue to Question Banks" : "Analyse PDFs & Generate Questions"}</button>
-          )}
-          {working && (
-            <div className="mt-4 w-full" role="status" aria-live="polite">
-              <div className="mb-2 flex items-center justify-between gap-3 text-xs text-slate-300">
-                <span>Analysing PDF and generating examination questions</span>
-                <strong className="tabular-nums text-white">{generationPercent}%</strong>
-              </div>
-              <div role="progressbar" aria-label="Estimated PDF question generation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={generationPercent} className="h-2 w-full overflow-hidden rounded-full bg-slate-700">
+          ) : working ? (
+            <div className="flex min-w-[220px] items-center gap-3" role="status" aria-live="polite">
+              <div role="progressbar" aria-label="Estimated PDF question generation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={generationPercent} className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-700">
                 <div className="h-full rounded-full transition-all duration-300" style={{ width: generationPercent + "%", background: "linear-gradient(90deg,#ff0000 0%,#ff7f00 16.66%,#ffff00 33.33%,#00a000 50%,#0000ff 66.66%,#4b0082 83.33%,#8b00ff 100%)" }} />
               </div>
-              <p className="mt-1 text-[11px] text-slate-400">Estimated progress — exact completion time depends on PDF size and AI processing.</p>
+              <strong className="min-w-[3.5rem] text-right text-sm tabular-nums text-white">{generationPercent}%</strong>
             </div>
+          ) : (
+            <button type="button" onClick={generateFromPdfs} disabled={loading} className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50">{mode === "both" ? "Generate Questions & Continue to Question Banks" : "Analyse PDFs & Generate Questions"}</button>
           )}
         </div>
       </div>
