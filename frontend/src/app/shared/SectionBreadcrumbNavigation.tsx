@@ -6,20 +6,6 @@ import { usePathname } from "next/navigation";
 
 type Crumb = { href: string; label: string };
 type Breadcrumbs = { ancestors: Crumb[]; current: string };
-type GlobalProgress = { visible: boolean; percent: number; label: string; complete: boolean; failed: boolean };
-function progressLabel(url: string, method: string) {
-  if (url.includes("/generate-from-pdf")) return "Analysing PDF and generating questions";
-  if (method === "DELETE") return "Deleting the selected item";
-  if (url.includes("/upload") || url.includes("/pdf")) return "Uploading or processing your file";
-  if (url.includes("/submit")) return "Submitting your examination";
-  if (url.includes("/question")) return "Adding or updating questions";
-  if (url.includes("/report") || url.includes("/result")) return "Preparing examination reports";
-  if (method === "POST" && url.includes("/exam")) return "Saving examination details";
-  if (method === "POST" || method === "PUT" || method === "PATCH") return "Saving your changes";
-  return "Processing your request";
-}
-const hiddenProgress: GlobalProgress = { visible: false, percent: 0, label: "Loading your workspace", complete: false, failed: false };
-
 const ADMIN_USERS: Crumb = { href: "/admin/sections/users", label: "Users" };
 const ADMIN_EXAMS: Crumb = { href: "/admin/sections/examinations", label: "Examinations" };
 const ADMIN_BANKS: Crumb = { href: "/admin/sections/question-banks", label: "Question Bank" };
@@ -198,94 +184,6 @@ export default function SectionBreadcrumbNavigation() {
   const pathname = usePathname() || "";
   const [role, setRole] = useState("examiner");
   const [routeQuery, setRouteQuery] = useState({ scope: "tracking", returnTo: "" });
-  const [loadingProgress, setLoadingProgress] = useState<GlobalProgress>(hiddenProgress);
-
-  useEffect(() => {
-    const originalFetch = window.fetch.bind(window);
-    let pending = 0;
-    let startedAt = 0;
-    let label = "Loading your workspace";
-    let visible = false;
-    let hadFailure = false;
-    let revealTimer: number | undefined;
-    let progressTimer: number | undefined;
-    let hideTimer: number | undefined;
-
-    const clearTimers = () => {
-      if (revealTimer !== undefined) window.clearTimeout(revealTimer);
-      if (progressTimer !== undefined) window.clearInterval(progressTimer);
-      if (hideTimer !== undefined) window.clearTimeout(hideTimer);
-      revealTimer = undefined;
-      progressTimer = undefined;
-      hideTimer = undefined;
-    };
-    const updateEstimate = () => {
-      const elapsed = Math.max(0, Date.now() - startedAt);
-      // Estimated from elapsed time; exact server-side progress is not available for every request.
-      const percent = Math.min(94, Math.round(7 + 87 * (1 - Math.exp(-elapsed / 12000))));
-      setLoadingProgress({ visible: true, percent, label, complete: false, failed: hadFailure });
-    };
-    const finishRequest = (success: boolean) => {
-      if (!success) hadFailure = true;
-      pending = Math.max(0, pending - 1);
-      if (pending > 0) return;
-      if (revealTimer !== undefined) window.clearTimeout(revealTimer);
-      if (progressTimer !== undefined) window.clearInterval(progressTimer);
-      revealTimer = undefined;
-      progressTimer = undefined;
-      if (!visible) return;
-      const failed = hadFailure;
-      setLoadingProgress({
-        visible: true,
-        percent: failed ? 94 : 100,
-        label: failed ? "A request could not be completed" : "Completed",
-        complete: !failed,
-        failed,
-      });
-      visible = false;
-      hideTimer = window.setTimeout(() => setLoadingProgress(hiddenProgress), failed ? 1800 : 650);
-    };
-
-    window.fetch = ((...args: Parameters<typeof fetch>) => {
-      const request = args[0];
-      const url = typeof request === "string" ? request : request instanceof URL ? request.toString() : request.url;
-      const requestMethod = String(
-        args[1]?.method || (typeof Request !== "undefined" && request instanceof Request ? request.method : "GET")
-      ).toUpperCase();
-      // Ignore ordinary reads and authentication traffic. Opening/closing sections
-      // and loading dashboards must not display a progress overlay.
-      if (!["POST", "PUT", "PATCH", "DELETE"].includes(requestMethod)) return originalFetch(...args);
-      if (/\/(auth\/(login|refresh|logout)|token\/refresh)(\/|\?|$)/i.test(url)) return originalFetch(...args);
-      pending += 1;
-      if (pending === 1) label = progressLabel(url, requestMethod);
-      if (pending === 1) {
-        if (hideTimer !== undefined) window.clearTimeout(hideTimer);
-        hideTimer = undefined;
-        startedAt = Date.now();
-        hadFailure = false;
-        visible = false;
-        revealTimer = window.setTimeout(() => {
-          if (pending > 0) {
-            visible = true;
-            setLoadingProgress({ visible: true, percent: 7, label, complete: false, failed: false });
-            progressTimer = window.setInterval(updateEstimate, 150);
-          }
-        }, 250);
-      } else if (visible) {
-        setLoadingProgress((current) => ({ ...current, label }));
-      }
-      return originalFetch(...args).then(
-        (response) => { finishRequest(response.ok); return response; },
-        (error: unknown) => { finishRequest(false); throw error; },
-      );
-    }) as typeof window.fetch;
-
-    return () => {
-      clearTimers();
-      window.fetch = originalFetch;
-    };
-  }, []);
-
   useEffect(() => {
     try {
       const storedUser = localStorage.getItem("examguard_user");
@@ -337,26 +235,6 @@ export default function SectionBreadcrumbNavigation() {
 
   return (
     <>
-      {loadingProgress.visible && (
-        <div role="status" aria-live="polite" style={{ position: "fixed", inset: "0 0 auto", zIndex: 10050, pointerEvents: "none" }}>
-          <div aria-hidden="true" style={{ height: 3, width: "100%", overflow: "hidden", background: "rgba(148,170,190,.12)" }}>
-            <span style={{ display: "block", height: "100%", width: (loadingProgress.complete ? 100 : loadingProgress.percent) + "%", background: "linear-gradient(90deg,#ff0000 0%,#ff7f00 16.66%,#ffff00 33.33%,#00a000 50%,#0000ff 66.66%,#4b0082 83.33%,#8b00ff 100%)", transition: "width .2s ease", boxShadow: "0 0 12px rgba(94,196,201,.4)" }} />
-          </div>
-          <div style={{ position: "fixed", top: 14, right: 14, width: "min(360px,calc(100vw - 28px))", padding: "13px 15px 11px", border: "1px solid rgba(94,196,201,.24)", borderRadius: 13, background: "rgba(13,27,42,.97)", color: "#e8eef5", boxShadow: "0 14px 38px rgba(0,0,0,.32)", backdropFilter: "blur(14px)", pointerEvents: "auto" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 12 }}>
-              <span aria-hidden="true" style={{ width: 8, height: 8, flex: "none", borderRadius: "50%", background: loadingProgress.failed ? "#e18a8a" : loadingProgress.complete ? "#6fd0a0" : "#70c4c5" }} />
-              <span style={{ minWidth: 0, flex: 1, color: "#dbe7ef", fontWeight: 650 }}>{loadingProgress.label}</span>
-              <strong style={{ color: "#9bd6d5", fontVariantNumeric: "tabular-nums", fontSize: 13 }}>{loadingProgress.complete ? "100%" : loadingProgress.percent + "%"}</strong>
-            </div>
-            <div role="progressbar" aria-label="Estimated loading progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={loadingProgress.complete ? 100 : loadingProgress.percent} style={{ height: 6, marginTop: 10, overflow: "hidden", borderRadius: 999, background: "rgba(148,170,190,.16)" }}>
-              <span style={{ display: "block", height: "100%", width: (loadingProgress.complete ? 100 : loadingProgress.percent) + "%", borderRadius: 999, background: loadingProgress.failed ? "#c87575" : loadingProgress.complete ? "#4cae83" : "linear-gradient(90deg,#287d91,#78c7c4)", transition: "width .2s ease" }} />
-            </div>
-            <p style={{ margin: "8px 0 0", color: "#93a8b8", fontSize: 10, lineHeight: 1.45 }}>
-              {loadingProgress.failed ? "Please check the message on this page and try again." : loadingProgress.complete ? "Your request has finished." : "Estimated progress. Actual completion depends on the server and connection."}
-            </p>
-          </div>
-        </div>
-      )}
       {showBreadcrumbs && (
         <nav aria-label="Previous sections" className="mx-auto mb-5 flex w-full max-w-7xl flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm">
           <Link href={dashboardHref} className="font-semibold text-blue-300 transition hover:text-blue-200">Dashboard</Link>

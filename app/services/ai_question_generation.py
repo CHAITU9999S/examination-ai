@@ -188,6 +188,22 @@ PDF TEXT:
     for item in questions:
         if not isinstance(item, dict) or not isinstance(item.get("is_mandatory"), bool):
             raise ValueError("AI returned an invalid mandatory-question selection. Please generate the questions again.")
+        # Normalize answer-key fields to the selected type. AI sometimes
+        # supplies empty option-index fields for subjective question types.
+        question_type = str(item.get("question_type") or "").strip()
+        if question_type == "MCQ":
+            item.pop("correct_option_indices", None)
+            item.pop("correct_option_indexes", None)
+        elif question_type == "multi_select":
+            item.pop("correct_option_index", None)
+            if "correct_option_indices" not in item and isinstance(item.get("correct_option_indexes"), list):
+                item["correct_option_indices"] = item["correct_option_indexes"]
+            item.pop("correct_option_indexes", None)
+        elif question_type in {"short_answer", "long_answer", "image_upload"}:
+            item.pop("correct_option_index", None)
+            item.pop("correct_option_indices", None)
+            item.pop("correct_option_indexes", None)
+            item["options"] = []
         # In an unrestricted marks mode, prevent a low-mark question from
         # being labelled hard when the AI overstates its difficulty.
         if (

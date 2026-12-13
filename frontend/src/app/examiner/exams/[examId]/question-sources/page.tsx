@@ -34,6 +34,7 @@ export default function ExaminerExamQuestionSourcesPage() {
   const [mode, setMode] = useState<SourceMode>("pdf");
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
+  const [generationPercent, setGenerationPercent] = useState(0);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [generationOutcome, setGenerationOutcome] = useState<{
@@ -83,6 +84,17 @@ export default function ExaminerExamQuestionSourcesPage() {
   }, [examId, headers]);
 
   useEffect(() => { void loadSources(); }, [loadSources]);
+
+  useEffect(() => {
+    if (!working) return;
+    const startedAt = Date.now();
+    setGenerationPercent(5);
+    const timer = window.setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      setGenerationPercent(Math.min(94, Math.round(5 + 89 * (1 - Math.exp(-elapsed / 45000)))));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [working]);
 
   const selectedFilesSize = useMemo(() => newFiles.reduce((total, file) => total + file.size, 0), [newFiles]);
 
@@ -140,6 +152,7 @@ export default function ExaminerExamQuestionSourcesPage() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to generate questions from the selected PDFs.");
+      setGenerationPercent(100);
       setMessage(data.message || "AI-generated questions were added.");
       if (data.generation_incomplete) {
         setGenerationOutcome({
@@ -157,6 +170,7 @@ export default function ExaminerExamQuestionSourcesPage() {
         router.push("/examiner/exams/" + examId + "/question-bank");
       }
     } catch (reason) {
+      setGenerationPercent(0);
       setError(reason instanceof Error ? reason.message : "Unable to generate questions from PDFs.");
     } finally {
       setWorking(false);
@@ -257,6 +271,18 @@ export default function ExaminerExamQuestionSourcesPage() {
             <button type="button" onClick={continueWithBankOnly} className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500">Choose Question Bank Questions</button>
           ) : (
             <button type="button" onClick={generateFromPdfs} disabled={working || loading} className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50">{working ? "Analysing PDFs and generating questions..." : mode === "both" ? "Generate Questions & Continue to Question Banks" : "Analyse PDFs & Generate Questions"}</button>
+          )}
+          {working && (
+            <div className="mt-4 w-full" role="status" aria-live="polite">
+              <div className="mb-2 flex items-center justify-between gap-3 text-xs text-slate-300">
+                <span>Analysing PDF and generating examination questions</span>
+                <strong className="tabular-nums text-white">{generationPercent}%</strong>
+              </div>
+              <div role="progressbar" aria-label="Estimated PDF question generation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={generationPercent} className="h-2 w-full overflow-hidden rounded-full bg-slate-700">
+                <div className="h-full rounded-full transition-all duration-300" style={{ width: generationPercent + "%", background: "linear-gradient(90deg,#ff0000 0%,#ff7f00 16.66%,#ffff00 33.33%,#00a000 50%,#0000ff 66.66%,#4b0082 83.33%,#8b00ff 100%)" }} />
+              </div>
+              <p className="mt-1 text-[11px] text-slate-400">Estimated progress — exact completion time depends on PDF size and AI processing.</p>
+            </div>
           )}
         </div>
       </div>

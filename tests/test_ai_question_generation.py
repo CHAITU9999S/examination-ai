@@ -83,3 +83,41 @@ def test_low_mark_question_is_not_left_as_hard_in_unrestricted_mode(monkeypatch)
     )
 
     assert result[0]["difficulty"] == "medium"
+
+
+def test_subjective_questions_drop_ai_option_index_fields(monkeypatch):
+    question = {
+        "question_text": "Explain the role of chlorophyll.",
+        "question_type": "short_answer",
+        "difficulty": "easy",
+        "marks": 2,
+        "expected_answer": "It absorbs light energy for photosynthesis.",
+        "model_answer_text": "It absorbs light energy for photosynthesis.",
+        "tags": ["biology"],
+        "options": ["unused"],
+        "correct_option_index": None,
+        "correct_option_indices": [],
+        "is_mandatory": False,
+    }
+    _mock_ai(monkeypatch, [question])
+
+    result = ai_question_generation.generate_exam_questions_from_text(
+        _exam(), "A sufficiently long source passage about cells and biology."
+    )
+
+    assert result[0]["options"] == []
+    assert "correct_option_index" not in result[0]
+    assert "correct_option_indices" not in result[0]
+
+
+def test_mcq_questions_drop_empty_multi_select_index_field(monkeypatch):
+    question = _question()
+    question["correct_option_indices"] = []
+    _mock_ai(monkeypatch, [question])
+
+    result = ai_question_generation.generate_exam_questions_from_text(
+        _exam(), "A sufficiently long source passage about cells and biology."
+    )
+
+    assert result[0]["correct_option_index"] == 0
+    assert "correct_option_indices" not in result[0]
