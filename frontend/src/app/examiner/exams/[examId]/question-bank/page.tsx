@@ -244,7 +244,7 @@ export default function ExamQuestionBankPage() {
           Object.entries(marksSettings.marks_by_group || {}).map(([key, value]) => [key, String(value)])
         )
       );
-      setQuestionMarksLocked(Boolean(marksSettings.has_sessions));
+      setQuestionMarksLocked(Boolean(marksSettings.has_started_sessions));
       const loadedQuestions: BankQuestion[] = Array.isArray(bank.questions) ? bank.questions : [];
       setQuestions(loadedQuestions);
       const savedIndividualMarks = marksSettings.question_marks && typeof marksSettings.question_marks === "object"

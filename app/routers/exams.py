@@ -2561,6 +2561,10 @@ def get_exam_question_marks(
     has_sessions = db.query(ExamSession.id).filter(
         ExamSession.exam_id == exam_id
     ).first() is not None
+    has_started_sessions = db.query(ExamSession.id).filter(
+        ExamSession.exam_id == exam_id,
+        (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started"),
+    ).first() is not None
     is_owner = exam.created_by == current_user.id
 
     return {
@@ -2577,7 +2581,8 @@ def get_exam_question_marks(
         "group_counts": group_counts,
         "revisions_used": 0,
         "revisions_remaining": None,
-        "can_edit": is_owner and not has_sessions and exam.total_marks is None,
+        "can_edit": is_owner and not has_started_sessions,
+        "has_started_sessions": has_started_sessions,
         "marks_mode": (
             (exam.selection_rules or {}).get("marks_mode")
             if isinstance(exam.selection_rules, dict) and (exam.selection_rules or {}).get("marks_mode")
