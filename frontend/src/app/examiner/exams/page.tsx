@@ -3,6 +3,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import ActionProgressBar from "@/components/ActionProgressBar";
 import AdminSectionNavigation from "../../admin/components/AdminSectionNavigation";
 import { useRouter } from "next/navigation";
 
@@ -765,6 +766,7 @@ export default function ExaminerExamsPage() {
               </div>
               <p className="mt-3 text-xs text-slate-400">Only recorded proctoring events count. Network interruptions and manual pauses do not count as suspicious activity.</p>
             </section>
+            <ActionProgressBar active={creating} label="Creating examination" />
             <button
               type="submit"
               disabled={creating}

@@ -125,7 +125,18 @@ def _read_pdf(contents: bytes, filename: str) -> str:
             raise HTTPException(status_code=400, detail=f"{filename}: encrypted PDFs are not supported.")
         if not reader.pages:
             raise HTTPException(status_code=400, detail=f"{filename}: the PDF contains no pages.")
-        text_parts = [page.extract_text() or "" for page in reader.pages]
+        text_parts = []
+        for page in reader.pages:
+            # Layout mode better preserves columns, tables, and reading order.
+            try:
+                page_text = page.extract_text(extraction_mode="layout") or ""
+            except TypeError:
+                page_text = page.extract_text() or ""
+            if len(page_text.strip()) < 50:
+                fallback_text = page.extract_text() or ""
+                if len(fallback_text.strip()) > len(page_text.strip()):
+                    page_text = fallback_text
+            text_parts.append(page_text)
     except HTTPException:
         raise
     except Exception:
@@ -320,8 +331,8 @@ async def generate_questions_from_exam_pdfs(
                 marks = float(marks_by_group.get(group_key, item.get("marks", 1)))
             except (TypeError, ValueError):
                 raise HTTPException(status_code=502, detail="AI returned invalid question marks.")
-            if rules.get("marks_mode") == "total" and exam.total_marks is not None:
-                marks = round(float(exam.total_marks) / int(exam.total_questions), 2)
+            # Preserve type/difficulty-based marks. A flat total-mark override
+            # would erase the difference between simple and complex questions.
             ai_marked_mandatory = bool(item.get("is_mandatory"))
             if q_type in {"short_answer", "long_answer", "image_upload"} and not str(item.get("expected_answer") or item.get("model_answer_text") or "").strip():
                 raise HTTPException(status_code=502, detail="AI did not provide an expected answer for a generated subjective question.")

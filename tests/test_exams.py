@@ -79,6 +79,7 @@ def test_student_overview_returns_creator_and_assigner_and_only_own_assignments(
         selection_rules={"instructions": ["Read each question carefully."]},
         start_time=start,
         end_time=start + timedelta(hours=2),
+        published_at=datetime.now(timezone.utc).replace(tzinfo=None),
         negative_marking=True,
         created_by=creator.id,
     )
@@ -246,6 +247,7 @@ def test_student_overview_distinguishes_paused_pending_from_active_in_progress(
         total_questions=1,
         start_time=now - timedelta(minutes=30),
         end_time=now + timedelta(minutes=30),
+        published_at=now - timedelta(minutes=25),
         created_by=creator.id,
     )
     db_session.add(exam)
@@ -499,6 +501,7 @@ def test_student_can_list_available_exams(client, db_session):
         total_questions=5,
         start_time=datetime.now(timezone.utc) - timedelta(minutes=1),
         end_time=datetime.now(timezone.utc) + timedelta(hours=1),
+        published_at=datetime.now(timezone.utc).replace(tzinfo=None),
         created_by=examiner.id,
     )
     db_session.add(exam)
@@ -1907,7 +1910,7 @@ def test_exam_cannot_be_published_without_schedule_or_enough_questions(client, d
 
     assert response.status_code == 409
     assert response.json()["detail"] == (
-        "Set the examination start and end times before publishing."
+        "Add enough questions to the Examination Bank before publishing."
     )
 
 
@@ -2223,6 +2226,8 @@ def test_student_overview_uses_exact_frozen_random_paper_marks_and_count(client,
         is_active=True,
     ))
     db_session.commit()
+    publish_response = client.post(f"/exams/{exam_id}/publish", headers=get_auth_headers(creator))
+    assert publish_response.status_code == 200
 
     response = client.get(
         "/exams/student-overview",
@@ -2963,3 +2968,222 @@ def test_configuration_solution_preserves_fixed_total_marks_and_exam_ownership(c
     db_session.refresh(exam)
     assert exam.total_questions == 2
     assert exam.total_marks == 10
+
+
+def test_unpublished_assigned_exam_is_hidden_from_all_student_exam_sections(client, db_session):
+    creator = create_user(db_session, "examiner", "unpublished_visibility_owner@test.com")
+    student = create_user(db_session, "student", "unpublished_visibility_student@test.com")
+    start = datetime.now(timezone.utc) + timedelta(hours=1)
+    exam = Exam(
+        title="Hidden Until Published", subject="Science", duration_minutes=30,
+        total_questions=1, start_time=start, end_time=start + timedelta(hours=1),
+        published_at=None, created_by=creator.id,
+    )
+    db_session.add(exam)
+    db_session.flush()
+    db_session.add(ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True))
+    db_session.commit()
+
+    listing = client.get("/exams/", headers=get_auth_headers(student))
+    overview = client.get("/exams/student-overview", headers=get_auth_headers(student))
+    assert listing.status_code == 200
+    assert all(item["id"] != exam.id for item in listing.json())
+    assert overview.status_code == 200
+    assert all(item["id"] != exam.id for item in overview.json()["examinations"])
+
+
+def test_exam_can_be_assigned_before_schedule_and_unpublished_schedule_can_be_replaced_after_start(client, db_session):
+    creator = create_user(db_session, "examiner", "assign_before_schedule_owner@test.com")
+    student = create_user(db_session, "student", "assign_before_schedule_student@test.com")
+    exam = Exam(
+        title="Assign First Then Schedule", subject="Science", duration_minutes=30,
+        total_questions=1, total_marks=1, randomize_questions=False, created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="One mark question", question_type="MCQ", subject="Science",
+        difficulty="easy", marks=1, created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1))
+    db_session.commit()
+
+    assigned = client.post(
+        f"/exams/{exam.id}/assignments", json={"student_ids": [student.id]},
+        headers=get_auth_headers(creator),
+    )
+    assert assigned.status_code == 200
+    session = db_session.query(ExamSession).filter_by(exam_id=exam.id, student_id=student.id).one()
+    assert session.status == "not_started"
+
+    first_start = datetime.now(timezone.utc) + timedelta(minutes=30)
+    first_end = first_start + timedelta(hours=1)
+    scheduled = client.patch(
+        f"/exams/{exam.id}/schedule",
+        json={"start_time": first_start.isoformat(), "end_time": first_end.isoformat()},
+        headers=get_auth_headers(creator),
+    )
+    assert scheduled.status_code == 200
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    exam.start_time = now - timedelta(minutes=5)
+    exam.end_time = now + timedelta(minutes=30)
+    db_session.commit()
+    replacement_start = datetime.now(timezone.utc) + timedelta(hours=2)
+    replacement_end = replacement_start + timedelta(hours=1)
+    rescheduled = client.patch(
+        f"/exams/{exam.id}/schedule",
+        json={"start_time": replacement_start.isoformat(), "end_time": replacement_end.isoformat()},
+        headers=get_auth_headers(creator),
+    )
+    assert rescheduled.status_code == 200
+    db_session.refresh(session)
+    assert session.prestart_expires_at == exam.end_time
+
+
+def test_student_access_cannot_be_revoked_at_or_after_schedule_start(client, db_session):
+    creator = create_user(db_session, "examiner", "revoke_deadline_owner@test.com")
+    student = create_user(db_session, "student", "revoke_deadline_student@test.com")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    exam = Exam(
+        title="Revoke Deadline", subject="Science", duration_minutes=30, total_questions=1,
+        start_time=now - timedelta(minutes=1), end_time=now + timedelta(hours=1),
+        created_by=creator.id,
+    )
+    db_session.add(exam)
+    db_session.flush()
+    assignment = ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True)
+    db_session.add(assignment)
+    db_session.commit()
+
+    response = client.delete(
+        f"/exams/{exam.id}/assignments/{student.id}", headers=get_auth_headers(creator),
+    )
+    assert response.status_code == 409
+    assert assignment.is_active is True
+
+
+def test_missed_unpublished_start_can_be_rescheduled_before_publication(client, db_session):
+    creator = create_user(db_session, "examiner", "missed_publish_owner@test.com")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    exam = Exam(
+        title="Missed Publication Window", subject="Science", duration_minutes=30,
+        total_questions=1, start_time=now - timedelta(minutes=5),
+        end_time=now + timedelta(hours=1), created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="Ready question", question_type="MCQ", subject="Science",
+        difficulty="easy", marks=1, created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1))
+    db_session.commit()
+
+    blocked = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
+    assert blocked.status_code == 409
+    assert "new future examination schedule" in blocked.json()["detail"]
+
+    new_start = datetime.now(timezone.utc) + timedelta(hours=2)
+    new_end = new_start + timedelta(hours=1)
+    schedule = client.patch(
+        f"/exams/{exam.id}/schedule",
+        json={"start_time": new_start.isoformat(), "end_time": new_end.isoformat()},
+        headers=get_auth_headers(creator),
+    )
+    assert schedule.status_code == 200
+    published = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
+    assert published.status_code == 200
+
+
+def test_bulk_question_settings_save_marks_and_penalties_together(client, db_session):
+    creator = create_user(db_session, "examiner", "bulk_question_settings_owner@test.com")
+    exam = Exam(
+        title="Bulk Question Settings", subject="Science", duration_minutes=30,
+        total_questions=2, total_marks=5, negative_marking=True, randomize_questions=True,
+        selection_rules={"marks_mode": "total", "mandatory_questions_enabled": True, "mandatory_question_count": 1}, created_by=creator.id,
+    )
+    first = QuestionBank(
+        question_text="First question", question_type="MCQ", subject="Science",
+        difficulty="easy", marks=1, negative_marks=0, created_by=creator.id,
+    )
+    second = QuestionBank(
+        question_text="Second question", question_type="short_answer", subject="Science",
+        difficulty="medium", marks=2, negative_marks=0, created_by=creator.id,
+    )
+    db_session.add_all([exam, first, second])
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=first.id, question_order=1),
+        ExamQuestion(exam_id=exam.id, question_id=second.id, question_order=2),
+    ])
+    db_session.commit()
+
+    response = client.put(
+        f"/exams/{exam.id}/question-marks",
+        json={
+            "question_marks": {str(first.id): 2.5, str(second.id): 2.5},
+            "negative_marks_by_question": {str(first.id): 0.5, str(second.id): 1.0},
+            "mandatory_status_by_question": {str(first.id): True, str(second.id): False},
+        },
+        headers=get_auth_headers(creator),
+    )
+    assert response.status_code == 200
+    db_session.refresh(exam)
+    assert exam.selection_rules["question_marks"] == {str(first.id): 2.5, str(second.id): 2.5}
+    assert exam.selection_rules["negative_marks_by_question"] == {str(first.id): 0.5, str(second.id): 1.0}
+    assert db_session.query(ExamQuestion).filter_by(exam_id=exam.id, question_id=first.id).one().is_mandatory is True
+    assert db_session.query(ExamQuestion).filter_by(exam_id=exam.id, question_id=second.id).one().is_mandatory is False
+    assert db_session.get(QuestionBank, first.id).marks == 1
+    assert db_session.get(QuestionBank, second.id).marks == 2
+
+
+def test_published_unscheduled_exam_appears_in_student_unscheduled_section(client, db_session):
+    creator = create_user(db_session, "examiner", "unscheduled_publish_owner@test.com")
+    student = create_user(db_session, "student", "unscheduled_publish_student@test.com")
+    exam = Exam(
+        title="Published But Unscheduled", subject="Science", duration_minutes=30,
+        total_questions=1, randomize_questions=False, created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="Unscheduled exam question", question_type="MCQ",
+        subject="Science", difficulty="easy", marks=1, created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1),
+        ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True),
+    ])
+    db_session.commit()
+
+    publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
+    assert publish.status_code == 200
+    overview = client.get("/exams/student-overview", headers=get_auth_headers(student))
+    assert overview.status_code == 200
+    item = next(value for value in overview.json()["examinations"] if value["id"] == exam.id)
+    assert item["category"] == "unscheduled"
+    assert item["can_start"] is False
+    assert item["start_time"] is None
+    assert item["end_time"] is None
+
+
+def test_publish_rejects_a_partially_entered_schedule(client, db_session):
+    creator = create_user(db_session, "examiner", "partial_schedule_owner@test.com")
+    exam = Exam(
+        title="Partial Schedule", subject="Science", duration_minutes=30,
+        total_questions=1, start_time=datetime.now(timezone.utc) + timedelta(hours=1),
+        end_time=None, created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="Schedule question", question_type="MCQ",
+        subject="Science", difficulty="easy", marks=1, created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1))
+    db_session.commit()
+
+    response = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
+    assert response.status_code == 409
+    assert "both the examination start and end times" in response.json()["detail"]

@@ -75,14 +75,15 @@ def test_empty_question_pool_is_returned_for_examiner_choice(monkeypatch):
     assert result == []
 
 
-def test_low_mark_question_is_not_left_as_hard_in_unrestricted_mode(monkeypatch):
+def test_ai_marks_follow_question_type_and_difficulty_rubric(monkeypatch):
     _mock_ai(monkeypatch, [_question(difficulty="hard", marks=2)])
 
     result = ai_question_generation.generate_exam_questions_from_text(
         _exam(), "A sufficiently long source passage about cells and biology."
     )
 
-    assert result[0]["difficulty"] == "medium"
+    assert result[0]["difficulty"] == "hard"
+    assert result[0]["marks"] == 3
 
 
 def test_subjective_questions_drop_ai_option_index_fields(monkeypatch):
@@ -183,3 +184,64 @@ def test_generation_enforces_legacy_type_and_difficulty_distributions(monkeypatc
     _mock_ai(monkeypatch, generated)
     result = ai_question_generation.generate_exam_questions_from_text(exam, "A sufficiently long source passage about cells and biology.")
     assert len(result) == 4
+
+
+def test_ai_marks_are_different_for_question_type_and_difficulty(monkeypatch):
+    exam = _exam()
+    generated = [
+        _group_question("MCQ", "easy", "Recall question"),
+        _group_question("short_answer", "medium", "Explain question"),
+        _group_question("long_answer", "hard", "Analyze question"),
+        _group_question("image_upload", "easy", "Identify image"),
+    ]
+    _mock_ai(monkeypatch, generated)
+    result = ai_question_generation.generate_exam_questions_from_text(
+        exam, "A sufficiently long source passage about cells and biology."
+    )
+    marks = {(item["question_type"], item["difficulty"]): item["marks"] for item in result}
+    assert marks[("MCQ", "easy")] == 1
+    assert marks[("short_answer", "medium")] == 3
+    assert marks[("long_answer", "hard")] == 10
+    assert marks[("image_upload", "easy")] == 3
+
+
+def test_examiner_group_marks_override_ai_default_rubric(monkeypatch):
+    exam = _exam()
+    exam.selection_rules = {"marks_mode": "question_groups", "marks_by_group": {"hard|long_answer": 7.5}}
+    _mock_ai(monkeypatch, [_group_question("long_answer", "hard", "Analyze the concept.")])
+    result = ai_question_generation.generate_exam_questions_from_text(
+        exam, "A sufficiently long source passage about cells and biology."
+    )
+    assert result[0]["marks"] == 7.5
+
+
+def test_unconfigured_generation_requests_a_larger_pdf_question_pool(monkeypatch):
+    exam = _exam()
+    exam.total_questions = 20
+    captured = {}
+    class Completions:
+        @staticmethod
+        def create(**kwargs):
+            captured["prompt"] = kwargs["messages"][-1]["content"]
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({"questions": []})))])
+    monkeypatch.setattr(ai_question_generation, "get_ai_api_key", lambda **kwargs: "test-key")
+    monkeypatch.setattr(ai_question_generation, "get_ai_model", lambda name: "test-model")
+    monkeypatch.setattr(ai_question_generation, "create_ai_client", lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(completions=Completions())))
+    result = ai_question_generation.generate_exam_questions_from_text(exam, "A sufficiently long source passage about cells and biology.")
+    assert result == []
+    assert "Generate exactly 60 questions." in captured["prompt"]
+
+
+def test_long_source_is_summarized_in_smaller_complete_chunks():
+    calls = []
+    class Completions:
+        @staticmethod
+        def create(**kwargs):
+            calls.append(kwargs["messages"][-1]["content"])
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Preserved source section."))])
+    client = SimpleNamespace(chat=SimpleNamespace(completions=Completions()))
+    source = "PAGE 1\n" + ("first topic detail. " * 6000) + "\nPAGE 2\n" + ("second topic detail. " * 6000)
+    summary = ai_question_generation._summarize_all_source_text(client, "test-model", source)
+    assert len(calls) >= 2
+    assert all(len(call) <= 30050 for call in calls)
+    assert "Preserved source section." in summary

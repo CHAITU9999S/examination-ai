@@ -53,6 +53,7 @@ def create_exam(db, title="Security Test Exam"):
         randomize_questions=False,
         start_time=now - timedelta(minutes=1),
         end_time=now + timedelta(hours=2),
+        published_at=now - timedelta(minutes=1),
         created_by=None,
     )
 
@@ -1205,3 +1206,27 @@ def test_unconfigured_student_papers_use_diverse_types_and_difficulty_levels(db_
     assert len(selected_ids) == 8
     assert len({question.question_type for question in selected_questions}) >= 4
     assert len({question.difficulty for question in selected_questions}) == 3
+
+
+def test_student_cannot_start_an_unpublished_exam(client, db_session):
+    student = create_student(db_session, email="unpublished-start-student@test.com")
+    exam = create_exam(db_session, title="Unpublished Exam")
+    exam.published_at = None
+    question = QuestionBank(
+        question_text="Hidden question", question_type="MCQ",
+        subject="General Knowledge", difficulty="easy", marks=1, negative_marks=0,
+    )
+    db_session.add(question)
+    db_session.flush()
+    db_session.add_all([
+        ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=student.id, is_active=True),
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1),
+    ])
+    db_session.commit()
+
+    response = client.post(
+        f"/exam-sessions/start/{exam.id}",
+        headers={"Authorization": f"Bearer {create_access_token(str(student.id))}"},
+    )
+    assert response.status_code == 403
+    assert "not been published" in response.json()["detail"]

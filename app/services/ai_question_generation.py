@@ -6,12 +6,22 @@ import os
 from app.services.ai_provider import create_ai_client, get_ai_api_key, get_ai_model
 
 
+AI_QUESTION_MARKS = {
+    "MCQ": {"easy": 1, "medium": 2, "hard": 3},
+    "multi_select": {"easy": 2, "medium": 3, "hard": 4},
+    "short_answer": {"easy": 2, "medium": 3, "hard": 5},
+    "long_answer": {"easy": 4, "medium": 6, "hard": 10},
+    "image_upload": {"easy": 3, "medium": 5, "hard": 8},
+}
+
+
 def _summarize_all_source_text(client, model: str, source_text: str) -> str:
     """Summarize long material in chunks so every selected PDF contributes."""
     if len(source_text) <= 100000:
         return source_text
 
-    chunks = [source_text[index:index + 50000] for index in range(0, len(source_text), 50000)]
+    # Smaller source windows preserve more detail from dense, multi-chapter PDFs.
+    chunks = [source_text[index:index + 30000] for index in range(0, len(source_text), 30000)]
     summaries = []
     for index, chunk in enumerate(chunks, start=1):
         response = client.chat.completions.create(
@@ -19,7 +29,7 @@ def _summarize_all_source_text(client, model: str, source_text: str) -> str:
             temperature=0.1,
             max_tokens=2500,
             messages=[
-                {"role": "system", "content": "Summarize source material for examination question writing. Preserve definitions, formulas, named concepts, examples, dates, and factual distinctions. Do not add facts."},
+                {"role": "system", "content": "Create comprehensive exam-ready source notes. Preserve distinct definitions, formulas, named concepts, examples, dates, procedures, exceptions, comparisons, and factual distinctions. Retain page and section labels; do not omit details merely because they seem minor. Do not add facts."},
                 {"role": "user", "content": f"Summarize document section {index} faithfully:\n{chunk}"},
             ],
         )
@@ -27,11 +37,11 @@ def _summarize_all_source_text(client, model: str, source_text: str) -> str:
     combined = "\n\n".join(summaries)
     while len(combined) > 100000:
         smaller = []
-        for index in range(0, len(combined), 50000):
+        for index in range(0, len(combined), 30000):
             response = client.chat.completions.create(
                 model=model,
                 temperature=0.1,
-                max_tokens=2500,
+                max_tokens=4000,
                 messages=[
                     {"role": "system", "content": "Compress these factual source summaries while preserving all distinct examinable information. Do not add facts."},
                     {"role": "user", "content": combined[index:index + 50000]},
@@ -77,7 +87,8 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
             raise ValueError("The configured question-type and difficulty totals must match.")
     else:
         paper_count = int(exam.total_questions or 0)
-        pool_count = max(paper_count, min(max(paper_count * 2, paper_count + 5), 100))
+        # A larger reusable pool gives randomized student papers more variety.
+        pool_count = max(paper_count, min(max(paper_count * 3, paper_count + 10), 100))
 
     if pool_count <= 0:
         raise ValueError("The examination must have a valid question count before generating questions.")
@@ -87,19 +98,16 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
     marks_instruction = (
         "Use these exact marks for each type/difficulty group: " + json.dumps(marks_by_group)
         if marks_mode == "question_groups"
-        else "Choose appropriate positive marks for each question. Use at most two decimal places."
+        else (
+            "Assign marks using this rubric: " + json.dumps(AI_QUESTION_MARKS)
+            + ". Marks must differ when question type or difficulty differs. Do not give every question the same marks. "
+            "Hard questions must require greater reasoning or answer depth and receive the corresponding higher marks."
+        )
     )
-    if exam.total_marks is not None and marks_mode == "total":
-        per_question = float(exam.total_marks) / int(exam.total_questions)
-        if round(per_question, 2) != per_question:
-            raise ValueError("Total Marks must divide into a per-question mark value with at most two decimal places for AI-generated papers.")
-        marks_instruction = f"Every generated question must have exactly {per_question:g} marks so each student's paper can reach the configured Total Marks."
     marks_instruction += (
-        " Match cognitive difficulty to the maximum marks. For 1-2 marks, ask a focused "
-        "recall, definition, identification, or one-step understanding question; do not label "
-        "a low-mark question hard. For 3-5 marks, use a moderate explanation or short application. "
-        "Use hard, multi-step analysis only when the marks and expected answer length justify it. "
-        "Do not award low marks to a question that requires a long or complex answer."
+        " Match marks to the actual cognitive work and expected answer length. "
+        "Do not make a simple recall question hard merely by assigning more marks, "
+        "and do not assign low marks to a question requiring a detailed or multi-step answer."
     )
 
     type_names = ["MCQ", "multi_select", "short_answer", "long_answer", "image_upload"]
@@ -165,7 +173,7 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
 Create original examination questions using only the factual content in the supplied PDF text.
 Examination title: {exam.title}
 Subject: {exam.subject or "Use the source subject"}
-Every question must be directly relevant to this examination title and subject, not merely mention a word from them. Treat the examination subject as a strict scope: ignore unrelated sections in the PDF, avoid generic filler questions, and do not create questions that would belong to a different subject or examination. Each question must assess an important concept actually taught in the selected PDF material, and its answer key must be directly supported by that material.
+Every question must be directly relevant to this examination title and subject. Read and use the complete supplied source notes, including later pages, chapters, tables, worked examples, and appendices; do not focus mainly on the opening pages. Spread questions across distinct examinable topics throughout the PDF. Ignore unrelated material and ensure every answer key is directly supported by the PDF.
 Generate exactly {pool_count} questions.
 Supported question types: {json.dumps(type_names)}
 Supported difficulty levels: {json.dumps(difficulty_names)}
@@ -188,6 +196,7 @@ PDF TEXT:
     response = client.chat.completions.create(
         model=model,
         temperature=0.2,
+        max_tokens=16000,
         response_format={"type": "json_object"},
         messages=[
             {"role": "system", "content": "You are an expert examination question setter. Follow the requested schema exactly and never invent facts."},
@@ -220,20 +229,15 @@ PDF TEXT:
             item.pop("correct_option_indices", None)
             item.pop("correct_option_indexes", None)
             item["options"] = []
-        # In an unrestricted marks mode, prevent a low-mark question from
-        # being labelled hard when the AI overstates its difficulty.
-        if (
-            not group_counts
-            and marks_mode != "question_groups"
-            and not rules.get("difficulty")
-            and not isinstance(rules.get("difficulty_counts"), dict)
-            and str(item.get("difficulty") or "").lower() == "hard"
-        ):
-            try:
-                if float(item.get("marks") or 0) <= 2:
-                    item["difficulty"] = "medium"
-            except (TypeError, ValueError):
-                pass
+        # Enforce consistent marks by question type and difficulty. Explicit
+        # examiner-configured group marks take precedence over the AI rubric.
+        difficulty = str(item.get("difficulty") or "").strip().lower()
+        group_key = f"{difficulty}|{question_type}"
+        configured_group_mark = marks_by_group.get(group_key) if marks_mode == "question_groups" else None
+        if isinstance(configured_group_mark, (int, float)) and not isinstance(configured_group_mark, bool) and configured_group_mark > 0:
+            item["marks"] = float(configured_group_mark)
+        elif question_type in AI_QUESTION_MARKS and difficulty in AI_QUESTION_MARKS[question_type]:
+            item["marks"] = float(AI_QUESTION_MARKS[question_type][difficulty])
     # Never save a pool whose generated type/level distribution drifts from settings.
     if target_groups is not None:
         actual_groups = {}

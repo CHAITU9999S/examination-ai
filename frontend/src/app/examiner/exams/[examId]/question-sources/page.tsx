@@ -18,6 +18,14 @@ type PdfBank = {
 
 type SourceMode = "pdf" | "bank" | "both";
 
+function rainbowHueForProgress(percent: number) {
+  const stops = [0, 30, 60, 120, 240, 275, 285];
+  const position = Math.min(100, Math.max(0, percent)) / 100 * (stops.length - 1);
+  const index = Math.min(stops.length - 2, Math.floor(position));
+  const fraction = position - index;
+  return stops[index] + (stops[index + 1] - stops[index]) * fraction;
+}
+
 function formatBytes(bytes: number) {
   if (bytes < 1024) return bytes + " B";
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
@@ -272,7 +280,7 @@ export default function ExaminerExamQuestionSourcesPage() {
           ) : working ? (
             <div className="flex min-w-[220px] items-center gap-3" role="status" aria-live="polite">
               <div role="progressbar" aria-label="Estimated PDF question generation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={generationPercent} className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-700">
-                <div className="h-full rounded-full transition-all duration-300" style={{ width: generationPercent + "%", background: "linear-gradient(90deg,#ff0000 0%,#ff7f00 16.66%,#ffff00 33.33%,#00a000 50%,#0000ff 66.66%,#4b0082 83.33%,#8b00ff 100%)" }} />
+                <div className="h-full rounded-full transition-all duration-300" style={{ width: generationPercent + "%", backgroundColor: `hsl(${Math.round(rainbowHueForProgress(generationPercent))}, 100%, 50%)` }} />
               </div>
               <strong className="min-w-[3.5rem] text-right text-sm tabular-nums text-white">{generationPercent}%</strong>
             </div>

@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { formatISTDateTime } from "@/lib/utils";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-type Category = "available" | "upcoming" | "completed" | "expired";
+type Category = "available" | "upcoming" | "unscheduled" | "completed" | "expired";
 interface Exam {
   id: number;
   title: string;
@@ -34,7 +34,8 @@ interface Exam {
 }
 const sections: Record<Category, { title: string; description: string }> = {
   available: { title: "Available Examinations", description: "Scheduled examinations you can start or resume." },
-  upcoming: { title: "Upcoming Examinations", description: "Assigned examinations that are not yet scheduled to start." },
+  upcoming: { title: "Upcoming Examinations", description: "Scheduled examinations that have not reached their opening time." },
+  unscheduled: { title: "Unscheduled Examinations", description: "Published examinations waiting for the examiner to set a schedule." },
   completed: { title: "Completed Examinations", description: "Examinations you have submitted." },
   expired: { title: "Unattempted / Expired Examinations", description: "Examinations whose schedule ended without a completed submission." },
 };
@@ -42,6 +43,7 @@ function categoryStatus(category: Category) {
   const statuses: Record<Category, { label: string; className: string; cardClass: string }> = {
     available: { label: "AVAILABLE NOW · START / RESUME", className: "eg-status-success", cardClass: "eg-exam-card-available" },
     upcoming: { label: "UPCOMING · NOT OPEN YET", className: "eg-status-info", cardClass: "eg-exam-card-upcoming" },
+    unscheduled: { label: "UNSCHEDULED · AWAITING EXAM DATE", className: "eg-status-info", cardClass: "eg-exam-card-upcoming" },
     completed: { label: "ATTEMPTED · SUBMITTED", className: "eg-status-ai", cardClass: "eg-exam-card-completed" },
     expired: { label: "EXPIRED · NO COMPLETED ATTEMPT", className: "eg-status-danger", cardClass: "eg-exam-card-expired" },
   };

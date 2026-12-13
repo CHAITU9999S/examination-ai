@@ -3,6 +3,7 @@ import { formatISTDateTime } from "@/lib/utils";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import ActionProgressBar from "@/components/ActionProgressBar";
 import { useParams, useRouter } from "next/navigation";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -357,18 +358,12 @@ export default function ExamQuestionBankPage() {
     }
   }
 
-  async function toggleMandatoryQuestion(questionId: number, isMandatory: boolean) {
-    setWorking(true); setError(""); setMessage("");
-    try {
-      await request(`/exams/${examId}/questions/${questionId}/mandatory`, {
-        method: "PATCH",
-        body: JSON.stringify({ is_mandatory: isMandatory }),
-      });
-      setMessage(isMandatory ? "This question will appear in every student's paper." : "Mandatory status removed.");
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to update mandatory question.");
-    } finally { setWorking(false); }
+  function toggleMandatoryQuestion(questionId: number, isMandatory: boolean) {
+    setQuestions((current) => current.map((question) =>
+      question.question_id === questionId ? { ...question, is_mandatory: isMandatory } : question
+    ));
+    setError("");
+    setMessage("Mandatory selection is pending. Save all question changes to apply it.");
   }
 
   async function removeQuestion(questionId: number) {
@@ -573,49 +568,50 @@ export default function ExamQuestionBankPage() {
     }
   }
 
-  async function saveQuestionMarks() {
+  async function saveAllQuestionChanges() {
+    if (!examConfig) return;
+    const payload: Record<string, unknown> = {};
     if (configMarksMode === "total") {
-      const questionMarks = Object.fromEntries(
-        questions.map((question) => [
-          String(question.question_id),
-          Number(questionSettingsDrafts[question.question_id]?.maximumMarks ?? question.marks),
-        ])
-      );
-      if (Object.values(questionMarks).some((value) => !Number.isFinite(value) || value <= 0)) {
-        setError("Enter a positive maximum mark for every question.");
+      const questionMarks = Object.fromEntries(questions.map((question) => [
+        String(question.question_id),
+        Number(questionSettingsDrafts[question.question_id]?.maximumMarks ?? question.marks),
+      ]));
+      if (Object.values(questionMarks).some((value) => !Number.isFinite(value) || value <= 0 || Math.round(value * 100) !== value * 100)) {
+        setError("Enter a positive maximum mark with at most two decimal places for every question.");
         return;
       }
-      setWorking(true); setError(""); setMessage("");
-      try {
-        await request(`/exams/${examId}/question-marks`, {
-          method: "PUT",
-          body: JSON.stringify({ question_marks: questionMarks }),
-        });
-        setMessage("Individual question marks saved. Validate the paper to confirm the exact total.");
-        await loadAll();
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Unable to save individual question marks.");
-      } finally { setWorking(false); }
-      return;
+      payload.question_marks = questionMarks;
     }
-
-    const parsedMarks = Object.fromEntries(
-      questionMarkGroups.map((group) => [group.key, Number(questionMarksByGroup[group.key])])
-    );
-    if (Object.values(parsedMarks).some((value) => !Number.isFinite(value) || value <= 0)) {
-      setError("Enter a positive maximum mark for every question group.");
+    if (examConfig.negative_marking) {
+      const negativeMarks = Object.fromEntries(questions.map((question) => [
+        String(question.question_id),
+        Number(questionSettingsDrafts[question.question_id]?.negativeMarks ?? question.negative_marks ?? 0),
+      ]));
+      if (Object.values(negativeMarks).some((value) => !Number.isFinite(value) || value < 0 || Math.round(value * 100) !== value * 100)) {
+        setError("Enter non-negative negative marks with at most two decimal places for every question.");
+        return;
+      }
+      payload.negative_marks_by_question = negativeMarks;
+    }
+    if (examConfig.randomize_questions && examConfig.selection_rules?.mandatory_questions_enabled) {
+      payload.mandatory_status_by_question = Object.fromEntries(
+        questions.map((question) => [String(question.question_id), Boolean(question.is_mandatory)])
+      );
+    }
+    if (Object.keys(payload).length === 0) {
+      setError("There are no editable question settings in the current marks mode.");
       return;
     }
     setWorking(true); setError(""); setMessage("");
     try {
       await request(`/exams/${examId}/question-marks`, {
         method: "PUT",
-        body: JSON.stringify({ marks_by_group: parsedMarks }),
+        body: JSON.stringify(payload),
       });
-      setMessage("Question paper marks updated and saved in their own revision history.");
+      setMessage("All question changes have been saved together.");
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to update question paper marks.");
+      setError(err instanceof Error ? err.message : "Unable to save all question changes.");
     } finally { setWorking(false); }
   }
 
@@ -711,45 +707,6 @@ export default function ExamQuestionBankPage() {
     }));
   }
 
-  async function saveQuestionSettings(questionId: number) {
-    const question = questions.find((item) => item.question_id === questionId);
-    if (!question) { setError("Question not found in this examination."); return; }
-    const draft = questionSettingsDrafts[questionId] || {
-      maximumMarks: String(question.marks),
-      negativeMarks: String(question.negative_marks ?? 0),
-    };
-    const negativeMarks = Number(draft.negativeMarks);
-    if (!Number.isFinite(negativeMarks) || negativeMarks < 0) { setError("Negative marks must be a non-negative number."); return; }
-    const savedNegativeOverrides = examConfig?.selection_rules?.negative_marks_by_question as Record<string, number> | undefined;
-    const currentNegativeMarks = examConfig?.negative_marking
-      ? Number(savedNegativeOverrides?.[String(questionId)] ?? question.negative_marks ?? 0)
-      : 0;
-    const negativeChanged = Boolean(examConfig?.negative_marking) &&
-      Math.abs(currentNegativeMarks - negativeMarks) >= 0.0001;
-    if (!negativeChanged) {
-      setError("");
-      setMessage(configMarksMode === "total"
-        ? "Maximum marks are pending. Use Save Individual Question Marks to apply all mark changes together."
-        : "There are no unsaved changes for this question.");
-      return;
-    }
-
-    setWorking(true); setError(""); setMessage("");
-    try {
-      if (negativeChanged) {
-        await request(`/exams/${examId}/questions/${questionId}/negative-marks`, {
-          method: "PATCH",
-          body: JSON.stringify({ negative_marks: negativeMarks }),
-        });
-      }
-      setMessage("Question settings saved.");
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to save question settings. Check the saved values before trying again.");
-      await loadAll();
-    } finally { setWorking(false); }
-  }
-
   async function assignSelectedStudents() {
     if (!selectedStudents.length) {
       setError("Select at least one student.");
@@ -840,6 +797,7 @@ export default function ExamQuestionBankPage() {
           <div className="flex flex-wrap gap-2">{examConfig?.can_edit && <Link href={`/examiner/exams/${examId}/select-question-bank`} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500">+ Select from Question Banks</Link>}{examConfig?.can_edit && <Link href={`/examiner/exams/${examId}/question-sources`} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-sm font-semibold text-cyan-300 hover:bg-cyan-500/10">+ Add PDF Questions</Link>}<button onClick={deleteEntireBank} disabled={working} className="rounded-lg border border-red-500/50 px-4 py-2 text-sm text-red-300 hover:bg-red-500/10 disabled:opacity-40">Delete Entire Bank</button></div>
         </div>
 
+        <ActionProgressBar active={working} label="Saving examination changes" />
         {error && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">{error}</div>}
         {message && <div role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-300">{message}</div>}
 
@@ -947,7 +905,7 @@ export default function ExamQuestionBankPage() {
           <section className={cardClass}>
             <h2 className="text-xl font-semibold">Examination Schedule</h2>
             <p className="mt-1 text-sm text-slate-400">
-              You can schedule this examination now or later. Students cannot start it until both times are saved.
+              You may assign students before or after scheduling. Students cannot see this examination until it is published, and cannot start it until the saved opening time.
             </p>
             <p className="mt-2 text-sm text-cyan-300">
               Current schedule: {examConfig.start_time && examConfig.end_time
@@ -1045,11 +1003,11 @@ export default function ExamQuestionBankPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-xl font-semibold">Current Question Bank</h2>
-              <p className="mt-1 text-sm text-slate-400">{questions.length} question(s)</p>
+              <p className="mt-1 text-sm text-slate-400">{questions.length} question(s). Edit question marks, penalties, and mandatory selections, then save all pending changes together.</p>
               {examConfig?.randomize_questions && Boolean(examConfig?.selection_rules?.mandatory_questions_enabled) && <p className="mt-2 text-xs text-cyan-200">{questions.filter((question) => question.is_mandatory).length} mandatory question(s) selected. These exact questions will appear in every student's paper; other questions are randomised.</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {configMarksMode === "total" && <button type="button" onClick={() => void saveQuestionMarks()} disabled={working || questionMarksLocked} className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Save Individual Question Marks</button>}
+              {(configMarksMode === "total" || Boolean(examConfig?.negative_marking) || Boolean(examConfig?.randomize_questions && examConfig?.selection_rules?.mandatory_questions_enabled)) && <button type="button" onClick={() => void saveAllQuestionChanges()} disabled={working || questionMarksLocked || !examConfig?.can_edit || questions.length === 0} className="rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">{working ? "Saving Changes..." : "Save All Question Changes"}</button>}
               <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className={fieldClass + " w-auto"}><option value="all">All types</option><option value="MCQ">MCQ</option><option value="multi_select">Multiple select</option><option value="short_answer">Short answer</option><option value="long_answer">Long answer</option><option value="image_upload">Image upload</option></select>
               <select value={filterDifficulty} onChange={(e) => setFilterDifficulty(e.target.value)} className={fieldClass + " w-auto"}><option value="all">All levels</option><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select>
             </div>
@@ -1079,7 +1037,7 @@ export default function ExamQuestionBankPage() {
                   <div className="mt-4 flex flex-wrap items-center gap-3">
                     {examConfig?.randomize_questions && Boolean(examConfig?.selection_rules?.mandatory_questions_enabled) && (
                       <label className="flex items-center gap-2 text-xs font-semibold text-cyan-200">
-                        <input type="checkbox" checked={Boolean(question.is_mandatory)} onChange={(event) => void toggleMandatoryQuestion(question.question_id, event.target.checked)} disabled={working || !examConfig?.can_edit || (!question.is_mandatory && questions.filter((item) => item.is_mandatory).length >= Number(examConfig?.selection_rules?.mandatory_question_count ?? examConfig?.total_questions ?? 0))} />
+                        <input type="checkbox" checked={Boolean(question.is_mandatory)} onChange={(event) => toggleMandatoryQuestion(question.question_id, event.target.checked)} disabled={working || !examConfig?.can_edit || (!question.is_mandatory && questions.filter((item) => item.is_mandatory).length >= Number(examConfig?.selection_rules?.mandatory_question_count ?? examConfig?.total_questions ?? 0))} />
                         {question.is_mandatory ? "Mandatory — included in every student's paper" : "Include in every student's paper"}
                       </label>
                     )}
@@ -1102,7 +1060,6 @@ export default function ExamQuestionBankPage() {
                         disabled={working || !examConfig?.negative_marking}
                         className="ml-2 w-28 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-white disabled:cursor-not-allowed disabled:opacity-50" />
                     </label>
-                    <button type="button" onClick={() => void saveQuestionSettings(question.question_id)} disabled={working || !examConfig?.negative_marking} className="rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">Save Question Settings</button>
                   </div>
                 </article>
               ))}
@@ -1155,7 +1112,7 @@ export default function ExamQuestionBankPage() {
 
         <section className={cardClass}>
           <h2 className="text-xl font-semibold">Assign Students</h2>
-          <p className="mt-1 text-sm text-slate-400">Only assigned students can see and start this examination. If its schedule has expired, update and save a future schedule above before assigning students.</p>
+          <p className="mt-1 text-sm text-slate-400">Assign students at any time before the scheduled closing time. If no schedule has been set, you can assign students first and schedule the examination later. Assigned students will not see it until publication.</p>
           <div className="mt-4 grid gap-2 md:grid-cols-2">
             {students.map((student) => (
               <label key={student.id} className="flex items-center gap-3 rounded-lg bg-slate-800/60 p-3 text-sm">
@@ -1168,7 +1125,7 @@ export default function ExamQuestionBankPage() {
           <button onClick={assignSelectedStudents} disabled={working || selectedStudents.length === 0} className="mt-4 rounded-lg bg-cyan-600 px-5 py-2.5 font-semibold hover:bg-cyan-500 disabled:opacity-50">Assign Selected Students ({selectedStudents.length})</button>
           <div className="mt-6 border-t border-white/10 pt-5">
             <h3 className="font-semibold">Student Assignment History ({assignedStudents.length})</h3>
-            <p className="mt-1 text-xs text-slate-400">This list also shows students whose access was revoked, so examination history remains visible.</p>
+            <p className="mt-1 text-xs text-slate-400">This list also shows students whose access was revoked, so examination history remains visible. Access can be revoked only before the scheduled opening time.</p>
             <div className="mt-3 space-y-2">
               {assignedStudents.map((student) => (
                 <div key={student.student_id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-800/50 p-3 text-sm">
@@ -1181,7 +1138,7 @@ export default function ExamQuestionBankPage() {
                     {student.session_status && <span className="ml-2 text-xs text-slate-400">Exam session: {student.session_status.replaceAll("_", " ")}</span>}
                   </span>
                   {student.is_active && (
-                    <button onClick={() => removeAssignment(student.student_id)} disabled={working} className="text-xs text-red-300 hover:underline disabled:opacity-40">Revoke Access</button>
+                    <button onClick={() => removeAssignment(student.student_id)} disabled={working || Boolean(examConfig?.start_time && new Date(istDateTimeToIso(examConfig.start_time)).getTime() <= Date.now())} className="text-xs text-red-300 hover:underline disabled:opacity-40">Revoke Access</button>
                   )}
                 </div>
               ))}

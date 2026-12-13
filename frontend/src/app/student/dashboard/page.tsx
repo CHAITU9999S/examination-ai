@@ -10,7 +10,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TWELVE_HOURS = 12 * 60 * 60 * 1000;
 interface Student { id: number; full_name: string; email: string; role: string; }
 interface StudentPerformance {
-  assigned_examinations: number; available_examinations: number; upcoming_examinations: number;
+  assigned_examinations: number; available_examinations: number; upcoming_examinations: number; unscheduled_examinations: number;
   completed_examinations: number; expired_examinations: number; published_results: number;
   average_percentage: number | null; highest_percentage: number | null; total_obtained_marks: number;
 }
@@ -27,7 +27,7 @@ interface Exam {
   start_time?: string | null; end_time?: string | null; instructions: string[];
   session_id?: number | null; session_status?: string | null; is_paused: boolean;
   is_pending: boolean; is_in_progress: boolean; can_start: boolean;
-  category: "available" | "upcoming" | "completed" | "expired";
+  category: "available" | "upcoming" | "unscheduled" | "completed" | "expired";
   submitted_at?: string | null; result_published: boolean;
   obtained_marks?: number | null; negative_marks?: number | null;
   result_total_marks?: number | null; percentage?: number | null; grade?: string | null;
@@ -148,6 +148,7 @@ export default function StudentDashboardPage() {
   }
   const available = useMemo(() => sortByDate(exams.filter(exam => exam.category === "available"), "start_time", "asc"), [exams]);
   const upcoming = useMemo(() => sortByDate(exams.filter(exam => exam.category === "upcoming"), "start_time", "asc"), [exams]);
+  const unscheduled = useMemo(() => sortByDate(exams.filter(exam => exam.category === "unscheduled"), "start_time", "asc"), [exams]);
   const completed = useMemo(() => sortByDate(exams.filter(exam => exam.category === "completed"), "start_time", "asc"), [exams]);
   const expired = useMemo(() => sortByDate(exams.filter(exam => exam.category === "expired"), "start_time", "asc"), [exams]);
   async function startExam(exam: Exam) {
@@ -235,10 +236,11 @@ export default function StudentDashboardPage() {
                 <p className="mt-1 text-xs text-slate-400">Best published result</p>
               </div>
             </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-4">
+            <div className="mt-4 grid gap-3 sm:grid-cols-5">
               {[
                 ["Available", performance?.available_examinations ?? available.length, "text-emerald-300"],
                 ["Upcoming", performance?.upcoming_examinations ?? upcoming.length, "text-sky-300"],
+                ["Unscheduled", performance?.unscheduled_examinations ?? unscheduled.length, "text-cyan-300"],
                 ["Completed", performance?.completed_examinations ?? completed.length, "text-violet-300"],
                 ["Expired", performance?.expired_examinations ?? expired.length, "text-amber-300"],
               ].map(([label, count, color]) => <div key={label} className="rounded-xl border border-white/10 bg-slate-900 px-4 py-3">
@@ -250,7 +252,8 @@ export default function StudentDashboardPage() {
             <h2 className="eg-section-heading mb-4 mt-8">My Examination Schedule</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               {section("Available Examinations", available.length, "Scheduled examinations you can start or resume.", "available", "text-emerald-300")}
-              {section("Upcoming Examinations", upcoming.length, "Assigned examinations that are not yet scheduled to start.", "upcoming", "text-sky-300")}
+              {section("Upcoming Examinations", upcoming.length, "Scheduled examinations that have not reached their opening time.", "upcoming", "text-sky-300")}
+              {section("Unscheduled Examinations", unscheduled.length, "Published examinations waiting for the examiner to set a schedule.", "unscheduled", "text-cyan-300")}
               {section("Completed Examinations", completed.length, "Examinations you have submitted.", "completed", "text-violet-300")}
               {section("Unattempted / Expired Examinations", expired.length, "Examinations whose schedule ended without a completed submission.", "expired", "text-amber-300")}
             </div>

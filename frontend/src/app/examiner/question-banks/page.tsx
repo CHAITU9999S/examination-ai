@@ -3,6 +3,7 @@ import { formatISTDateTime } from "@/lib/utils";
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import ActionProgressBar from "@/components/ActionProgressBar";
 import { useRouter } from "next/navigation";
 import AdminSectionNavigation from "../../admin/components/AdminSectionNavigation";
 
@@ -220,6 +221,7 @@ export default function QuestionBanksPage() {
     </header>
     <div className="mx-auto max-w-7xl space-y-8 px-6 py-10">
       <div className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-3xl font-bold">Manage Question Banks</h1><p className="mt-2 text-slate-400">Manage only the question banks and PDF files uploaded by your account.</p></div><div className="flex flex-wrap gap-2"><button type="button" onClick={()=>{setShowCreateForm(v=>!v);setShowPdfUpload(false);setActiveSection("banks");}} className="rounded-lg bg-cyan-600 px-4 py-3 text-sm font-semibold hover:bg-cyan-500">{showCreateForm?"Close":"Create Question Bank"}</button><button type="button" onClick={()=>{setShowPdfUpload(v=>!v);setShowCreateForm(false);setActiveSection("pdf");}} className="rounded-lg border border-white/20 px-4 py-3 text-sm font-semibold hover:bg-white/5">{showPdfUpload?"Close":"Upload PDF"}</button></div></div>
+      <ActionProgressBar active={working || workingBankId !== null} label="Creating, editing, or deleting" />
       {error && <p role="alert" className="rounded-lg bg-red-500/10 p-4 text-red-300">{error}</p>}
       {showCreateForm && <form onSubmit={createBank} className="space-y-4 rounded-2xl border border-white/10 bg-slate-900 p-6">
         <h2 className="text-xl font-semibold">Create a Question Bank</h2>

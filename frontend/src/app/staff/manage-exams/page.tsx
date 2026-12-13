@@ -3,6 +3,7 @@ import { formatISTDateTime } from "@/lib/utils";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import ActionProgressBar from "@/components/ActionProgressBar";
 import { useRouter } from "next/navigation";
 import AdminSectionNavigation from "../../admin/components/AdminSectionNavigation";
 
@@ -192,6 +193,7 @@ export default function ManageExamsPage() {
               </select>
             </div>
           </div>
+          <ActionProgressBar active={workingId !== null} label="Publishing or deleting examination" />
           {loading ? <p className="py-12 text-center text-slate-400">Loading examinations...</p> : visibleExams.length === 0 ? <p className="py-12 text-center text-slate-400">{exams.length ? "No examinations match your search." : "You have not created any examinations yet."}</p> : (
             <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {visibleExams.map((exam) => (

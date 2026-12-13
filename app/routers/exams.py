@@ -161,6 +161,7 @@ def list_exams(
         ).filter(
             ExamAssignment.student_id == current_user.id,
             ExamAssignment.is_active.is_(True),
+            Exam.published_at.isnot(None),
         )
 
     exams = query.order_by(
@@ -456,6 +457,7 @@ def get_student_examination_overview(
     ).filter(
         ExamAssignment.student_id == current_user.id,
         ExamAssignment.is_active.is_(True),
+        Exam.published_at.isnot(None),
     ).order_by(
         Exam.end_time.asc().nullslast(),
         Exam.id.desc(),
@@ -682,7 +684,7 @@ def get_student_examination_overview(
         elif is_expired:
             category = "expired"
         elif not has_schedule:
-            category = "upcoming"
+            category = "unscheduled"
         elif start_at is not None and now < start_at:
             # Exams whose scheduled end is within the next 12 hours are
             # surfaced in Available so students can prepare for the near-term
@@ -782,7 +784,7 @@ def get_student_examination_overview(
     ]
     category_counts = {
         category: sum(1 for item in items if item["category"] == category)
-        for category in ("available", "upcoming", "completed", "expired")
+        for category in ("available", "upcoming", "unscheduled", "completed", "expired")
     }
     performance = {
         "assigned_examinations": len(items),
@@ -1884,6 +1886,11 @@ def revoke_exam_assignment(
             "is_active": False,
         }
 
+    scheduled_start = normalize_to_naive_utc(exam.start_time)
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    if scheduled_start is not None and now_utc >= scheduled_start:
+        raise HTTPException(status_code=409, detail="Student access can only be revoked before the scheduled start time.")
+
     assignment.is_active = False
     _audit_exam_action(db, current_user.id, "exam_student_access_revoked", {
         "exam_id": exam_id,
@@ -2147,6 +2154,10 @@ def remove_exam_assignment(
     ).first()
     if assignment is None:
         raise HTTPException(status_code=404, detail="Active student assignment not found.")
+    scheduled_start = normalize_to_naive_utc(exam.start_time)
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    if scheduled_start is not None and now_utc >= scheduled_start:
+        raise HTTPException(status_code=409, detail="Student access can only be revoked before the scheduled start time.")
     assignment.is_active = False
     _audit_exam_action(db, current_user.id, "exam_student_access_revoked", {
         "exam_id": exam_id,
@@ -2561,151 +2572,154 @@ def update_exam_question_marks(
     db: Session = Depends(get_db),
     current_user=Depends(require_role("examiner")),
 ):
-    """Change the maximum marks for each question type/difficulty group."""
+    """Save all pending per-question maximum and negative marks in one transaction."""
     exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
-        raise HTTPException(status_code=403, detail="Only the examination creator can change question marks.")
-    saved_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
-    if exam.total_marks is not None and saved_rules.get("marks_mode") == "question_bank":
-        raise HTTPException(
-            status_code=409,
-            detail="Question-bank marks are locked in this mode. Change the marks mode to Total Marks to edit individual question marks.",
-        )
-    if exam.total_marks is not None:
-        _ensure_exam_bank_not_started(exam)
-        if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
-            raise HTTPException(status_code=409, detail="Question marks cannot change after a student session has been created.")
-        if "marks_by_group" in data:
-            raise HTTPException(
-                status_code=409,
-                detail="This examination uses Total Marks. Individual question marks must be saved instead of marks by type/difficulty.",
-            )
-        question_marks = data.get("question_marks") if isinstance(data, dict) else None
-        if not isinstance(question_marks, dict) or not question_marks:
-            raise HTTPException(status_code=400, detail="Provide the maximum marks for the examination questions.")
-        questions = db.query(QuestionBank).join(
-            ExamQuestion, ExamQuestion.question_id == QuestionBank.id
-        ).filter(ExamQuestion.exam_id == exam_id).all()
-        question_by_id = {str(question.id): question for question in questions}
-        if set(question_marks) != set(question_by_id):
-            raise HTTPException(status_code=400, detail="Provide marks for every question in this examination bank.")
-        cleaned_marks = {}
-        for question_id, value in question_marks.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-                raise HTTPException(status_code=400, detail=f"Maximum marks for question {question_id} must be a positive number.")
-            cents = round(float(value) * 100)
-            if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001):
-                raise HTTPException(status_code=400, detail=f"Maximum marks for question {question_id} must have at most two decimal places.")
-            cleaned_marks[question_id] = float(value)
-        existing_question_marks = saved_rules.get("question_marks", {})
-        changed = any(
-            not math.isclose(
-                float(existing_question_marks.get(question_id, question_by_id[question_id].marks or 0)),
-                value,
-                rel_tol=0,
-                abs_tol=0.0001,
-            )
-            for question_id, value in cleaned_marks.items()
-        )
-        if not changed:
-            return {"message": "The individual question marks are already saved.", "revisions_used": 0}
-        # Store overrides on this examination only. Never modify the shared
-        # question-bank source marks when a creator customizes an exam paper.
-        saved_rules = dict(saved_rules)
-        saved_rules["marks_mode"] = "total"
-        saved_rules["question_marks"] = cleaned_marks
-        exam.selection_rules = saved_rules
-        _audit_exam_action(db, current_user.id, "exam_individual_question_marks_updated", {
-            "exam_id": exam_id,
-            "question_marks": cleaned_marks,
-        })
-        db.commit()
-        return {
-            "message": "Individual question marks saved. Validate the examination paper to confirm that every student can receive the exact Total Marks.",
-            "question_marks": cleaned_marks,
-        }
+        raise HTTPException(status_code=403, detail="Only the examination creator can change question settings.")
     _ensure_exam_bank_not_started(exam)
     if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
-        raise HTTPException(status_code=409, detail="Question marks cannot change after a student session has been created.")
-
-    marks_by_group = data.get("marks_by_group") if isinstance(data, dict) else None
-    if not isinstance(marks_by_group, dict) or not marks_by_group:
-        raise HTTPException(status_code=400, detail="Enter maximum marks for the question groups.")
+        raise HTTPException(status_code=409, detail="Question settings cannot change after a student session has been created.")
 
     questions = db.query(QuestionBank).join(
         ExamQuestion, ExamQuestion.question_id == QuestionBank.id
     ).filter(ExamQuestion.exam_id == exam_id).all()
     if not questions:
-        raise HTTPException(status_code=409, detail="Add questions to the bank before changing question marks.")
+        raise HTTPException(status_code=409, detail="Add questions to the bank before changing question settings.")
 
-    current_groups = {}
-    for question in questions:
-        question_type = getattr(question.question_type, "value", question.question_type)
-        key = f"{question.difficulty}|{question_type}"
-        current_groups.setdefault(key, []).append(question)
+    question_by_id = {str(question.id): question for question in questions}
+    saved_rules = dict(exam.selection_rules) if isinstance(exam.selection_rules, dict) else {}
+    marks_mode = saved_rules.get("marks_mode") or ("total" if exam.total_marks is not None else "question_groups")
+    updated_rules = dict(saved_rules)
+    audit_details = {"exam_id": exam_id}
+    changed = False
 
-    if set(marks_by_group) != set(current_groups):
-        raise HTTPException(status_code=400, detail="Provide maximum marks for every question group in this examination bank.")
-
-    cleaned_marks = {}
-    for key, value in marks_by_group.items():
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-            raise HTTPException(status_code=400, detail=f"Maximum marks for {key} must be a positive number.")
-        cleaned_marks[key] = float(value)
-
-    existing_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
-    existing_marks = existing_rules.get("marks_by_group", {})
-    if not isinstance(existing_marks, dict):
-        existing_marks = {}
-    has_exam_marks = bool(existing_marks)
-    changed = (not has_exam_marks) or any(
-        not math.isclose(
-            float(existing_marks.get(key, question.marks or 0)),
-            cleaned_marks[key],
-            rel_tol=0,
-            abs_tol=0.0001,
+    question_marks = data.get("question_marks")
+    if question_marks is not None:
+        if marks_mode == "question_bank":
+            raise HTTPException(status_code=409, detail="Question-bank marks are locked in this mode. Change the marks mode to Total Marks to edit individual question marks.")
+        if exam.total_marks is None or marks_mode != "total":
+            raise HTTPException(status_code=409, detail="Individual question marks can only be edited in Total Marks mode.")
+        if not isinstance(question_marks, dict) or set(question_marks) != set(question_by_id):
+            raise HTTPException(status_code=400, detail="Provide maximum marks for every question in this examination bank.")
+        cleaned_marks = {}
+        for question_id, value in question_marks.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                raise HTTPException(status_code=400, detail=f"Maximum marks for question {question_id} must be a positive number.")
+            if not math.isclose(round(float(value) * 100) / 100, float(value), rel_tol=0, abs_tol=0.0001):
+                raise HTTPException(status_code=400, detail=f"Maximum marks for question {question_id} must have at most two decimal places.")
+            cleaned_marks[question_id] = float(value)
+        existing_marks = saved_rules.get("question_marks") if isinstance(saved_rules.get("question_marks"), dict) else {}
+        changed = changed or any(
+            not math.isclose(float(existing_marks.get(qid, question_by_id[qid].marks or 0)), value, rel_tol=0, abs_tol=0.0001)
+            for qid, value in cleaned_marks.items()
         )
-        for key, group_questions in current_groups.items()
-        for question in group_questions
-    )
+        updated_rules["marks_mode"] = "total"
+        updated_rules["question_marks"] = cleaned_marks
+        audit_details["question_marks"] = cleaned_marks
+
+    marks_by_group = data.get("marks_by_group")
+    if marks_by_group is not None:
+        if exam.total_marks is not None or marks_mode == "total":
+            raise HTTPException(status_code=409, detail="This examination uses Total Marks. Individual question marks must be saved instead of marks by type/difficulty.")
+        current_groups = {}
+        for question in questions:
+            question_type = getattr(question.question_type, "value", question.question_type)
+            current_groups.setdefault(f"{question.difficulty}|{question_type}", []).append(question)
+        if not isinstance(marks_by_group, dict) or set(marks_by_group) != set(current_groups):
+            raise HTTPException(status_code=400, detail="Provide maximum marks for every question group in this examination bank.")
+        cleaned_group_marks = {}
+        for key, value in marks_by_group.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                raise HTTPException(status_code=400, detail=f"Maximum marks for {key} must be a positive number.")
+            if not math.isclose(round(float(value) * 100) / 100, float(value), rel_tol=0, abs_tol=0.0001):
+                raise HTTPException(status_code=400, detail=f"Maximum marks for {key} must have at most two decimal places.")
+            cleaned_group_marks[key] = float(value)
+        existing_group_marks = saved_rules.get("marks_by_group") if isinstance(saved_rules.get("marks_by_group"), dict) else {}
+        changed = changed or any(
+            not math.isclose(
+                float(existing_group_marks.get(key, question.marks or 0)),
+                cleaned_group_marks[key],
+                rel_tol=0,
+                abs_tol=0.0001,
+            )
+            for key, group_questions in current_groups.items()
+            for question in group_questions
+        )
+        updated_rules["marks_by_group"] = cleaned_group_marks
+        audit_details["marks_by_group"] = cleaned_group_marks
+
+    negative_marks_by_question = data.get("negative_marks_by_question")
+    if negative_marks_by_question is not None:
+        if not isinstance(negative_marks_by_question, dict) or set(negative_marks_by_question) != set(question_by_id):
+            raise HTTPException(status_code=400, detail="Provide negative marks for every question in this examination bank.")
+        cleaned_negative_marks = {}
+        for question_id, value in negative_marks_by_question.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                raise HTTPException(status_code=400, detail=f"Negative marks for question {question_id} must be a non-negative number.")
+            if not math.isclose(round(float(value) * 100) / 100, float(value), rel_tol=0, abs_tol=0.0001):
+                raise HTTPException(status_code=400, detail=f"Negative marks for question {question_id} must have at most two decimal places.")
+            if not exam.negative_marking and value != 0:
+                raise HTTPException(status_code=409, detail="Enable negative marking in Examination Settings before configuring question penalties.")
+            cleaned_negative_marks[question_id] = float(value)
+        existing_negative_marks = saved_rules.get("negative_marks_by_question") if isinstance(saved_rules.get("negative_marks_by_question"), dict) else {}
+        changed = changed or any(
+            not math.isclose(float(existing_negative_marks.get(qid, question_by_id[qid].negative_marks or 0)), value, rel_tol=0, abs_tol=0.0001)
+            for qid, value in cleaned_negative_marks.items()
+        )
+        updated_rules["negative_marks_by_question"] = cleaned_negative_marks
+        audit_details["negative_marks_by_question"] = cleaned_negative_marks
+
+    mandatory_status_by_question = data.get("mandatory_status_by_question")
+    if mandatory_status_by_question is not None:
+        if not isinstance(mandatory_status_by_question, dict) or set(mandatory_status_by_question) != set(question_by_id):
+            raise HTTPException(status_code=400, detail="Provide mandatory status for every question in this examination bank.")
+        if any(not isinstance(value, bool) for value in mandatory_status_by_question.values()):
+            raise HTTPException(status_code=400, detail="Every mandatory status must be true or false.")
+        selected_mandatory_count = sum(1 for value in mandatory_status_by_question.values() if value)
+        mandatory_enabled = bool(saved_rules.get("mandatory_questions_enabled")) and bool(exam.randomize_questions)
+        configured_mandatory_count = saved_rules.get("mandatory_question_count")
+        mandatory_limit = int(configured_mandatory_count) if configured_mandatory_count not in (None, "") else int(exam.total_questions or 0)
+        if selected_mandatory_count and not mandatory_enabled:
+            raise HTTPException(status_code=409, detail="Enable mandatory question selection in the examination settings first.")
+        if selected_mandatory_count > mandatory_limit:
+            raise HTTPException(status_code=400, detail=f"You configured at most {mandatory_limit} mandatory question(s).")
+        exam_question_rows = db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).all()
+        exam_question_by_id = {str(row.question_id): row for row in exam_question_rows}
+        if set(exam_question_by_id) != set(question_by_id):
+            raise HTTPException(status_code=409, detail="The examination question list changed. Reload before saving.")
+        changed = changed or any(
+            bool(exam_question_by_id[qid].is_mandatory) != value
+            for qid, value in mandatory_status_by_question.items()
+        )
+        for qid, value in mandatory_status_by_question.items():
+            exam_question_by_id[qid].is_mandatory = value
+        audit_details["mandatory_status_by_question"] = mandatory_status_by_question
+
+    if not any(key in data for key in ("question_marks", "marks_by_group", "negative_marks_by_question", "mandatory_status_by_question")):
+        raise HTTPException(status_code=400, detail="No question changes were provided.")
     if not changed:
-        return {"message": "The question marks are already set to these values.", "revisions_used": 0}
+        return {"message": "All question settings are already saved.", "revisions_used": 0}
 
-
-    # Examination marks belong to this examination only. Never update the
-    # shared QuestionBank records from an examination-settings operation.
-    updated_rules = dict(existing_rules)
-    updated_rules["marks_by_group"] = cleaned_marks
     exam.selection_rules = updated_rules
-
-    _audit_exam_action(db, current_user.id, "exam_question_marks_updated", {
-        "exam_id": exam_id,
-        "marks_by_group": cleaned_marks,
-    })
+    _audit_exam_action(db, current_user.id, "exam_question_settings_updated", audit_details)
     try:
         db.flush()
-        # The question-bank workflow permits partial pools while the creator
-        # is still adding questions. Validate the exact paper once the pool
-        # has enough questions to satisfy the configured paper size.
-        if len(questions) >= int(exam.total_questions or 0):
-            generate_session_question_ids(
-                exam=exam,
-                student_id=current_user.id,
-                db=db,
-            )
+        if marks_by_group is not None and exam.total_marks is None and len(questions) >= int(exam.total_questions or 0):
+            generate_session_question_ids(exam=exam, student_id=current_user.id, db=db)
+        db.commit()
     except ValueError as error:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(error))
-    try:
-        db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Question marks could not be saved.")
+        raise HTTPException(status_code=409, detail="Question settings could not be saved.")
     return {
-        "message": "Question paper marks updated successfully.",
-        "marks_by_group": cleaned_marks,
+        "message": "All question settings saved successfully.",
+        "question_marks": updated_rules.get("question_marks", {}),
+        "negative_marks_by_question": updated_rules.get("negative_marks_by_question", {}),
+        "marks_by_group": updated_rules.get("marks_by_group", {}),
     }
 
 
@@ -2735,10 +2749,21 @@ def publish_exam(
             "published_at": published_at.isoformat(),
         }
 
-    if exam.start_time is None or exam.end_time is None:
+    has_start = exam.start_time is not None
+    has_end = exam.end_time is not None
+    if has_start != has_end:
+        raise HTTPException(status_code=409, detail="Set both the examination start and end times, or leave both empty to publish as unscheduled.")
+
+    scheduled_start = normalize_to_naive_utc(exam.start_time)
+    scheduled_end = normalize_to_naive_utc(exam.end_time)
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    if has_start and (
+        scheduled_start is None or scheduled_end is None
+        or now_utc >= scheduled_start or now_utc >= scheduled_end
+    ):
         raise HTTPException(
             status_code=409,
-            detail="Set the examination start and end times before publishing.",
+            detail="The scheduled time has passed. Set a new future examination schedule before publishing.",
         )
 
     question_count = db.query(ExamQuestion.id).filter(
@@ -2806,48 +2831,48 @@ def update_exam_schedule(
     db: Session = Depends(get_db),
     current_user=Depends(require_role("examiner")),
 ):
-    """Allow the examination creator to set or change the schedule before a session starts."""
+    """Change the schedule until the exam starts; missed unpublished exams can be rescheduled."""
     exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the examination creator can schedule this exam.")
-    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
-        raise HTTPException(
-            status_code=409,
-            detail="The examination schedule cannot change after a student session has been created.",
-        )
+
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    current_start = normalize_to_naive_utc(exam.start_time)
+    if exam.published_at is not None and current_start is not None and now_utc >= current_start:
+        raise HTTPException(status_code=409, detail="The examination has already reached its published start time. Its schedule can no longer be changed.")
+
+    sessions = db.query(ExamSession).filter(ExamSession.exam_id == exam_id).all()
+    started_sessions = [session for session in sessions if session.started_at is not None or session.status != "not_started"]
+    if started_sessions:
+        raise HTTPException(status_code=409, detail="The examination schedule cannot change after a student examination session has started.")
 
     try:
         validate_exam_config(
-            exam.duration_minutes,
-            data.start_time,
-            data.end_time,
-            exam.selection_rules,
-            exam.total_questions,
-            exam.gaze_tracking_sensitivity,
-            exam.max_tab_switch_warnings,
+            exam.duration_minutes, data.start_time, data.end_time,
+            exam.selection_rules, exam.total_questions,
+            exam.gaze_tracking_sensitivity, exam.max_tab_switch_warnings,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
     exam.start_time = normalize_schedule_input_to_naive_utc(data.start_time)
     exam.end_time = normalize_schedule_input_to_naive_utc(data.end_time)
+    for session in sessions:
+        session.prestart_expires_at = exam.end_time
     _audit_exam_action(db, current_user.id, "examination_scheduled", {
         "exam_id": exam.id,
         "start_time": exam.start_time.isoformat(),
         "end_time": exam.end_time.isoformat(),
     })
     db.commit()
-
     return {
         "message": "Examination schedule saved.",
         "exam_id": exam.id,
         "start_time": exam.start_time.replace(tzinfo=timezone.utc).isoformat(),
         "end_time": exam.end_time.replace(tzinfo=timezone.utc).isoformat(),
     }
-
-
 
 
 # ==========================================

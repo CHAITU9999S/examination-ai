@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import ActionProgressBar from "@/components/ActionProgressBar";
 import { useParams, useRouter } from "next/navigation";
 import AdminSectionNavigation from "../../../admin/components/AdminSectionNavigation";
 
@@ -312,15 +313,20 @@ export default function QuestionBankDetailPage() {
     if (!window.confirm("Delete this question from your question banks? Any existing examination copy will stay unchanged.")) return;
     const auth = headers();
     if (!auth) return;
-    const response = await fetch(`${API_URL}/question-banks/${bankId}/questions/${id}/delete`, {
-      method: "DELETE", headers: auth,
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      setError(errorMessage(data.detail, "Unable to delete question."));
-      return;
+    setWorking(true);
+    try {
+      const response = await fetch(`${API_URL}/question-banks/${bankId}/questions/${id}/delete`, {
+        method: "DELETE", headers: auth,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setError(errorMessage(data.detail, "Unable to delete question."));
+        return;
+      }
+      await load();
+    } finally {
+      setWorking(false);
     }
-    await load();
   }
 
   const choice = type === "MCQ" || type === "multi_select";
@@ -362,6 +368,7 @@ export default function QuestionBankDetailPage() {
           <p className="mt-2 text-slate-400">Add questions now and use them in examinations later.</p>
         </div>
 
+        <ActionProgressBar active={working} label="Saving or deleting question" />
         {error && <p role="alert" className="rounded-lg bg-red-500/10 p-4 text-red-300">{error}</p>}
 
         <form onSubmit={addQuestion} className="space-y-5 rounded-2xl border border-white/10 bg-slate-900 p-6">
@@ -553,7 +560,7 @@ export default function QuestionBankDetailPage() {
               </div>
               <div className="flex gap-2">
                 <button type="button" onClick={() => editQuestion(question)} className="rounded-lg border border-white/20 px-3 py-2 text-sm">Edit</button>
-                <button type="button" onClick={() => removeQuestion(question.id)} className="rounded-lg border border-red-500/40 px-3 py-2 text-sm text-red-300">Delete</button>
+                <button type="button" onClick={() => removeQuestion(question.id)} disabled={working} className="rounded-lg border border-red-500/40 px-3 py-2 text-sm text-red-300">Delete</button>
               </div>
             </article>
           ))}

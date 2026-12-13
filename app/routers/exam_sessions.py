@@ -450,6 +450,8 @@ def start_exam(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Exam not found.",
         )
+    if exam.published_at is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This examination has not been published yet.")
 
     active_block = db.query(ExamBlockRequest).filter(
         ExamBlockRequest.exam_id == exam_id,

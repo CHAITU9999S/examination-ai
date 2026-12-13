@@ -130,6 +130,7 @@ def test_new_login_revokes_old_exam_credentials_but_preserves_exam_and_answers(
         randomize_questions=False,
         start_time=now - timedelta(minutes=1),
         end_time=now + timedelta(hours=1),
+        published_at=now - timedelta(minutes=1),
         created_by=None,
     )
     db_session.add(exam)
