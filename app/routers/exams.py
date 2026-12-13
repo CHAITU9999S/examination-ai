@@ -1676,6 +1676,7 @@ def assign_exam_to_students(
             status_code=409,
             detail="Exam has ended. New students cannot be assigned.",
         )
+    _ensure_exam_bank_not_started(exam)
     if len(data.student_ids) != len(set(data.student_ids)):
         raise HTTPException(status_code=400, detail="Duplicate student IDs are not allowed.")
 
@@ -2013,6 +2014,7 @@ def update_exam_configuration(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the examination creator can edit this exam.")
+    _ensure_exam_bank_not_started(exam)
     if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
         raise HTTPException(status_code=409, detail="Exam configuration is locked after a student session is created.")
 
@@ -3104,5 +3106,10 @@ def get_exam_details(
         "created_by": exam.created_by,
         "created_by_name": creator.full_name if creator else "Unknown",
         "created_by_role": creator.role if creator else None,
-        "can_edit": current_user.role == UserRole.EXAMINER.value and exam.created_by == current_user.id,
+        "can_edit": (
+            current_user.role == UserRole.EXAMINER.value
+            and exam.created_by == current_user.id
+            and (normalize_to_naive_utc(exam.start_time) is None or datetime.now(timezone.utc).replace(tzinfo=None) < normalize_to_naive_utc(exam.start_time))
+            and db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first() is None
+        ),
     }
