@@ -384,10 +384,10 @@ export default function StudentExamPage() {
     if (!stream) setFaceVerified(false);
   }, []);
   useEffect(() => {
-    if (cameraStream && prestartStage === "face_capture" && !faceCaptured) {
-      preloadFaceCaptureAnalyzer();
-    }
-  }, [cameraStream, prestartStage, faceCaptured]);
+    // Warm the face model while the exam paper and camera are initializing,
+    // rather than making the student wait after pressing Capture.
+    preloadFaceCaptureAnalyzer();
+  }, []);
 
   useEffect(() => {
     if (captureVideoRef.current && cameraStream) {
