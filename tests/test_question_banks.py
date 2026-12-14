@@ -103,6 +103,27 @@ def test_manage_question_banks_returns_only_signed_in_users_banks(client, db_ses
     assert [bank["id"] for bank in response.json()] == [admin_bank.id]
 
 
+def test_examiner_can_read_questions_from_another_examiners_bank(client, db_session):
+    owner = create_user(db_session, "examiner", "bank_read_owner@test.com")
+    other_examiner = create_user(db_session, "examiner", "bank_read_other@test.com")
+    bank = add_bank_with_questions(
+        db_session,
+        owner,
+        "Shared Read-Only Bank",
+        "Science",
+        [("What is gravity?", "short_answer", "easy", 2)],
+    )
+
+    response = client.get(
+        f"/question-banks/{bank.id}/questions",
+        headers=auth_headers(other_examiner),
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["question_text"] == "What is gravity?"
+
+
 def test_creator_cannot_edit_another_users_question_bank(client, db_session):
     owner = create_user(db_session, "examiner", "bank_edit_owner@test.com")
     other_examiner = create_user(db_session, "examiner", "bank_edit_other@test.com")

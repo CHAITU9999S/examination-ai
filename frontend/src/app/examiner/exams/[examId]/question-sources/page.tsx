@@ -13,6 +13,7 @@ type PdfBank = {
   original_filename: string;
   size_bytes: number;
   created_at: string;
+  created_by: number;
   created_by_name?: string;
 };
 
@@ -37,6 +38,8 @@ export default function ExaminerExamQuestionSourcesPage() {
   const router = useRouter();
   const [examTitle, setExamTitle] = useState("Examination");
   const [pdfs, setPdfs] = useState<PdfBank[]>([]);
+  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
+  const [ownerFilter, setOwnerFilter] = useState<"mine" | "others">("mine");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const [mode, setMode] = useState<SourceMode>("pdf");
@@ -66,18 +69,21 @@ export default function ExaminerExamQuestionSourcesPage() {
     setLoading(true);
     setError("");
     try {
-      const [pdfResponse, examResponse] = await Promise.all([
+      const [pdfResponse, examResponse, profileResponse] = await Promise.all([
         fetch(API_URL + "/question-banks/pdf/browse", { headers: auth, cache: "no-store" }),
         fetch(API_URL + "/exams/" + examId, { headers: auth, cache: "no-store" }),
+        fetch(API_URL + "/users/me", { headers: auth, cache: "no-store" }),
       ]);
-      const [pdfData, examData] = await Promise.all([
+      const [pdfData, examData, profile] = await Promise.all([
         pdfResponse.json().catch(() => []),
         examResponse.json().catch(() => ({})),
+        profileResponse.json().catch(() => ({})),
       ]);
       if (!pdfResponse.ok) throw new Error(pdfData.detail || "Unable to load the shared PDF library.");
       if (!examResponse.ok) throw new Error(examData.detail || "Unable to load this examination.");
       if (!examData.can_edit) throw new Error("Only the examination creator can choose question sources.");
       setPdfs(Array.isArray(pdfData) ? pdfData : []);
+      if (profileResponse.ok) setCurrentUserId(Number(profile.id));
       setExamTitle(examData.title || "Examination");
       const savedMode = examData.selection_rules?.question_source_mode;
       if (savedMode === "pdf" || savedMode === "both" || savedMode === "bank") setMode(savedMode);
@@ -103,6 +109,10 @@ export default function ExaminerExamQuestionSourcesPage() {
     }, 250);
     return () => window.clearInterval(timer);
   }, [working]);
+
+  const visiblePdfs = useMemo(() => pdfs.filter((pdf) => ownerFilter === "mine"
+    ? pdf.created_by === currentUserId
+    : pdf.created_by !== currentUserId), [pdfs, currentUserId, ownerFilter]);
 
   const selectedFilesSize = useMemo(() => newFiles.reduce((total, file) => total + file.size, 0), [newFiles]);
 
@@ -242,12 +252,16 @@ export default function ExaminerExamQuestionSourcesPage() {
           <>
             <section className="rounded-2xl border border-white/10 bg-slate-900 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div><h2 className="text-lg font-semibold">Select from all uploaded PDF question banks</h2><p className="mt-1 text-sm text-slate-400">You can select PDFs uploaded by any examiner.</p></div>
-                <button type="button" onClick={loadSources} disabled={loading} className="rounded-lg border border-white/20 px-3 py-2 text-sm disabled:opacity-50">Refresh</button>
+                <div><h2 className="text-lg font-semibold">{ownerFilter === "mine" ? "PDFs Created by You" : "PDFs Created by Other Examiners"}</h2><p className="mt-1 text-sm text-slate-400">Choose which examiner's saved PDF library to browse.</p></div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setOwnerFilter("mine")} aria-pressed={ownerFilter === "mine"} className={"rounded-lg border px-3 py-2 text-sm " + (ownerFilter === "mine" ? "border-cyan-400 bg-cyan-500/10 text-cyan-200" : "border-white/15 text-slate-300")}>Created by you</button>
+                  <button type="button" onClick={() => setOwnerFilter("others")} aria-pressed={ownerFilter === "others"} className={"rounded-lg border px-3 py-2 text-sm " + (ownerFilter === "others" ? "border-cyan-400 bg-cyan-500/10 text-cyan-200" : "border-white/15 text-slate-300")}>Created by other examiners</button>
+                  <button type="button" onClick={loadSources} disabled={loading} className="rounded-lg border border-white/20 px-3 py-2 text-sm disabled:opacity-50">Refresh</button>
+                </div>
               </div>
-              {loading ? <p className="py-8 text-center text-slate-400">Loading PDFs...</p> : pdfs.length === 0 ? <p className="py-8 text-center text-slate-400">No uploaded PDFs found. Upload a new file below.</p> : (
+              {loading ? <p className="py-8 text-center text-slate-400">Loading PDFs...</p> : visiblePdfs.length === 0 ? <p className="py-8 text-center text-slate-400">{ownerFilter === "mine" ? "You have not uploaded any PDFs yet." : "No PDFs from other examiners are available."}</p> : (
                 <div className="mt-4 space-y-2">
-                  {pdfs.map((pdf) => (
+                  {visiblePdfs.map((pdf) => (
                     <label key={pdf.id} className="flex items-center gap-3 rounded-lg border border-white/10 bg-slate-800/60 p-3">
                       <input type="checkbox" checked={selectedIds.includes(pdf.id)} onChange={(event) => togglePdf(pdf.id, event.target.checked)} />
                       <span className="min-w-0 flex-1"><span className="block font-medium">{pdf.name}</span><span className="block truncate text-xs text-slate-400">{pdf.original_filename}</span><span className="block text-xs text-slate-500">Uploaded by: {pdf.created_by_name || "Deleted account"}</span></span>

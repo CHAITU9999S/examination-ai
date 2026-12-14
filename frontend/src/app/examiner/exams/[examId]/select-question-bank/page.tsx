@@ -12,6 +12,7 @@ type Bank = {
   subject?: string | null;
   question_count: number;
   question_types: Record<string, number>;
+  created_by: number;
   created_by_name: string;
   created_by_role: string;
 };
@@ -39,6 +40,8 @@ export default function SelectBankForExamPage() {
   const { examId } = useParams<{ examId: string }>();
   const router = useRouter();
   const [banks, setBanks] = useState<Bank[]>([]);
+  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
+  const [ownerFilter, setOwnerFilter] = useState<"mine" | "others">("mine");
   const [exam, setExam] = useState<Exam | null>(null);
   const [dashboardHref, setDashboardHref] = useState("/examiner/dashboard");
   const [activeBankId, setActiveBankId] = useState<number | null>(null);
@@ -74,7 +77,10 @@ export default function SelectBankForExamPage() {
       const examData = await examResponse.json().catch(() => ({}));
       const profile = await profileResponse.json().catch(() => ({}));
       const currentQuestions = await currentQuestionsResponse.json().catch(() => ({}));
-      if (profileResponse.ok && profile.role === "admin") setDashboardHref("/admin/dashboard");
+      if (profileResponse.ok) {
+        setCurrentUserId(Number(profile.id));
+        if (profile.role === "admin") setDashboardHref("/admin/dashboard");
+      }
       if (!banksResponse.ok || !examResponse.ok) {
         throw new Error(bankData.detail || examData.detail || "Unable to load question banks.");
       }
@@ -95,6 +101,9 @@ export default function SelectBankForExamPage() {
   }, [examId, getHeaders]);
 
   const visibleBanks = useMemo(() => [...banks]
+    .filter((bank) => ownerFilter === "mine"
+      ? bank.created_by === currentUserId
+      : bank.created_by !== currentUserId && bank.created_by_role === "examiner")
     .filter((bank) => [bank.name, bank.subject, bank.created_by_name, bank.created_by_role]
       .some((value) => String(value || "").toLowerCase().includes(search.trim().toLowerCase())))
     .sort((a, b) => {
@@ -102,7 +111,7 @@ export default function SelectBankForExamPage() {
       if (sortBy === "questions-low") return a.question_count - b.question_count;
       if (sortBy === "questions-high") return b.question_count - a.question_count;
       return b.id - a.id;
-    }), [banks, search, sortBy]);
+    }), [banks, currentUserId, ownerFilter, search, sortBy]);
 
   async function openBank(bankId: number) {
     setActiveBankId(bankId);
@@ -217,7 +226,11 @@ export default function SelectBankForExamPage() {
 
         <section className="rounded-2xl border border-white/10 bg-slate-900 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xl font-semibold">All Question Banks ({visibleBanks.length})</h2>
+            <h2 className="text-xl font-semibold">{ownerFilter === "mine" ? "Question Banks Created by You" : "Question Banks Created by Other Examiners"} ({visibleBanks.length})</h2>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => { setOwnerFilter("mine"); setActiveBankId(null); }} aria-pressed={ownerFilter === "mine"} className={"rounded-lg border px-3 py-2 text-sm " + (ownerFilter === "mine" ? "border-cyan-400 bg-cyan-500/10 text-cyan-200" : "border-white/15 text-slate-300")}>Created by you</button>
+              <button type="button" onClick={() => { setOwnerFilter("others"); setActiveBankId(null); }} aria-pressed={ownerFilter === "others"} className={"rounded-lg border px-3 py-2 text-sm " + (ownerFilter === "others" ? "border-cyan-400 bg-cyan-500/10 text-cyan-200" : "border-white/15 text-slate-300")}>Created by other examiners</button>
+            </div>
             <div className="flex flex-wrap gap-2">
               <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search banks or owner" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm" />
               <select value={sortBy} onChange={(event) => setSortBy(event.target.value)} className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm">
@@ -237,7 +250,7 @@ export default function SelectBankForExamPage() {
                 <span className="mt-2 block text-xs text-cyan-300">{Object.entries(bank.question_types || {}).map(([type, count]) => type + ": " + count).join(" · ") || "No questions yet"}</span>
               </button>
             ))}
-            {visibleBanks.length === 0 && <p className="py-6 text-slate-400">No question banks match your search.</p>}
+            {visibleBanks.length === 0 && <p className="py-6 text-slate-400">{ownerFilter === "mine" ? "You have not created any question banks yet." : "No question banks from other examiners are available."}</p>}
           </div>
         </section>
 
