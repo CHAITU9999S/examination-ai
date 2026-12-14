@@ -49,6 +49,10 @@ export default function LoginPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setSessionReplaced(params.get("reason") === "session_replaced" || params.get("reason") === "session_terminated");
+
+    // Wake a sleeping free-tier API while the student enters their credentials.
+    // This keeps the cold-start delay out of the login button's critical path.
+    void fetch(`${API_URL}/health`, { method: "GET", cache: "no-store", keepalive: true }).catch(() => undefined);
   }, []);
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
