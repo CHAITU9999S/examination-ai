@@ -55,6 +55,7 @@ interface ExamConfiguration {
   gaze_tracking_sensitivity: number | null;
   max_tab_switch_warnings: number | null;
   can_edit: boolean;
+  can_manage?: boolean;
   created_by_name?: string;
   created_by_role?: string;
 }
@@ -258,7 +259,7 @@ export default function ExamQuestionBankPage() {
         negativeMarks: String(savedNegativeMarks[String(question.question_id)] ?? question.negative_marks ?? 0),
       }])));
 
-      if (!config.can_edit) {
+      if (!config.can_manage) {
         setStudents([]);
         setAssignedStudents([]);
         return;
@@ -801,7 +802,7 @@ export default function ExamQuestionBankPage() {
     } finally { setWorkingSection(null); setWorking(false); }
   }
 
-  if (examConfig && !examConfig.can_edit) {
+  if (examConfig && !examConfig.can_manage) {
     return (
       <main className="min-h-screen bg-slate-950 text-white">
         <header className="border-b border-white/10 bg-slate-900 px-6 py-5">
@@ -857,11 +858,19 @@ export default function ExamQuestionBankPage() {
             <h1 className="text-2xl font-bold">Examination Question Bank</h1>
             <p className="mt-2 text-slate-400">Add new questions, copy questions from earlier banks, set timers, and assign students.</p>
           </div>
-          <div className="text-sm text-slate-400">{examConfig?.can_edit ? "Edit examination settings and manage its question bank and students." : "View examination details."}</div>
+          <div className="text-sm text-slate-400">{examConfig?.can_edit ? "Edit examination settings and manage its question bank and students." : "Manage permitted schedule and student access; examination settings and questions are locked."}</div>
         </div>
 
 
         {error && <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">{error}</div>}
+        {examConfig && (
+          <section className={cardClass + " border-cyan-500/20"}>
+            <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">{examConfig.title}</h1><p className="mt-1 text-sm text-slate-400">{examConfig.subject || "No subject"}</p></div><span className={"rounded-full border px-3 py-1 text-xs font-semibold " + (examConfig.can_edit ? "border-emerald-500/40 text-emerald-300" : "border-amber-500/40 text-amber-200")}>{examConfig.can_edit ? "Pre-start editing available" : "Restricted management"}</span></div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div className="rounded-lg bg-slate-800/70 p-3"><p className="text-xs text-slate-400">Questions in examination</p><p className="mt-1 text-xl font-bold">{questions.length}</p></div><div className="rounded-lg bg-slate-800/70 p-3"><p className="text-xs text-slate-400">Total question marks</p><p className="mt-1 text-xl font-bold">{questions.reduce((sum, question) => sum + Number(question.marks || 0), 0).toFixed(2)}</p></div><div className="rounded-lg bg-slate-800/70 p-3"><p className="text-xs text-slate-400">Questions per student</p><p className="mt-1 text-xl font-bold">{examConfig.total_questions ?? "—"}</p></div><div className="rounded-lg bg-slate-800/70 p-3"><p className="text-xs text-slate-400">Assigned students</p><p className="mt-1 text-xl font-bold">{assignedStudents.length}</p></div></div>
+            <div className="mt-4 overflow-x-auto rounded-lg border border-white/10"><table className="w-full min-w-[560px] text-left text-xs"><thead><tr className="border-b border-white/10 text-slate-400"><th className="p-2">Difficulty / Level</th>{configQuestionTypes.map((type) => <th key={type} className="p-2">{type.replaceAll("_", " ")}</th>)}</tr></thead><tbody>{configDifficulties.map((level) => <tr key={level} className="border-b border-white/5"><th className="p-2 capitalize text-slate-300">{level}</th>{configQuestionTypes.map((type) => { const group = questions.filter((question) => question.difficulty === level && question.question_type === type); return <td key={type} className="p-2">{group.length} <span className="text-slate-500">· {group.reduce((sum, question) => sum + Number(question.marks || 0), 0).toFixed(2)} marks</span></td>; })}</tr>)}</tbody></table></div>
+            <div className="mt-3"><p className="text-xs font-semibold text-slate-300">Assigned students</p><p className="mt-1 text-sm text-slate-400">{assignedStudents.length ? assignedStudents.map((student) => student.full_name + (student.is_active ? "" : " (access revoked)")).join(" · ") : "No students assigned yet."}</p></div>
+          </section>
+        )}
         {activeView === "edit" && examConfig && (
           <section className={cardClass}>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -871,6 +880,7 @@ export default function ExamQuestionBankPage() {
               </div>
             </div>
             <form onSubmit={updateExamConfiguration} className="mt-3 space-y-3">
+              <fieldset disabled={!examConfig.can_edit} className="space-y-3 disabled:opacity-70">
               <ActionProgressBar active={working && workingSection === "configuration"} label="Saving examination configuration" />
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="text-sm text-slate-300">Examination title
@@ -960,6 +970,7 @@ export default function ExamQuestionBankPage() {
                 Save Examination Configuration
               </button>
                 <SectionFeedback {...sectionFeedback.configuration} />
+              </fieldset>
             </form>
           </section>
         )}
@@ -993,17 +1004,17 @@ export default function ExamQuestionBankPage() {
             <form onSubmit={saveExamSchedule} className="mt-3 grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2"><ActionProgressBar active={working && workingSection === "schedule"} label="Saving examination schedule" /></div>
               <label className="text-sm text-slate-300">Opening time (IST)
-                <input required type="datetime-local" value={examConfig.start_time} disabled={working || !examConfig.can_edit || Boolean(examConfig.published_at && examConfig.start_time && new Date(istDateTimeToIso(examConfig.start_time)).getTime() <= Date.now()) || Boolean(examConfig.published_at && examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} onChange={(e) => setExamConfig((v) => v ? { ...v, start_time: e.target.value } : v)} className={fieldClass + " mt-2 disabled:cursor-not-allowed disabled:opacity-50"} />
+                <input required type="datetime-local" value={examConfig.start_time} disabled={working || !examConfig.can_manage || Boolean(examConfig.published_at && examConfig.start_time && new Date(istDateTimeToIso(examConfig.start_time)).getTime() <= Date.now()) || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} onChange={(e) => setExamConfig((v) => v ? { ...v, start_time: e.target.value } : v)} className={fieldClass + " mt-2 disabled:cursor-not-allowed disabled:opacity-50"} />
               </label>
               <label className="text-sm text-slate-300">Closing time (IST)
-                <input required type="datetime-local" value={examConfig.end_time} disabled={working || !examConfig.can_edit || Boolean(examConfig.published_at && examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} onChange={(e) => setExamConfig((v) => v ? { ...v, end_time: e.target.value } : v)} className={fieldClass + " mt-2 disabled:cursor-not-allowed disabled:opacity-50"} />
+                <input required type="datetime-local" value={examConfig.end_time} disabled={working || !examConfig.can_manage || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} onChange={(e) => setExamConfig((v) => v ? { ...v, end_time: e.target.value } : v)} className={fieldClass + " mt-2 disabled:cursor-not-allowed disabled:opacity-50"} />
               </label>
               <div className="sm:col-span-2">
-                <button type="submit" disabled={working || !examConfig.can_edit || Boolean(examConfig.published_at && examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} className="rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold hover:bg-cyan-500 disabled:opacity-40">
+                <button type="submit" disabled={working || !examConfig.can_manage || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} className="rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold hover:bg-cyan-500 disabled:opacity-40">
                   Save Examination Schedule
                 </button>
                 <SectionFeedback {...sectionFeedback.schedule} />
-                {!examConfig.can_edit && <p className="mt-2 text-xs text-slate-500">Only the examination creator can change this schedule.</p>}
+                {!examConfig.can_manage && <p className="mt-2 text-xs text-slate-500">Only the examination creator can change this schedule.</p>}
               </div>
             </form>
           </section>
@@ -1032,7 +1043,7 @@ export default function ExamQuestionBankPage() {
           </div>
         )}
 
-        {activeView === "create-question" && (
+        {activeView === "create-question" && examConfig?.can_edit && (
         <section className={cardClass}>
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Add a New Question</h2><button type="button" onClick={() => navigateToView("edit")} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/5">← Back to Examination Form</button></div>
           <ActionProgressBar active={working && workingSection === "question"} label="Saving new question" />
@@ -1134,7 +1145,7 @@ export default function ExamQuestionBankPage() {
                       {question.model_answer_text && <p className="mt-2 text-sm text-slate-400">Model answer: {question.model_answer_text}</p>}
                       {question.question_image_available && <p className="mt-2 text-xs text-cyan-300">Question prompt image attached</p>}
                     </div>
-                    <button onClick={() => removeQuestion(question.question_id)} disabled={working} className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-40">Remove from Bank</button>
+                    <button onClick={() => removeQuestion(question.question_id)} disabled={working || !examConfig?.can_edit} className="rounded-lg border border-red-500/40 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/10 disabled:opacity-40">Remove from Bank</button>
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {examConfig?.randomize_questions && Boolean(examConfig?.selection_rules?.mandatory_questions_enabled) && (
@@ -1152,14 +1163,14 @@ export default function ExamQuestionBankPage() {
                             ? String(question.marks)
                             : questionSettingsDrafts[question.question_id]?.maximumMarks ?? String(question.marks)}
                         onChange={(e) => updateQuestionSettingsDraft(question.question_id, "maximumMarks", e.target.value)}
-                        disabled={working || configMarksMode !== "total" || questionMarksLocked}
+                        disabled={working || !examConfig?.can_edit || configMarksMode !== "total" || questionMarksLocked}
                         className="ml-2 w-28 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-white disabled:cursor-not-allowed disabled:opacity-50" />
                     </label>
                     <label className="text-xs text-slate-400">Negative marks for a wrong answer
                       <input type="number" min="0" step="0.01"
                         value={examConfig?.negative_marking ? questionSettingsDrafts[question.question_id]?.negativeMarks ?? String(question.negative_marks ?? 0) : "0"}
                         onChange={(e) => updateQuestionSettingsDraft(question.question_id, "negativeMarks", e.target.value)}
-                        disabled={working || !examConfig?.negative_marking}
+                        disabled={working || !examConfig?.can_edit || !examConfig?.negative_marking}
                         className="ml-2 w-28 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-sm text-white disabled:cursor-not-allowed disabled:opacity-50" />
                     </label>
                   </div>
@@ -1210,7 +1221,7 @@ export default function ExamQuestionBankPage() {
               </ul>
               <p className="mt-3 text-xs text-slate-400">No changes have been saved yet. Changing question counts can also change the paper maximum marks. Review the updated marks after applying, then validate again.</p>
               <div className="mt-4 flex flex-wrap gap-2">
-                <button type="button" onClick={() => void applyConfigurationSolution()} disabled={working} className="rounded-lg bg-cyan-600 px-4 py-2 font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">{working ? "Applying..." : "Apply Solution"}</button>
+                <button type="button" onClick={() => void applyConfigurationSolution()} disabled={working || !examConfig?.can_edit} className="rounded-lg bg-cyan-600 px-4 py-2 font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">{working ? "Applying..." : "Apply Solution"}</button>
                 <button type="button" onClick={() => setConfigurationSolution(null)} disabled={working} className="rounded-lg border border-white/20 px-4 py-2 text-slate-200 hover:bg-white/5 disabled:opacity-50">Cancel</button>
               </div>
             </div>
@@ -1227,13 +1238,13 @@ export default function ExamQuestionBankPage() {
           <div className="mt-3 grid gap-2 md:grid-cols-2">
             {students.map((student) => (
               <label key={student.id} className="flex items-center gap-3 rounded-lg bg-slate-800/60 p-3 text-sm">
-                <input type="checkbox" checked={selectedStudents.includes(student.id)} onChange={() => toggleStudent(student.id)} />
+                <input type="checkbox" checked={selectedStudents.includes(student.id)} onChange={() => toggleStudent(student.id)} disabled={!examConfig?.can_manage || Boolean(examConfig?.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} />
                 <span>{student.full_name}<span className="block text-xs text-slate-400">{student.email}</span></span>
               </label>
             ))}
           </div>
           {students.length === 0 && <p className="py-5 text-sm text-slate-400">No active Student accounts are available.</p>}
-          <button onClick={assignSelectedStudents} disabled={working || selectedStudents.length === 0} className="mt-4 rounded-lg bg-cyan-600 px-5 py-2.5 font-semibold hover:bg-cyan-500 disabled:opacity-50">Save Assignment Changes ({selectedStudents.length})</button>
+          <button onClick={assignSelectedStudents} disabled={working || !examConfig?.can_manage || Boolean(examConfig?.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now()) || selectedStudents.length === 0} className="mt-4 rounded-lg bg-cyan-600 px-5 py-2.5 font-semibold hover:bg-cyan-500 disabled:opacity-50">Save Assignment Changes ({selectedStudents.length})</button>
            <SectionFeedback {...sectionFeedback.assignments} />
           <div className="mt-4 border-t border-white/10 pt-4">
             <h3 className="font-semibold">Student Assignment History ({assignedStudents.length})</h3>

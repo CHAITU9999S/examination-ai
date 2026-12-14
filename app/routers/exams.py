@@ -1694,7 +1694,7 @@ def assign_exam_to_students(
             status_code=409,
             detail="Exam has ended. New students cannot be assigned.",
         )
-    _ensure_exam_bank_not_started(exam, db)
+    # Assignments remain available until the scheduled end time, including after opening.
     if len(data.student_ids) != len(set(data.student_ids)):
         raise HTTPException(status_code=400, detail="Duplicate student IDs are not allowed.")
 
@@ -2914,12 +2914,6 @@ def update_exam_schedule(
         raise HTTPException(status_code=409, detail="The scheduled end time has been reached. The examination schedule can no longer be changed.")
 
     sessions = db.query(ExamSession).filter(ExamSession.exam_id == exam_id).all()
-    started_sessions = [
-        session for session in sessions
-        if session.started_at is not None or session.status != "not_started"
-    ]
-    if started_sessions:
-        raise HTTPException(status_code=409, detail="The examination schedule cannot change after a student examination session has started.")
 
     requested_start = normalize_schedule_input_to_naive_utc(data.start_time)
     requested_end = normalize_schedule_input_to_naive_utc(data.end_time)
@@ -2933,6 +2927,12 @@ def update_exam_schedule(
         and now_utc >= current_start
         and exam.published_at is not None
     )
+    started_sessions = [
+        session for session in sessions
+        if session.started_at is not None or session.status != "not_started"
+    ]
+    if started_sessions and not start_is_locked:
+        raise HTTPException(status_code=409, detail="The examination schedule cannot change after a student examination session has started, except for the closing time after the scheduled start.")
     if start_is_locked:
         if requested_start != current_start:
             raise HTTPException(status_code=409, detail="The scheduled start time is locked because it has already been reached.")
@@ -3129,6 +3129,10 @@ def get_exam_details(
         "created_by": exam.created_by,
         "created_by_name": creator.full_name if creator else "Unknown",
         "created_by_role": creator.role if creator else None,
+        "can_manage": (
+            current_user.role == UserRole.EXAMINER.value
+            and exam.created_by == current_user.id
+        ),
         "can_edit": (
             current_user.role == UserRole.EXAMINER.value
             and exam.created_by == current_user.id
