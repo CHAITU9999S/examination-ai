@@ -27,8 +27,9 @@ async function getFaceDetector() {
       const model = await import("@tensorflow-models/face-landmarks-detection");
       return model.createDetector(model.SupportedModels.MediaPipeFaceMesh, {
         runtime: "tfjs",
-        maxFaces: 3,
-        refineLandmarks: true,
+        maxFaces: 2,
+        // Iris refinement is not used by the required face-frame checks; disabling it reduces mobile inference work.
+        refineLandmarks: false,
       });
     })().catch((error) => {
       detectorPromise = null;
@@ -91,7 +92,7 @@ async function analyzeFaceCaptureWithinDeadline(photo: Blob): Promise<FaceAnalys
     const canvas = document.createElement("canvas");
     // Face verification does not need full camera resolution. Downscaling cuts
     // image-quality scanning and model inference time on lower-end phones.
-    const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, 480 / Math.max(bitmap.width, bitmap.height));
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d", { willReadFrequently: true });
