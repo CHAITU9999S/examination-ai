@@ -1035,7 +1035,7 @@ async def save_final_face_capture(
             source = ImageOps.exif_transpose(source).convert("RGB")
             source.thumbnail((640, 480))
             output = io.BytesIO()
-            source.save(output, format="JPEG", quality=82, optimize=True)
+            source.save(output, format="JPEG", quality=82, optimize=False)
             stored_image = output.getvalue()
     except Exception:
         raise HTTPException(status_code=400, detail="The uploaded final photo is not a valid image.")
@@ -1434,7 +1434,7 @@ async def save_face_capture(
             source = ImageOps.exif_transpose(source).convert("RGB")
             source.thumbnail((640, 480))
             output = io.BytesIO()
-            source.save(output, format="JPEG", quality=82, optimize=True)
+            source.save(output, format="JPEG", quality=82, optimize=False)
             stored_image = output.getvalue()
     except Exception:
         raise HTTPException(status_code=400, detail="The uploaded face capture is not a valid image.")
