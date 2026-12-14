@@ -234,9 +234,10 @@ def validate_exam_config(
             "mandatory_question_marks",
         }
 
-        if not set(selection_rules).issubset(allowed_keys):
+        unknown_keys = sorted(set(selection_rules) - allowed_keys)
+        if unknown_keys:
             raise ValueError(
-                "Unknown selection rule"
+                "Unknown selection rule(s): " + ", ".join(unknown_keys)
             )
 
         for instruction_key in ("instructions", "exam_instructions"):

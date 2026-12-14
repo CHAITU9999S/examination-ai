@@ -94,6 +94,22 @@ const defaultConfigGroupMarks: Record<string, string> = Object.fromEntries(
 const fieldClass = "w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-sm text-white outline-none focus:border-cyan-500";
 const cardClass = "rounded-2xl border border-white/10 bg-slate-900 p-3 sm:p-4";
 
+// Keep only selection-rule fields supported by the backend. Older saved exams
+// may contain retired keys; forwarding those keys makes an otherwise valid save fail.
+const supportedSelectionRuleKeys = new Set([
+  "difficulty", "difficulty_counts", "question_type_counts", "group_counts",
+  "question_time_limits", "marks_by_group", "marks_mode", "question_marks",
+  "negative_marks_by_question", "mandatory_questions_enabled", "mandatory_question_count",
+  "difficulty_distribution", "instructions", "exam_instructions",
+  "mandatory_question_type", "mandatory_question_difficulty", "mandatory_question_marks",
+]);
+
+function retainSupportedSelectionRules(rules: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(rules).filter(([key]) => supportedSelectionRuleKeys.has(key))
+  ) as Record<string, unknown>;
+}
+
 function SectionFeedback({ error, message }: { error?: string; message?: string }) {
   if (!error && !message) return null;
   return <div role={error ? "alert" : "status"} className={`rounded-lg border px-3 py-2 text-sm ${error ? "border-red-500/30 bg-red-500/10 text-red-300" : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"}`}>{error || message}</div>;
@@ -437,7 +453,7 @@ export default function ExamQuestionBankPage() {
     }
     const existingRules = examConfig.selection_rules || {};
     let parsedGroupCounts: Record<string, number> | null = null;
-    let selectionRules: Record<string, unknown> = { ...existingRules };
+    let selectionRules: Record<string, unknown> = retainSupportedSelectionRules(existingRules);
     let totalMarks: number | null = null;
     delete selectionRules.question_time_limits;
     delete selectionRules.marks_by_group;
@@ -711,7 +727,7 @@ export default function ExamQuestionBankPage() {
         body: JSON.stringify({
           ...examConfig,
           total_questions: configurationSolution.totalQuestions,
-          selection_rules: configurationSolution.selectionRules,
+          selection_rules: retainSupportedSelectionRules(configurationSolution.selectionRules),
           total_marks: configurationSolution.totalMarks ?? examConfig.total_marks ?? null,
           duration_minutes: examConfig.duration_minutes == null ? null : Number(examConfig.duration_minutes),
           start_time: examConfig.start_time ? istDateTimeToIso(examConfig.start_time) : null,
