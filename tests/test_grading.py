@@ -128,6 +128,15 @@ def test_examiner_can_manually_grade_subjective_answer(
     ).first()
 
     assert saved_answer.awarded_marks == pytest.approx(4.0)
+    assert saved_answer.evaluation_source == "examiner"
+    assert saved_answer.evaluated_by_name == data["examiner"].full_name
+    assert saved_result.evaluation_type == "examiner"
+    assert saved_result.evaluator_name == data["examiner"].full_name
+    staff_sessions = client.get("/grading/sessions", headers=auth_headers(data["examiner"]))
+    assert staff_sessions.status_code == 200
+    staff_record = next(item for item in staff_sessions.json()["sessions"] if item["session_id"] == data["session"].id)
+    assert staff_record["evaluation_type"] == "examiner"
+    assert staff_record["evaluator_name"] == data["examiner"].full_name
     assert saved_result.total_marks == pytest.approx(5.0)
     assert saved_result.obtained_marks == pytest.approx(4.0)
     assert saved_result.percentage == pytest.approx(80.0)
@@ -973,6 +982,45 @@ def test_ai_grading_queue_completes_job_after_success(
     assert result["completed"] == 1
     assert job.status == "completed"
     assert job.attempts == 1
+
+
+def test_ai_finalized_marks_are_attributed_to_examguard_ai(
+    db_session,
+    grading_data,
+    monkeypatch,
+):
+    from app.services import ai_grading_queue
+
+    data = grading_data
+    job = AIGradingJob(
+        answer_id=data["answer"].id,
+        status="pending",
+        attempts=0,
+        max_attempts=5,
+        next_attempt_at=datetime.utcnow() - timedelta(seconds=1),
+    )
+    db_session.add(job)
+    db_session.commit()
+    monkeypatch.setenv("AI_GRADING_ENABLED", "true")
+    monkeypatch.setenv("MENTORS_API_KEY", "test-key")
+
+    def generate_ai_marks(**kwargs):
+        answer = db_session.query(Answer).filter(Answer.id == kwargs["answer_id"]).one()
+        answer.ai_suggested_marks = 4.25
+        answer.ai_model = "gpt-4o-mini"
+        db_session.commit()
+        return {"status": "suggestion_generated"}
+
+    monkeypatch.setattr(ai_grading_queue, "generate_ai_grading_suggestion", generate_ai_marks)
+    outcome = ai_grading_queue.process_ai_grading_jobs(db=db_session)
+    db_session.refresh(data["answer"])
+    saved_result = db_session.query(Result).filter(Result.session_id == data["session"].id).one()
+    assert outcome["completed"] == 1
+    assert data["answer"].awarded_marks == pytest.approx(4.25)
+    assert data["answer"].evaluation_source == "ai"
+    assert data["answer"].evaluated_by_name == "ExamGuard AI"
+    assert saved_result.evaluation_type == "ai"
+    assert saved_result.evaluator_name == "ExamGuard AI"
 
 
 def test_ai_grading_queue_retries_temporary_provider_failure(
