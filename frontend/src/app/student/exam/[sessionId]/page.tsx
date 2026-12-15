@@ -116,6 +116,7 @@ export default function StudentExamPage() {
   const router = useRouter();
 
   useEffect(() => {
+    if (paper?.suspicious_activity_enabled?.text_selection_attempt === false) return;
     const preventUnwantedSelection = (event: Event) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest("textarea, input, [contenteditable='true']")) return;
@@ -123,7 +124,7 @@ export default function StudentExamPage() {
     };
     document.addEventListener("selectstart", preventUnwantedSelection);
     return () => document.removeEventListener("selectstart", preventUnwantedSelection);
-  }, []);
+  }, [paper?.suspicious_activity_enabled]);
 
   const sessionId = String(params.sessionId || "");
 
@@ -411,8 +412,8 @@ export default function StudentExamPage() {
     const handleSelectionStart = (event: Event) => {
       const target = event.target;
       if (target instanceof HTMLElement && target.closest("input, textarea, [contenteditable='true']")) return;
-      event.preventDefault();
       if (!isActivityEnabled("text_selection_attempt")) return;
+      event.preventDefault();
       handleProctoringEvent({
         event_type: "text_selection_attempt",
         description: "Text selection attempt was blocked during the examination.",
@@ -1919,22 +1920,26 @@ export default function StudentExamPage() {
   return (
     <main
       ref={examRootRef}
-      className="eg-exam-hall min-h-screen select-none"
+      className={`eg-exam-hall min-h-screen ${isActivityEnabled("text_selection_attempt") ? "select-none" : "select-text"}`}
       onContextMenu={(event) => {
+        if (!isActivityEnabled("context_menu_attempt")) return;
         event.preventDefault();
-        if (isActivityEnabled("context_menu_attempt")) handleProctoringEvent({ event_type: "context_menu_attempt", description: "Right-click/context menu attempt was blocked during the examination." });
+        handleProctoringEvent({ event_type: "context_menu_attempt", description: "Right-click/context menu attempt was blocked during the examination." });
       }}
       onCopy={(event) => {
+        if (!isActivityEnabled("copy_attempt")) return;
         event.preventDefault();
-        if (isActivityEnabled("copy_attempt")) handleProctoringEvent({ event_type: "copy_attempt", description: "Copy attempt was blocked during the examination." });
+        handleProctoringEvent({ event_type: "copy_attempt", description: "Copy attempt was blocked during the examination." });
       }}
       onCut={(event) => {
+        if (!isActivityEnabled("cut_attempt")) return;
         event.preventDefault();
-        if (isActivityEnabled("cut_attempt")) handleProctoringEvent({ event_type: "cut_attempt", description: "Cut attempt was blocked during the examination." });
+        handleProctoringEvent({ event_type: "cut_attempt", description: "Cut attempt was blocked during the examination." });
       }}
       onPaste={(event) => {
+        if (!isActivityEnabled("paste_attempt")) return;
         event.preventDefault();
-        if (isActivityEnabled("paste_attempt")) handleProctoringEvent({ event_type: "paste_attempt", description: "Paste attempt was blocked during the examination." });
+        handleProctoringEvent({ event_type: "paste_attempt", description: "Paste attempt was blocked during the examination." });
       }}
 
     >
