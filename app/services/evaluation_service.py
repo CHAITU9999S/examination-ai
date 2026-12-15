@@ -2,18 +2,23 @@
 import json
 from datetime import datetime
 
+from sqlalchemy import and_, or_
 from fastapi import HTTPException, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models import (
+    AdminActivityLog,
+    AIGradingJob,
     Answer,
+    AnswerMarkRevision,
     Exam,
     ExamQuestion,
     ExamSession,
     Option,
     QuestionBank,
     Result,
+    User,
 )
 from app.services.subjective_grading import auto_generate_ai_suggestions
 from app.services.exam_marks import get_question_maximum_marks, get_question_negative_marks
@@ -503,47 +508,152 @@ def calculate_session_result(
                 "status": grading_status,
             })
 
-        # Derive staff-only evaluator attribution from the actual final marks.
+        # Resolve legacy human grading from the audit trail before considering
+        # AI mark equality. An Examiner may approve the exact AI-suggested mark;
+        # equal numbers alone must never be mistaken for AI-finalized marks.
+        session_answers = [
+            answer for answer in answer_map.values()
+            if answer is not None and answer.awarded_marks is not None
+        ]
+        answer_ids = [answer.id for answer in session_answers]
+        manual_names_by_answer = {}
+        manual_answer_ids = set()
+        if answer_ids:
+            single_answer_actions = (
+                "subjective_answer_marked",
+                "ai_suggested_marks_human_approved",
+            )
+            manual_logs = db.query(AdminActivityLog).filter(
+                AdminActivityLog.action.in_((*single_answer_actions, "subjective_answers_bulk_graded")),
+                or_(
+                    and_(
+                        AdminActivityLog.action.in_(single_answer_actions),
+                        AdminActivityLog.details["answer_id"].as_integer().in_(answer_ids),
+                    ),
+                    and_(
+                        AdminActivityLog.action == "subjective_answers_bulk_graded",
+                        AdminActivityLog.details["session_id"].as_integer() == session_id,
+                    ),
+                ),
+            ).all()
+            actor_ids = {log.actor_user_id for log in manual_logs}
+            revisions = db.query(AnswerMarkRevision).filter(
+                AnswerMarkRevision.answer_id.in_(answer_ids),
+            ).all()
+            actor_ids.update(revision.revised_by for revision in revisions)
+            actors = {
+                user.id: user
+                for user in db.query(User).filter(User.id.in_(actor_ids or {-1})).all()
+            }
+
+            def record_manual_evidence(answer_id, actor_id):
+                actor = actors.get(actor_id)
+                if actor is None or _value(actor.role) != "examiner":
+                    return
+                manual_answer_ids.add(answer_id)
+                name = (actor.full_name or "").strip()
+                if name:
+                    manual_names_by_answer.setdefault(answer_id, set()).add(name)
+
+            for log in manual_logs:
+                details = log.details if isinstance(log.details, dict) else {}
+                if log.action == "subjective_answers_bulk_graded":
+                    logged_answer_ids = details.get("answer_ids") or []
+                else:
+                    logged_answer_ids = [details.get("answer_id")]
+                for logged_answer_id in logged_answer_ids:
+                    try:
+                        logged_answer_id = int(logged_answer_id)
+                    except (TypeError, ValueError):
+                        continue
+                    if logged_answer_id in answer_ids:
+                        record_manual_evidence(logged_answer_id, log.actor_user_id)
+            for revision in revisions:
+                record_manual_evidence(revision.answer_id, revision.revised_by)
+
+        completed_ai_answer_ids = {
+            job.answer_id
+            for job in db.query(AIGradingJob).filter(
+                AIGradingJob.answer_id.in_(answer_ids or {-1}),
+                AIGradingJob.status == "completed",
+            ).all()
+        }
+
         sources = set()
         examiner_names = set()
+        unattributed_subjective = False
         for question_id in question_ids:
             answer = answer_map.get(question_id)
             if answer is None or answer.awarded_marks is None:
                 continue
             question_type = _value(question_map[question_id].question_type)
-            has_response = bool((answer.answer_text and answer.answer_text.strip()) or answer.image_data)
-            source = answer.evaluation_source
-            if source not in {"ai", "examiner", "automatic"}:
-                if has_response and answer.ai_suggested_marks is not None and abs(float(answer.ai_suggested_marks) - float(answer.awarded_marks)) < 0.0001:
-                    source = "ai"
-                    answer.evaluation_source = source
-                    answer.evaluated_by_name = "ExamGuard AI"
-                elif has_response and (answer.examiner_feedback is not None or answer.rubric_scores or answer.image_annotations):
-                    source = "examiner"
-                    answer.evaluation_source = source
-                elif question_type in OBJECTIVE_QUESTION_TYPES:
-                    source = "automatic"
-                    answer.evaluation_source = source
-                    answer.evaluated_by_name = "Automatic scoring"
-            if source == "ai":
-                sources.add("ai")
-            elif source == "examiner":
-                sources.add("examiner")
-                if answer.evaluated_by_name:
-                    examiner_names.add(answer.evaluated_by_name)
-            elif source == "automatic" and question_type in OBJECTIVE_QUESTION_TYPES:
-                sources.add("automatic")
+            has_response = bool(
+                (answer.answer_text and answer.answer_text.strip())
+                or answer.image_data
+                or answer.image_path
+            )
 
-        if sources == {"ai", "examiner"}:
+            if question_type in OBJECTIVE_QUESTION_TYPES:
+                source = "automatic"
+                evaluator_name = "Automatic scoring"
+            else:
+                manual = (
+                    answer.id in manual_answer_ids
+                    or answer.evaluation_source == "examiner"
+                    or answer.examiner_feedback is not None
+                    or answer.rubric_scores is not None
+                    or answer.image_annotations is not None
+                )
+                if manual:
+                    source = "examiner"
+                    names = manual_names_by_answer.get(answer.id) or set()
+                    if answer.evaluated_by_name and answer.evaluation_source == "examiner":
+                        names.add(answer.evaluated_by_name)
+                    evaluator_name = ", ".join(sorted(names)) if names else (
+                        answer.evaluated_by_name or "Examiner"
+                    )
+                else:
+                    ai_marks_match = (
+                        answer.ai_suggested_marks is not None
+                        and abs(float(answer.ai_suggested_marks) - float(answer.awarded_marks)) < 0.0001
+                    )
+                    ai_finalized = (
+                        has_response
+                        and ai_marks_match
+                        and (
+                            answer.id in completed_ai_answer_ids
+                            or answer.evaluation_source == "ai"
+                        )
+                    )
+                    if ai_finalized:
+                        source = "ai"
+                        evaluator_name = "ExamGuard AI"
+                    else:
+                        source = None
+                        evaluator_name = None
+                        if has_response:
+                            unattributed_subjective = True
+
+            if source:
+                answer.evaluation_source = source
+                answer.evaluated_by_name = evaluator_name
+                answer.evaluated_at = answer.evaluated_at or datetime.utcnow()
+                sources.add(source)
+                if source == "examiner":
+                    examiner_names.update(
+                        name.strip() for name in evaluator_name.split(",") if name.strip()
+                    )
+
+        if "ai" in sources and "examiner" in sources:
             evaluation_type = "mixed"
             evaluator_name = "ExamGuard AI + " + ", ".join(sorted(examiner_names or {"Examiner"}))
         elif "examiner" in sources:
             evaluation_type = "examiner"
             evaluator_name = ", ".join(sorted(examiner_names or {"Examiner"}))
-        elif "ai" in sources:
+        elif "ai" in sources and not unattributed_subjective:
             evaluation_type = "ai"
             evaluator_name = "ExamGuard AI"
-        elif "automatic" in sources:
+        elif sources == {"automatic"}:
             evaluation_type = "automatic"
             evaluator_name = "Automatic scoring"
         else:
