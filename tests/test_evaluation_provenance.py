@@ -30,7 +30,7 @@ def test_backfill_existing_ai_examiner_and_objective_results_is_safe_and_repeata
             role="student",
             is_active=True,
         )
-        for index in range(1, 4)
+        for index in range(1, 5)
     ]
     db_session.add_all([examiner, *students])
     db_session.commit()
@@ -74,6 +74,14 @@ def test_backfill_existing_ai_examiner_and_objective_results_is_safe_and_repeata
         status="submitted",
         selected_question_ids=[objective.id],
     ))
+    sessions.append(ExamSession(
+        exam_id=exam.id,
+        student_id=students[3].id,
+        started_at=now - timedelta(minutes=20),
+        submitted_at=now,
+        status="submitted",
+        selected_question_ids=[subjective.id],
+    ))
     db_session.add_all(sessions)
     db_session.commit()
 
@@ -99,7 +107,19 @@ def test_backfill_existing_ai_examiner_and_objective_results_is_safe_and_repeata
         answer_text="Option A",
         awarded_marks=1.0,
     )
-    db_session.add_all([examiner_approved_answer, ai_finalized_answer, objective_answer])
+    published_legacy_ai_answer = Answer(
+        session_id=sessions[3].id,
+        question_id=subjective.id,
+        answer_text="A database organizes information.",
+        ai_suggested_marks=4.25,
+        awarded_marks=4.25,
+    )
+    db_session.add_all([
+        examiner_approved_answer,
+        ai_finalized_answer,
+        objective_answer,
+        published_legacy_ai_answer,
+    ])
     db_session.commit()
 
     db_session.add_all([
@@ -114,6 +134,15 @@ def test_backfill_existing_ai_examiner_and_objective_results_is_safe_and_repeata
         ),
         AIGradingJob(
             answer_id=ai_finalized_answer.id,
+            status="completed",
+            attempts=1,
+            max_attempts=5,
+            next_attempt_at=now,
+            created_at=now,
+            updated_at=now,
+        ),
+        AIGradingJob(
+            answer_id=published_legacy_ai_answer.id,
             status="completed",
             attempts=1,
             max_attempts=5,
@@ -142,6 +171,14 @@ def test_backfill_existing_ai_examiner_and_objective_results_is_safe_and_repeata
         )
         for index, session in enumerate(sessions)
     ]
+    results.append(Result(
+        session_id=sessions[3].id,
+        total_marks=5.0,
+        obtained_marks=4.25,
+        percentage=85.0,
+        evaluated_at=None,
+        is_published=True,
+    ))
     db_session.add_all(results)
     db_session.commit()
 
@@ -149,6 +186,7 @@ def test_backfill_existing_ai_examiner_and_objective_results_is_safe_and_repeata
         examiner_approved_answer.awarded_marks,
         ai_finalized_answer.awarded_marks,
         objective_answer.awarded_marks,
+        published_legacy_ai_answer.awarded_marks,
     ]
 
     counts = backfill_evaluation_provenance(db_session.connection())
@@ -157,10 +195,16 @@ def test_backfill_existing_ai_examiner_and_objective_results_is_safe_and_repeata
     db_session.refresh(examiner_approved_answer)
     db_session.refresh(ai_finalized_answer)
     db_session.refresh(objective_answer)
+    db_session.refresh(published_legacy_ai_answer)
     for result in results:
         db_session.refresh(result)
 
-    assert counts == {"results_updated": 3, "answers_updated": 3}
+    assert counts == {
+        "results_updated": 4,
+        "answers_updated": 4,
+        "results_total": 4,
+        "eligible_results": 4,
+    }
     assert examiner_approved_answer.evaluation_source == "examiner"
     assert examiner_approved_answer.evaluated_by_name == examiner.full_name
     assert results[0].evaluation_type == "examiner"
@@ -176,11 +220,22 @@ def test_backfill_existing_ai_examiner_and_objective_results_is_safe_and_repeata
     assert results[2].evaluation_type == "automatic"
     assert results[2].evaluator_name == "Automatic scoring"
 
+    assert published_legacy_ai_answer.evaluation_source == "ai"
+    assert published_legacy_ai_answer.evaluated_by_name == "ExamGuard AI"
+    assert results[3].evaluation_type == "ai"
+    assert results[3].evaluator_name == "ExamGuard AI"
+
     assert [
         examiner_approved_answer.awarded_marks,
         ai_finalized_answer.awarded_marks,
         objective_answer.awarded_marks,
+        published_legacy_ai_answer.awarded_marks,
     ] == original_marks
 
     repeated_counts = backfill_evaluation_provenance(db_session.connection())
-    assert repeated_counts == {"results_updated": 3, "answers_updated": 3}
+    assert repeated_counts == {
+        "results_updated": 4,
+        "answers_updated": 4,
+        "results_total": 4,
+        "eligible_results": 4,
+    }
