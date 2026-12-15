@@ -283,6 +283,15 @@ def decide_unblock_request(
         item.decided_at = now
         db.commit()
         raise HTTPException(status_code=409, detail="The examination has expired. Access cannot be granted.")
+    # Serialize all unblock decisions for this student. Locking the
+    # student row before counting grants prevents two concurrent requests
+    # from both observing (for example) two grants and creating a fourth.
+    locked_student = db.query(User).filter(
+        User.id == item.student_id,
+    ).with_for_update().first()
+    if locked_student is None:
+        raise HTTPException(status_code=404, detail="Student account not found.")
+
     grants = db.query(func.count(ExamBlockRequest.id)).filter(
         ExamBlockRequest.exam_id == item.exam_id,
         ExamBlockRequest.student_id == item.student_id,

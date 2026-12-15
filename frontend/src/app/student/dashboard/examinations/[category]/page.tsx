@@ -173,7 +173,7 @@ export default function StudentDashboardSectionPage() {
             <p className="mt-2 text-slate-300">{blockDetails.creator?.name || "Examination creator"}</p>
             {blockDetails.creator?.email && <a className="mt-1 inline-block text-cyan-300 underline" href={"mailto:" + blockDetails.creator.email}>{blockDetails.creator.email}</a>}
           </div>
-          <button type="button" onClick={() => setBlockDetails(null)} className="mt-5 w-full rounded-lg bg-slate-700 px-5 py-3 text-sm font-semibold hover:bg-slate-600">Close</button>
+          <button type="button" onClick={() => router.push("/student/dashboard")} className="mt-5 w-full rounded-lg bg-slate-700 px-5 py-3 text-sm font-semibold hover:bg-slate-600">Return to homepage</button>
         </section>
       </div>}
       <div className="mx-auto max-w-7xl px-6 py-10">

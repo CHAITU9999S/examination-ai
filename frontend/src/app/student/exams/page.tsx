@@ -322,7 +322,7 @@ export default function StudentExamsPage() {
               <p className="mt-1 text-slate-300">{blockDetails.creator?.name || "Examination creator"}</p>
               {blockDetails.creator?.email && <a className="mt-1 inline-block text-cyan-300 underline" href={"mailto:" + blockDetails.creator.email}>{blockDetails.creator.email}</a>}
             </div>
-            <button onClick={() => setBlockDetails(null)} className="mt-5 rounded-lg bg-slate-700 px-5 py-2 text-sm font-semibold hover:bg-slate-600">Close</button>
+            <button onClick={() => router.push("/student/dashboard")} className="mt-5 rounded-lg bg-slate-700 px-5 py-2 text-sm font-semibold hover:bg-slate-600">Return to homepage</button>
           </section>
         </div>
       )}
