@@ -132,7 +132,7 @@ jobs:
           PY
 
       - name: Check existing Neon emails before applying migrations
-        if: ${{ inputs.operation == 'apply' }}
+        if: ${{ github.event_name == 'push' || inputs.operation == 'apply' }}
         run: |
           python - <<'PY'
           import os
@@ -166,11 +166,11 @@ jobs:
           PY
 
       - name: Apply pending migrations to Neon
-        if: ${{ inputs.operation == 'apply' }}
+        if: ${{ github.event_name == 'push' || inputs.operation == 'apply' }}
         run: alembic upgrade head
 
       - name: Verify Neon is at the latest migration revision
-        if: ${{ inputs.operation == 'apply' }}
+        if: ${{ github.event_name == 'push' || inputs.operation == 'apply' }}
         run: |
           alembic current
           alembic heads
