@@ -26,6 +26,7 @@ interface UseProctoringOptions {
   onEvent?: (event: ProctoringEvent) => void;
   maxTabWarnings?: number;
   duplicateEventCooldownMs?: number;
+  enabledEvents?: Partial<Record<ProctoringEventType, boolean>>;
 }
 
 interface UseProctoringReturn {
@@ -47,6 +48,7 @@ export function useProctoring({
   onEvent,
   maxTabWarnings = 3,
   duplicateEventCooldownMs = 3000,
+  enabledEvents = {},
 }: UseProctoringOptions): UseProctoringReturn {
   const [events, setEvents] = useState<ProctoringEvent[]>([]);
   const [tabSwitchCount, setTabSwitchCount] = useState(0);
@@ -69,7 +71,7 @@ export function useProctoring({
       description: string,
       gazeData?: Record<string, unknown>
     ) => {
-      if (!enabled || typeof window === "undefined") {
+      if (!enabled || enabledEvents[eventType] === false || typeof window === "undefined") {
         return;
       }
 
@@ -110,7 +112,7 @@ export function useProctoring({
 
       onEventRef.current?.(event);
     },
-    [enabled, duplicateEventCooldownMs, maxTabWarnings]
+    [enabled, enabledEvents, duplicateEventCooldownMs, maxTabWarnings]
   );
 
   const reportFaceNotDetected = useCallback(() => {

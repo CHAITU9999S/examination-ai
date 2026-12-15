@@ -6,6 +6,7 @@ interface FaceProctoringProps {
   stream: MediaStream | null;
   enabled: boolean;
   sensitivity?: number;
+  activityEnabled?: { face_not_detected?: boolean; multiple_faces?: boolean; gaze_away?: boolean; suspicious_movement?: boolean; webcam_error?: boolean };
   onFaceMissing: () => void;
   onFaceVerified: () => void;
   onMultipleFaces: () => void;
@@ -128,6 +129,7 @@ export default function FaceProctoring({
   stream,
   enabled,
   sensitivity = 0.5,
+  activityEnabled = {},
   onFaceMissing,
   onFaceVerified,
   onMultipleFaces,
@@ -203,9 +205,11 @@ export default function FaceProctoring({
         if (missingSinceRef.current === null) {
           missingSinceRef.current = now;
         }
-        if (now - missingSinceRef.current >= 1500) {
+        if (now - missingSinceRef.current >= 1500 && activityEnabled.face_not_detected !== false) {
           setAlertMessage("Face not detected. Keep your face clearly visible in the webcam.");
           reportWithCooldown("missing", onFaceMissing);
+        } else if (activityEnabled.face_not_detected === false) {
+          setAlertMessage("");
         }
         gazeAwaySinceRef.current = null;
         gazeSamplesRef.current = [];
@@ -216,9 +220,13 @@ export default function FaceProctoring({
 
       if (faces.length > 1) {
         emitMonitoringSample(now, { face_present: false, multiple_faces: true, gaze_measured: false, gaze_on_screen: false });
-        setAlertMessage("Multiple faces detected. Only the candidate should be visible.");
+        if (activityEnabled.multiple_faces !== false) {
+          setAlertMessage("Multiple faces detected. Only the candidate should be visible.");
+          reportWithCooldown("multiple", onMultipleFaces, 7000);
+        } else {
+          setAlertMessage("");
+        }
         facePresentSinceRef.current = null;
-        reportWithCooldown("multiple", onMultipleFaces, 7000);
         gazeAwaySinceRef.current = null;
         gazeSamplesRef.current = [];
         return;
@@ -289,7 +297,7 @@ export default function FaceProctoring({
             const pitchDelta = Math.abs(pose.pitch - baseline.pitch);
             const rollDelta = Math.abs(pose.roll - baseline.roll);
             const movementDetected = yawDelta > 0.18 || pitchDelta > 0.10 || rollDelta > 0.18;
-            if (movementDetected) {
+            if (movementDetected && activityEnabled.suspicious_movement !== false) {
               if (movementSinceRef.current === null) movementSinceRef.current = now;
               if (now - movementSinceRef.current >= 1500) {
                 const movement = yawDelta >= pitchDelta && yawDelta >= rollDelta
@@ -354,7 +362,7 @@ export default function FaceProctoring({
       const lookingAway = horizontalAway || verticalAway;
       emitMonitoringSample(now, { face_present: true, multiple_faces: false, gaze_measured: true, gaze_on_screen: !lookingAway });
 
-      if (lookingAway && samples.length >= 4) {
+      if (lookingAway && samples.length >= 4 && activityEnabled.gaze_away !== false) {
         if (gazeAwaySinceRef.current === null) {
           gazeAwaySinceRef.current = now;
         }
@@ -409,11 +417,13 @@ export default function FaceProctoring({
           const message = error instanceof Error
             ? error.message
             : "Face detector failed.";
-          reportWithCooldown(
-            "detector-error",
-            () => onDetectorError(message),
-            15000
-          );
+          if (activityEnabled.webcam_error !== false) {
+            reportWithCooldown(
+              "detector-error",
+              () => onDetectorError(message),
+              15000
+            );
+          }
         })
         .finally(scheduleNextFrame);
     }
@@ -517,6 +527,7 @@ export default function FaceProctoring({
     stream,
     enabled,
     sensitivity,
+    activityEnabled,
     onFaceMissing,
     onFaceVerified,
     onMultipleFaces,

@@ -45,6 +45,9 @@ const suspiciousActivityTypes = [
 const defaultSuspiciousLimits: Record<string, string> = Object.fromEntries(
   suspiciousActivityTypes.map(([key]) => [key, "3"])
 );
+const defaultSuspiciousEnabled: Record<string, boolean> = Object.fromEntries(
+  suspiciousActivityTypes.map(([key]) => [key, true])
+);
 
 function istDateTimeToIso(value: string) {
   const withSeconds = value.length === 16 ? `${value}:00` : value;
@@ -76,6 +79,7 @@ export default function ExaminerExamsPage() {
   const [gazeSensitivity, setGazeSensitivity] = useState("0.5");
   const [maxTabWarnings, setMaxTabWarnings] = useState("3");
   const [suspiciousLimits, setSuspiciousLimits] = useState<Record<string, string>>(defaultSuspiciousLimits);
+  const [suspiciousEnabled, setSuspiciousEnabled] = useState<Record<string, boolean>>(defaultSuspiciousEnabled);
   const [randomizeQuestions, setRandomizeQuestions] = useState(true);
   const [mandatoryQuestionsEnabled, setMandatoryQuestionsEnabled] = useState(false);
   const [useGroupCounts, setUseGroupCounts] = useState(false);
@@ -149,6 +153,7 @@ export default function ExaminerExamsPage() {
     setGazeSensitivity("0.5");
     setMaxTabWarnings("3");
     setSuspiciousLimits(defaultSuspiciousLimits);
+    setSuspiciousEnabled(defaultSuspiciousEnabled);
     setRandomizeQuestions(true);
     setMandatoryQuestionsEnabled(false);
     setUseGroupCounts(false);
@@ -332,6 +337,7 @@ export default function ExaminerExamsPage() {
         gaze_tracking_sensitivity: sensitivity,
         max_tab_switch_warnings: parsedSuspiciousLimits.tab_switch ?? tabWarnings,
         suspicious_activity_limits: parsedSuspiciousLimits,
+        suspicious_activity_enabled: suspiciousEnabled,
       };
 
       const response = await fetch(`${API_URL}/exams`, {
@@ -746,22 +752,28 @@ export default function ExaminerExamsPage() {
             </div>
             <section className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-5">
               <h3 className="text-lg font-semibold text-amber-200">Suspicious Activity Limits</h3>
-              <p className="mt-2 text-sm text-slate-300">Set an independent maximum for each recorded activity. Reaching a limit pauses and blocks the student's attempt and sends an unblock request to the examination creator. Set 0 to disable automatic blocking for an activity.</p>
+              <p className="mt-2 text-sm text-slate-300">Enable only the checks you want for this examination. Enabled checks use their own limits; disabled checks are not recorded, scored, or used to block students. Set a limit of 0 to record an enabled activity without automatic blocking.</p>
               <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {suspiciousActivityTypes.map(([key, label]) => (
-                  <label key={key} className="block text-sm">
-                    <span className="mb-2 block text-slate-200">{label}</span>
+                  <div key={key} className={`rounded-lg border p-3 ${suspiciousEnabled[key] ? "border-cyan-500/30 bg-slate-900" : "border-white/10 bg-slate-950/60"}`}>
+                    <label className="mb-3 flex items-center justify-between gap-3 text-sm">
+                      <span className="font-medium text-slate-200">{label}</span>
+                      <span className="flex items-center gap-2 text-xs text-slate-400">{suspiciousEnabled[key] ? "Enabled" : "Disabled"}<input type="checkbox" checked={Boolean(suspiciousEnabled[key])} onChange={(event) => setSuspiciousEnabled((current) => ({ ...current, [key]: event.target.checked }))} aria-label={`Enable ${label}`} className="h-4 w-4 accent-cyan-500" /></span>
+                    </label>
+                    <label className="block text-xs text-slate-400">Maximum occurrences
                     <input
                       type="number"
                       min="0"
                       max="100"
                       step="1"
                       value={suspiciousLimits[key] ?? "3"}
+                      disabled={!suspiciousEnabled[key]}
                       onChange={(event) => setSuspiciousLimits((current) => ({ ...current, [key]: event.target.value }))}
-                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white disabled:cursor-not-allowed disabled:opacity-40"
                       aria-label={`Maximum ${label} occurrences`}
                     />
-                  </label>
+                    </label>
+                  </div>
                 ))}
               </div>
               <p className="mt-3 text-xs text-slate-400">Only recorded proctoring events count. Network interruptions and manual pauses do not count as suspicious activity.</p>

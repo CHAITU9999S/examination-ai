@@ -1267,3 +1267,23 @@ def test_zero_activity_limit_does_not_automatically_block(
     assert response.json()["blocked"] is False
     assert response.json()["activity_limit"] == 0
     assert db_session.query(ExamBlockRequest).count() == 0
+
+
+def test_disabled_suspicious_activity_is_ignored_without_scoring_or_blocking(
+    client, db_session, proctoring_data,
+):
+    data = proctoring_data
+    data["exam"].suspicious_activity_limits = {"tab_switch": 1}
+    data["exam"].suspicious_activity_enabled = {"tab_switch": False}
+    db_session.commit()
+
+    response = submit_event(client, data, "tab_switch", "Disabled tab switch check.")
+
+    assert response.status_code == 201
+    assert response.json()["ignored"] is True
+    assert response.json()["blocked"] is False
+    assert data["session"].suspicion_score == 0
+    assert db_session.query(ProctorEvent).filter_by(
+        session_id=data["session"].id, event_type="tab_switch",
+    ).count() == 0
+    assert db_session.query(ExamBlockRequest).count() == 0

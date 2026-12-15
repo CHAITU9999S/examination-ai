@@ -276,6 +276,7 @@ class ExamCreate(BaseModel):
     )
 
     suspicious_activity_limits: dict[str, int] = Field(default_factory=dict)
+    suspicious_activity_enabled: dict[str, bool] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def check_schedule_times(self):
@@ -333,6 +334,10 @@ class ExamCreate(BaseModel):
             for value in self.suspicious_activity_limits.values()
         ):
             raise ValueError("Suspicious-activity limits must be whole numbers from 0 to 100.")
+        if set(self.suspicious_activity_enabled) - allowed_suspicious_types:
+            raise ValueError("Suspicious-activity settings contain an unsupported event type.")
+        if any(not isinstance(value, bool) for value in self.suspicious_activity_enabled.values()):
+            raise ValueError("Each suspicious-activity setting must be true or false.")
         return self
 
 

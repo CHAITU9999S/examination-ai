@@ -193,6 +193,7 @@ def create_exam(
         gaze_tracking_sensitivity=data.gaze_tracking_sensitivity,
         max_tab_switch_warnings=data.max_tab_switch_warnings,
         suspicious_activity_limits=data.suspicious_activity_limits,
+        suspicious_activity_enabled=data.suspicious_activity_enabled,
         created_by=current_user.id,
     )
 
@@ -2195,6 +2196,8 @@ def update_exam_configuration(
         exam.proctoring_enabled = data.proctoring_enabled
         exam.gaze_tracking_sensitivity = data.gaze_tracking_sensitivity
         exam.max_tab_switch_warnings = data.max_tab_switch_warnings
+        exam.suspicious_activity_limits = data.suspicious_activity_limits
+        exam.suspicious_activity_enabled = data.suspicious_activity_enabled
         # Total Marks mode is saved before individual question marks are
         # finalized. The creator can then edit all question marks together and
         # use Validate Paper Configuration. Paper generation itself always
@@ -3305,6 +3308,7 @@ def get_exam_details(
         "gaze_tracking_sensitivity": exam.gaze_tracking_sensitivity,
         "max_tab_switch_warnings": exam.max_tab_switch_warnings,
         "suspicious_activity_limits": exam.suspicious_activity_limits or {},
+        "suspicious_activity_enabled": exam.suspicious_activity_enabled or {},
         "created_by": exam.created_by,
         "created_by_name": creator.full_name if creator else "Unknown",
         "created_by_role": creator.role if creator else None,

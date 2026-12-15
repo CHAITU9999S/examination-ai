@@ -354,6 +354,19 @@ def record_proctor_event(
         snapshot_data,
     )
 
+    exam = _get_exam_or_404(db, session.exam_id)
+    enabled_settings = exam.suspicious_activity_enabled if isinstance(exam.suspicious_activity_enabled, dict) else {}
+    # Missing keys default to enabled so pre-existing examinations retain their behaviour.
+    if enabled_settings.get(event_type, True) is False:
+        return {
+            "message": "This activity is disabled for this examination.",
+            "event_type": event_type,
+            "ignored": True,
+            "activity_count": None,
+            "activity_limit": None,
+            "blocked": False,
+        }
+
     suspicion_points = EVENT_SUSPICION_POINTS[event_type]
 
     # Keep evidence storage bounded per examination session.
@@ -403,8 +416,7 @@ def record_proctor_event(
         session.suspicion_score = cumulative_score
         db.flush()
 
-        exam = db.query(Exam).filter(Exam.id == session.exam_id).first()
-        limits = exam.suspicious_activity_limits if exam and isinstance(exam.suspicious_activity_limits, dict) else {}
+        limits = exam.suspicious_activity_limits if isinstance(exam.suspicious_activity_limits, dict) else {}
         configured_limit = limits.get(event_type)
         activity_count = db.query(func.count(ProctorEvent.id)).filter(
             ProctorEvent.session_id == session_id,

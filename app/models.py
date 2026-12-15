@@ -342,6 +342,8 @@ class Exam(Base):
 
     # Per-event thresholds that trigger a reviewable examination block.
     suspicious_activity_limits = Column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
+    # Missing keys default to enabled for compatibility with existing exams.
+    suspicious_activity_enabled = Column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
 
     created_by = Column(
         Integer,

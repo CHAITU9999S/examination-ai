@@ -83,6 +83,7 @@ interface ExamPaper {
   gaze_tracking_sensitivity?: number | null;
   max_tab_switch_warnings?: number | null;
   suspicious_activity_limits?: Record<string, number>;
+  suspicious_activity_enabled?: Record<string, boolean>;
   proctoring_activity_counts?: Record<string, number>;
   is_paused?: boolean;
   current_question_index?: number;
@@ -252,6 +253,9 @@ export default function StudentExamPage() {
     gaze_on_screen_seconds: 0,
     gaze_away_seconds: 0,
   });
+  const activityEnabled = paper?.suspicious_activity_enabled ?? {};
+  const isActivityEnabled = (eventType: string) => activityEnabled[eventType] !== false;
+
   const handleMonitoringSample = useCallback((sample: {
     face_present: boolean;
     multiple_faces: boolean;
@@ -260,15 +264,17 @@ export default function StudentExamPage() {
   }) => {
     const metrics = monitoringMetricsRef.current;
     metrics.monitoring_seconds += 1;
-    if (sample.face_present) metrics.face_present_seconds += 1;
-    if (sample.multiple_faces) metrics.multiple_face_seconds += 1;
-    if (!sample.face_present && !sample.multiple_faces) metrics.face_missing_seconds += 1;
-    if (sample.gaze_measured) {
+    if (activityEnabled.face_not_detected !== false) {
+      if (sample.face_present) metrics.face_present_seconds += 1;
+      if (!sample.face_present && !sample.multiple_faces) metrics.face_missing_seconds += 1;
+    }
+    if (activityEnabled.multiple_faces !== false && sample.multiple_faces) metrics.multiple_face_seconds += 1;
+    if (activityEnabled.gaze_away !== false && sample.gaze_measured) {
       metrics.gaze_measured_seconds += 1;
       if (sample.gaze_on_screen) metrics.gaze_on_screen_seconds += 1;
       else metrics.gaze_away_seconds += 1;
     }
-  }, []);
+  }, [activityEnabled]);
 
 
   const answersRef = useRef<Record<number, string>>({});
@@ -356,6 +362,7 @@ export default function StudentExamPage() {
     gaze_data?: Record<string, unknown> | null;
   }) => {
     if (!Number.isInteger(Number(sessionId)) || Number(sessionId) <= 0) return;
+    if (activityEnabled[event.event_type] === false) return;
 
     const isVisibleViolation = ["face_not_detected", "multiple_faces", "gaze_away"].includes(event.event_type);
     if (isVisibleViolation && !firstViolationShownRef.current) {
@@ -396,7 +403,7 @@ export default function StudentExamPage() {
     void submit().catch((requestError) => {
       setError(requestError instanceof Error ? requestError.message : "Unable to record a proctoring event.");
     });
-  }, [paper?.exam_id, sessionId, setError, showBlockedNotice]);
+  }, [activityEnabled, paper?.exam_id, sessionId, setError, showBlockedNotice]);
 
   useEffect(() => {
     const root = examRootRef.current;
@@ -405,6 +412,7 @@ export default function StudentExamPage() {
       const target = event.target;
       if (target instanceof HTMLElement && target.closest("input, textarea, [contenteditable='true']")) return;
       event.preventDefault();
+      if (!isActivityEnabled("text_selection_attempt")) return;
       handleProctoringEvent({
         event_type: "text_selection_attempt",
         description: "Text selection attempt was blocked during the examination.",
@@ -418,6 +426,15 @@ export default function StudentExamPage() {
     enabled: Boolean(paper?.status === "in_progress"),
     onEvent: handleProctoringEvent,
     maxTabWarnings: paper?.max_tab_switch_warnings ?? 3,
+    enabledEvents: {
+      tab_switch: isActivityEnabled("tab_switch"),
+      window_blur: isActivityEnabled("window_blur"),
+      face_not_detected: isActivityEnabled("face_not_detected"),
+      multiple_faces: isActivityEnabled("multiple_faces"),
+      gaze_away: isActivityEnabled("gaze_away"),
+      suspicious_movement: isActivityEnabled("suspicious_movement"),
+      webcam_error: isActivityEnabled("webcam_error"),
+    },
     duplicateEventCooldownMs: 4000,
   });
 
@@ -1891,7 +1908,7 @@ export default function StudentExamPage() {
           ))}
         </aside>
       )}
-            <FaceProctoring stream={cameraStream} enabled={!faceCaptured && !blockNotice?.blocked} sensitivity={paper.gaze_tracking_sensitivity ?? 0.5} onFaceMissing={proctoring.reportFaceNotDetected} onFaceVerified={handleFaceVerified} onMultipleFaces={proctoring.reportMultipleFaces} onGazeAway={proctoring.reportGazeAway} onSuspiciousMovement={proctoring.reportSuspiciousMovement} onDetectorError={proctoring.reportWebcamError} onMonitoringSample={handleMonitoringSample} />
+            <FaceProctoring stream={cameraStream} enabled={!faceCaptured && !blockNotice?.blocked} sensitivity={paper.gaze_tracking_sensitivity ?? 0.5} activityEnabled={paper.suspicious_activity_enabled} onFaceMissing={proctoring.reportFaceNotDetected} onFaceVerified={handleFaceVerified} onMultipleFaces={proctoring.reportMultipleFaces} onGazeAway={proctoring.reportGazeAway} onSuspiciousMovement={proctoring.reportSuspiciousMovement} onDetectorError={proctoring.reportWebcamError} onMonitoringSample={handleMonitoringSample} />
             <p className="text-xs text-slate-400">Hiding the preview does not stop face detection during capture or the camera stream during the examination. Automated proctoring continues when enabled. Only derived face-presence and gaze signals are sent during monitoring; webcam frames are not uploaded.</p>
           </aside>
         </div>
@@ -1905,19 +1922,19 @@ export default function StudentExamPage() {
       className="eg-exam-hall min-h-screen select-none"
       onContextMenu={(event) => {
         event.preventDefault();
-        handleProctoringEvent({ event_type: "context_menu_attempt", description: "Right-click/context menu attempt was blocked during the examination." });
+        if (isActivityEnabled("context_menu_attempt")) handleProctoringEvent({ event_type: "context_menu_attempt", description: "Right-click/context menu attempt was blocked during the examination." });
       }}
       onCopy={(event) => {
         event.preventDefault();
-        handleProctoringEvent({ event_type: "copy_attempt", description: "Copy attempt was blocked during the examination." });
+        if (isActivityEnabled("copy_attempt")) handleProctoringEvent({ event_type: "copy_attempt", description: "Copy attempt was blocked during the examination." });
       }}
       onCut={(event) => {
         event.preventDefault();
-        handleProctoringEvent({ event_type: "cut_attempt", description: "Cut attempt was blocked during the examination." });
+        if (isActivityEnabled("cut_attempt")) handleProctoringEvent({ event_type: "cut_attempt", description: "Cut attempt was blocked during the examination." });
       }}
       onPaste={(event) => {
         event.preventDefault();
-        handleProctoringEvent({ event_type: "paste_attempt", description: "Paste attempt was blocked during the examination." });
+        if (isActivityEnabled("paste_attempt")) handleProctoringEvent({ event_type: "paste_attempt", description: "Paste attempt was blocked during the examination." });
       }}
 
     >
@@ -1989,7 +2006,7 @@ export default function StudentExamPage() {
             { key: "text_selection_attempt", label: "Text Selection", events: ["text_selection_attempt"] },
           ].filter((item) => {
             const limits = paper.suspicious_activity_limits || {};
-            return Number(limits[item.key] ?? (item.key === "tab_switch" ? paper.max_tab_switch_warnings : 0)) > 0;
+            return paper.suspicious_activity_enabled?.[item.key] !== false && Number(limits[item.key] ?? (item.key === "tab_switch" ? paper.max_tab_switch_warnings : 0)) > 0;
           }).map((item) => {
             const limits = paper.suspicious_activity_limits || {};
             const limit = Number(limits[item.key] ?? (item.key === "tab_switch" ? paper.max_tab_switch_warnings : 0));
@@ -2239,6 +2256,7 @@ export default function StudentExamPage() {
                   stream={cameraStream}
                   enabled={paper.status === "in_progress" && !blockNotice?.blocked}
                   sensitivity={paper.gaze_tracking_sensitivity ?? 0.5}
+                  activityEnabled={paper.suspicious_activity_enabled}
                   onFaceMissing={proctoring.reportFaceNotDetected}
                   onFaceVerified={handleFaceVerified}
                   onMultipleFaces={proctoring.reportMultipleFaces}
