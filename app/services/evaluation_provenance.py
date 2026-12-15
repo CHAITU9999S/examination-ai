@@ -208,20 +208,20 @@ def backfill_evaluation_provenance(connection):
                     name.strip() for name in evaluator_name.split(",") if name.strip()
                 )
             answers_to_update.append({
-                "id": answer_id,
-                "evaluation_source": source,
-                "evaluated_by_name": evaluator_name,
-                "evaluated_at": row["evaluated_at"] or result_by_session[session_id]["evaluated_at"],
+                "_answer_id": answer_id,
+                "_evaluation_source": source,
+                "_evaluated_by_name": evaluator_name,
+                "_evaluated_at": row["evaluated_at"] or result_by_session[session_id]["evaluated_at"],
             })
 
     if answers_to_update:
         connection.execute(
             sa.update(answers)
-            .where(answers.c.id == sa.bindparam("id"))
+            .where(answers.c.id == sa.bindparam("_answer_id"))
             .values(
-                evaluation_source=sa.bindparam("evaluation_source"),
-                evaluated_by_name=sa.bindparam("evaluated_by_name"),
-                evaluated_at=sa.bindparam("evaluated_at"),
+                evaluation_source=sa.bindparam("_evaluation_source"),
+                evaluated_by_name=sa.bindparam("_evaluated_by_name"),
+                evaluated_at=sa.bindparam("_evaluated_at"),
             ),
             answers_to_update,
         )
@@ -250,18 +250,18 @@ def backfill_evaluation_provenance(connection):
             evaluation_type = "unknown"
             evaluator_name = "Not recorded"
         results_to_update.append({
-            "id": result_row["id"],
-            "evaluation_type": evaluation_type,
-            "evaluator_name": evaluator_name,
+            "_result_id": result_row["id"],
+            "_evaluation_type": evaluation_type,
+            "_evaluator_name": evaluator_name,
         })
 
     if results_to_update:
         connection.execute(
             sa.update(results)
-            .where(results.c.id == sa.bindparam("id"))
+            .where(results.c.id == sa.bindparam("_result_id"))
             .values(
-                evaluation_type=sa.bindparam("evaluation_type"),
-                evaluator_name=sa.bindparam("evaluator_name"),
+                evaluation_type=sa.bindparam("_evaluation_type"),
+                evaluator_name=sa.bindparam("_evaluator_name"),
             ),
             results_to_update,
         )
