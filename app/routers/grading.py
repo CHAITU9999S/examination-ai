@@ -852,6 +852,9 @@ def grade_subjective_answer(
         locked_answer.awarded_marks = float(
             submission.awarded_marks
         )
+        locked_answer.evaluation_source = "examiner"
+        locked_answer.evaluated_by_name = current_user.full_name
+        locked_answer.evaluated_at = datetime.utcnow()
         locked_answer.examiner_feedback = submission.examiner_feedback
         locked_answer.image_annotations = (
             [annotation.model_dump() for annotation in submission.image_annotations]
@@ -1161,6 +1164,8 @@ def list_submitted_sessions_for_review(
                 "obtained_marks": result.obtained_marks if result else None,
                 "total_marks": result.total_marks if result else None,
                 "percentage": result.percentage if result else None,
+                "evaluation_type": result.evaluation_type if result and result.evaluated_at is not None else None,
+                "evaluator_name": result.evaluator_name if result and result.evaluated_at is not None else None,
             }
             for session, exam, student, result in rows
         ]
@@ -1253,6 +1258,9 @@ def bulk_grade_session_answers(
                 current_user.id,
             )
             answer.awarded_marks = float(item.awarded_marks)
+            answer.evaluation_source = "examiner"
+            answer.evaluated_by_name = current_user.full_name
+            answer.evaluated_at = datetime.utcnow()
             answer.examiner_feedback = item.examiner_feedback
             answer.image_annotations = (
                 [annotation.model_dump() for annotation in item.image_annotations]
@@ -1457,6 +1465,10 @@ def approve_ai_grading_suggestion(
         awarded_marks=submission.awarded_marks,
         current_user=current_user,
     )
+    # The Examiner makes the final decision even when the AI suggestion is used.
+    locked_answer.evaluation_source = "examiner"
+    locked_answer.evaluated_by_name = current_user.full_name
+    locked_answer.evaluated_at = datetime.utcnow()
     locked_answer.examiner_feedback = submission.examiner_feedback
     locked_answer.image_annotations = (
         [annotation.model_dump() for annotation in submission.image_annotations]

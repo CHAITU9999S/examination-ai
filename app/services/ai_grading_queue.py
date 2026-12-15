@@ -111,6 +111,9 @@ def process_ai_grading_jobs(db=None, batch_size=5):
                     )
                     if has_reference and answer.awarded_marks is None:
                         answer.awarded_marks = float(answer.ai_suggested_marks)
+                        answer.evaluation_source = "ai"
+                        answer.evaluated_by_name = "ExamGuard AI"
+                        answer.evaluated_at = datetime.utcnow()
                         db.commit()
                         session = db.query(ExamSession).filter(
                             ExamSession.id == answer.session_id

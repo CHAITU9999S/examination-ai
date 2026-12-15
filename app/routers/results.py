@@ -1068,6 +1068,8 @@ def get_staff_result_history(
                 "obtained_marks": result.obtained_marks,
                 "percentage": result.percentage,
                 "grade": (result.grade or _letter_grade(result.percentage)) if result.evaluated_at is not None else None,
+                "evaluation_type": result.evaluation_type if result.evaluated_at is not None else None,
+                "evaluator_name": result.evaluator_name if result.evaluated_at is not None else None,
             }
             for result, session, exam, student in rows
         ],
