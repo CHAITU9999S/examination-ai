@@ -24,6 +24,8 @@ interface HistoricalResult {
   percentage: number;
   grade: string;
   published: boolean;
+  evaluation_type?: "ai" | "examiner" | "mixed" | "automatic" | "unknown" | null;
+  evaluator_name?: string | null;
   submitted_at?: string | null;
 }
 interface OwnedExam {
@@ -69,10 +71,20 @@ interface ReviewSession {
   obtained_marks?: number | null;
   total_marks?: number | null;
   percentage?: number | null;
+  evaluation_type?: "ai" | "examiner" | "mixed" | "automatic" | "unknown" | null;
+  evaluator_name?: string | null;
 }
 
 function formatDate(value?: string | null) {
   return formatISTDateTime(value);
+}
+
+function evaluatorLabel(type?: string | null) {
+  if (type === "ai") return "AI";
+  if (type === "examiner") return "Examiner";
+  if (type === "mixed") return "AI + Examiner";
+  if (type === "automatic") return "Automatic scoring";
+  return type === "unknown" ? "Not recorded" : "—";
 }
 
 function formatPauseDuration(value?: number) {
@@ -415,6 +427,7 @@ export default function ExaminerResultsPage() {
                     <th className="px-4 py-3">Pause report</th>
                     <th className="px-4 py-3">Submitted</th>
                     <th className="px-4 py-3">Score</th>
+                    <th className="px-4 py-3">Evaluated by</th>
                     <th className="px-4 py-3">Publication</th>
                     <th className="px-4 py-3">Action</th>
                   </tr>
@@ -441,6 +454,9 @@ export default function ExaminerResultsPage() {
                         {session.result_ready
                           ? `${session.obtained_marks} / ${session.total_marks}`
                           : "Awaiting grading"}
+                      </td>
+                      <td className="px-4 py-4">
+                        {session.result_ready ? <><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${session.evaluation_type === "ai" ? "bg-violet-500/10 text-violet-300" : session.evaluation_type === "examiner" ? "bg-sky-500/10 text-sky-300" : session.evaluation_type === "mixed" ? "bg-fuchsia-500/10 text-fuchsia-300" : "bg-slate-500/10 text-slate-300"}`}>{evaluatorLabel(session.evaluation_type)}</span><span className="mt-1 block text-xs text-slate-400">{session.evaluator_name || "Not recorded"}</span></> : <span className="text-slate-500">Pending</span>}
                       </td>
                       <td className="px-4 py-4">
                         <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${session.is_published ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300"}`}>{session.is_published ? "Published" : "Not published"}</span>
@@ -485,9 +501,9 @@ export default function ExaminerResultsPage() {
             <p className="py-8 text-center text-slate-400">No historical results are available for this selection.</p>
           ) : (
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-sm">
-                <thead><tr className="border-b border-white/10 text-slate-400"><th className="p-3">Examination</th><th className="p-3">Student</th><th className="p-3">Score</th><th className="p-3">Percentage</th><th className="p-3">Grade</th><th className="p-3">Status</th></tr></thead>
-                <tbody>{visibleHistory.map((item) => <tr key={item.result_id} className="border-b border-white/5"><td className="p-3">{item.exam_title}<span className="mt-1 block text-xs text-slate-400">Created by: {item.creator_name || "Unknown"} · Assigned by: {item.assigned_by_name || "Unknown"}</span></td><td className="p-3">{item.student_name}</td><td className="p-3 tabular-nums font-semibold text-emerald-300">{item.obtained_marks} / {item.total_marks}</td><td className="p-3 tabular-nums font-semibold text-sky-300">{Number(item.percentage).toFixed(2)}%</td><td className="p-3"><span className="inline-flex rounded-full bg-violet-500/10 px-2.5 py-1 text-xs font-semibold text-violet-300">{item.grade || "—"}</span></td><td className="p-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${item.published ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300"}`}>{item.published ? "Published" : "Awaiting publication"}</span></td></tr>)}</tbody>
+              <table className="w-full min-w-[900px] text-left text-sm">
+                <thead><tr className="border-b border-white/10 text-slate-400"><th className="p-3">Examination</th><th className="p-3">Student</th><th className="p-3">Score</th><th className="p-3">Evaluated by</th><th className="p-3">Percentage</th><th className="p-3">Grade</th><th className="p-3">Status</th></tr></thead>
+                <tbody>{visibleHistory.map((item) => <tr key={item.result_id} className="border-b border-white/5"><td className="p-3">{item.exam_title}<span className="mt-1 block text-xs text-slate-400">Created by: {item.creator_name || "Unknown"} · Assigned by: {item.assigned_by_name || "Unknown"}</span></td><td className="p-3">{item.student_name}</td><td className="p-3 tabular-nums font-semibold text-emerald-300">{item.obtained_marks} / {item.total_marks}</td><td className="p-3">{item.result_ready ? <><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${item.evaluation_type === "ai" ? "bg-violet-500/10 text-violet-300" : item.evaluation_type === "examiner" ? "bg-sky-500/10 text-sky-300" : item.evaluation_type === "mixed" ? "bg-fuchsia-500/10 text-fuchsia-300" : "bg-slate-500/10 text-slate-300"}`}>{evaluatorLabel(item.evaluation_type)}</span><span className="mt-1 block text-xs text-slate-400">{item.evaluator_name || "Not recorded"}</span></> : "—"}</td><td className="p-3 tabular-nums font-semibold text-sky-300">{Number(item.percentage).toFixed(2)}%</td><td className="p-3"><span className="inline-flex rounded-full bg-violet-500/10 px-2.5 py-1 text-xs font-semibold text-violet-300">{item.grade || "—"}</span></td><td className="p-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${item.published ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300"}`}>{item.published ? "Published" : "Awaiting publication"}</span></td></tr>)}</tbody>
               </table>
             </div>
           )}
