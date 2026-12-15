@@ -59,12 +59,31 @@ def backfill_evaluation_provenance(connection):
     revisions = sa.Table("answer_mark_revisions", metadata, autoload_with=connection)
     users = sa.Table("users", metadata, autoload_with=connection)
 
+    total_results = connection.execute(
+        sa.select(sa.func.count()).select_from(results)
+    ).scalar_one()
     result_rows = connection.execute(
         sa.select(results.c.id, results.c.session_id, results.c.evaluated_at)
-        .where(results.c.evaluated_at.is_not(None))
+        .select_from(results.join(sessions, sessions.c.id == results.c.session_id))
+        .where(
+            sa.or_(
+                results.c.evaluated_at.is_not(None),
+                results.c.is_published.is_(True),
+                sa.and_(
+                    results.c.total_marks.is_not(None),
+                    results.c.obtained_marks.is_not(None),
+                    sessions.c.status.in_(("submitted", "auto_submitted", "completed")),
+                ),
+            )
+        )
     ).mappings().all()
     if not result_rows:
-        return {"results_updated": 0, "answers_updated": 0}
+        return {
+            "results_updated": 0,
+            "answers_updated": 0,
+            "results_total": int(total_results or 0),
+            "eligible_results": 0,
+        }
 
     session_ids = [row["session_id"] for row in result_rows]
     result_by_session = {row["session_id"]: row for row in result_rows}
@@ -269,4 +288,6 @@ def backfill_evaluation_provenance(connection):
     return {
         "results_updated": len(results_to_update),
         "answers_updated": len(answers_to_update),
+        "results_total": int(total_results or 0),
+        "eligible_results": len(result_rows),
     }
