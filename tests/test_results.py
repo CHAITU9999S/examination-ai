@@ -88,9 +88,10 @@ def test_student_can_list_only_published_results(client, db_session):
     db_session.commit()
     create_published_result(db_session, student, exam, score=5, published=False)
 
+    student_headers = login_headers(client, student.email)
     response = client.get(
         "/results/me",
-        headers=login_headers(client, student.email),
+        headers=student_headers,
     )
 
     assert response.status_code == 200
@@ -101,7 +102,7 @@ def test_student_can_list_only_published_results(client, db_session):
     assert results[0]["percentile"] == 100
     assert "evaluation_type" not in results[0]
     assert "evaluator_name" not in results[0]
-    detail = client.get(f"/results/{published_session.id}", headers=login_headers(client, student.email))
+    detail = client.get(f"/results/{published_session.id}", headers=student_headers)
     assert detail.status_code == 200
     assert "evaluation_type" not in detail.json()
     assert "evaluator_name" not in detail.json()
