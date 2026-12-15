@@ -11,6 +11,7 @@ import WebcamPreview from "@/components/WebcamPreview";
 import { analyzeFaceCapture, preloadFaceCaptureAnalyzer } from "@/lib/analyzeFaceCapture";
 import FaceProctoring from "@/components/FaceProctoring";
 import ImageUpload from "@/components/ImageUpload";
+import ActionProgressBar from "@/components/ActionProgressBar";
 import { useProctoring } from "@/hooks/useProctoring";
 import { useWebSocket } from "@/hooks/useWebSocket";
 import proctoringService from "@/services/proctoringService";
@@ -1656,9 +1657,7 @@ export default function StudentExamPage() {
               Upload Answer Image
             </button>
           )}
-          {imageUploading && (
-            <p role="status" className="text-sm text-blue-300">Uploading image and processing OCR...</p>
-          )}
+          <ActionProgressBar active={imageUploading} label="Uploading image and processing OCR..." />
         </div>
       );
     }
@@ -1724,7 +1723,11 @@ export default function StudentExamPage() {
               <div className="mt-8 space-y-4">
                 <h2 className="text-xl font-semibold">Face capture</h2>
                 <p className="text-sm leading-6 text-slate-300">Allow camera access, then click Capture Photo. The captured image will be checked before you confirm it.</p>
-                <p className="text-sm text-amber-300">{faceCaptureBusy ? "Saving your confirmed photo..." : facePhotoAnalysisStatus === "analyzing" ? "Checking the captured photo..." : facePhotoAnalysisStatus === "passed" ? "Photo looks suitable. You can confirm and continue." : pendingFacePhoto ? "Photo needs attention. Retake it to continue." : cameraStream ? "Camera ready. Capture your photo when you are ready." : "Allow camera access to continue."}</p>
+                {facePhotoAnalysisStatus === "analyzing" || faceCaptureBusy ? (
+                  <ActionProgressBar active label={faceCaptureBusy ? "Saving your confirmed photo..." : "Analysing your captured photo..."} />
+                ) : (
+                  <p className="text-sm text-amber-300">{facePhotoAnalysisStatus === "passed" ? "Photo looks suitable. You can confirm and continue." : pendingFacePhoto ? "Photo needs attention. Retake it to continue." : cameraStream ? "Camera ready. Capture your photo when you are ready." : "Allow camera access to continue."}</p>
+                )}
                 {pendingFacePhotoUrl && <img src={pendingFacePhotoUrl} alt="Captured student face for examination entry" className="max-h-72 w-full rounded-xl border border-white/10 object-contain" />}
                 {!pendingFacePhoto && <button type="button" onClick={captureFacePhoto} disabled={!cameraStream || faceCaptureBusy || facePhotoAnalysisStatus === "analyzing"} className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">Capture Photo</button>}
                 {pendingFacePhoto && <div className="flex flex-wrap gap-3"><button type="button" onClick={retakeFacePhoto} disabled={faceCaptureBusy || facePhotoAnalysisStatus === "analyzing"} className="rounded-lg border border-white/20 px-5 py-3 text-sm font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-50">Retake Photo</button><button type="button" onClick={confirmFacePhoto} disabled={faceCaptureBusy || facePhotoAnalysisStatus !== "passed"} className="rounded-lg bg-green-600 px-5 py-3 text-sm font-semibold text-white hover:bg-green-500 disabled:cursor-not-allowed disabled:opacity-50">{faceCaptureBusy ? "Saving Photo..." : "Confirm and Continue"}</button></div>}
@@ -1794,7 +1797,7 @@ export default function StudentExamPage() {
           <section className="w-full max-w-xl rounded-2xl border border-red-400/40 bg-slate-900 p-6 shadow-2xl">
             <p className="text-sm font-bold uppercase tracking-wide text-red-300">Examination access blocked</p>
             <h2 className="mt-2 text-2xl font-bold">{blockNotice.exam_title || paper.exam_title}</h2>
-            <p className="mt-4 text-sm text-slate-200">This examination has been paused because the configured limit was reached for <strong>{(blockNotice.activity_type || "").replaceAll("_", " ")}</strong>.</p>
+            <p className="mt-4 text-sm text-slate-200">Your examination has been blocked because the suspicious-activity limit was reached for <strong>{(blockNotice.activity_type || "").replaceAll("_", " ")}</strong>.</p>
             <p className="mt-2 rounded-xl bg-slate-800 p-4 text-sm text-slate-300">{blockNotice.reason}</p>
             {blockNotice.event_details && <div className="mt-3 rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-amber-100">
               <p>Recorded count: {blockNotice.event_details.count ?? "—"} / {blockNotice.event_details.limit ?? "—"}</p>
@@ -1805,7 +1808,8 @@ export default function StudentExamPage() {
               <p className="mt-1 text-slate-300">{blockNotice.creator?.name || "Examination creator"}</p>
               {blockNotice.creator?.email && <a className="mt-1 inline-block text-cyan-300 underline" href={"mailto:" + blockNotice.creator.email}>{blockNotice.creator.email}</a>}
             </div>
-            <p className="mt-4 text-xs text-slate-400">Your saved answers and remaining examination time are preserved while your request is reviewed.</p>
+            <p className="mt-4 text-xs text-slate-400">Your examination is blocked. Your saved answers are retained for examiner review.</p>
+            <button type="button" onClick={() => router.replace("/student/dashboard")} className="mt-5 w-full rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500">Return to homepage</button>
           </section>
         </div>
       )}
@@ -2276,9 +2280,13 @@ export default function StudentExamPage() {
             <h2 className="text-xl font-bold">Final Examination Photo</h2>
             <p className="mt-2 text-sm leading-6 text-slate-300">Capture a final photo before submitting your examination. The captured image will be analysed, and you can retake it if needed.</p>
             {pendingFinalPhotoUrl && <img src={pendingFinalPhotoUrl} alt="Final examination photo preview" className="mt-4 max-h-72 w-full rounded-xl border border-white/10 object-contain" />}
-            <p className="mt-3 text-sm text-amber-300">
-              {finalFaceCaptureBusy ? "Saving your final photo..." : finalPhotoAnalysisStatus === "analyzing" ? "Checking the captured photo..." : finalPhotoAnalysisStatus === "passed" ? "Photo looks suitable. Confirm to submit your examination." : finalPhotoAnalysisStatus === "failed" ? "The photo needs attention. Please retake it." : finalFacePhotoSaved ? "Final photo saved. You can retry exam submission." : "Capture your final photo to continue."}
-            </p>
+            {finalPhotoAnalysisStatus === "analyzing" || finalFaceCaptureBusy ? (
+              <ActionProgressBar active label={finalFaceCaptureBusy ? "Saving your final photo..." : "Analysing your final photo..."} />
+            ) : (
+              <p className="mt-3 text-sm text-amber-300">
+                {finalPhotoAnalysisStatus === "passed" ? "Photo looks suitable. Confirm to submit your examination." : finalPhotoAnalysisStatus === "failed" ? "The photo needs attention. Please retake it." : finalFacePhotoSaved ? "Final photo saved. You can retry exam submission." : "Capture your final photo to continue."}
+              </p>
+            )}
             {error && <p role="alert" className="mt-3 rounded-lg bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
             <div className="mt-5 flex flex-wrap justify-end gap-3">
               {!pendingFinalPhoto && !finalFacePhotoSaved && <button type="button" onClick={() => {

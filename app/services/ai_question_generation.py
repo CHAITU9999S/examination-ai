@@ -2,6 +2,7 @@
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 from app.services.ai_provider import create_ai_client, get_ai_api_key, get_ai_model
 
@@ -22,8 +23,9 @@ def _summarize_all_source_text(client, model: str, source_text: str) -> str:
 
     # Smaller source windows preserve more detail from dense, multi-chapter PDFs.
     chunks = [source_text[index:index + 30000] for index in range(0, len(source_text), 30000)]
-    summaries = []
-    for index, chunk in enumerate(chunks, start=1):
+
+    def summarize_chunk(item):
+        index, chunk = item
         response = client.chat.completions.create(
             model=model,
             temperature=0.1,
@@ -33,21 +35,34 @@ def _summarize_all_source_text(client, model: str, source_text: str) -> str:
                 {"role": "user", "content": f"Summarize document section {index} faithfully:\n{chunk}"},
             ],
         )
-        summaries.append(response.choices[0].message.content or "")
+        return response.choices[0].message.content or ""
+
+    # Independent source chunks can be summarized concurrently. Keep the
+    # result order stable so page and section context remains predictable.
+    with ThreadPoolExecutor(max_workers=min(3, len(chunks))) as executor:
+        summaries = list(executor.map(summarize_chunk, enumerate(chunks, start=1)))
     combined = "\n\n".join(summaries)
     while len(combined) > 100000:
-        smaller = []
-        for index in range(0, len(combined), 30000):
+        compression_chunks = [
+            combined[index:index + 50000]
+            for index in range(0, len(combined), 50000)
+        ]
+
+        def compress_chunk(item):
+            index, chunk = item
             response = client.chat.completions.create(
                 model=model,
                 temperature=0.1,
                 max_tokens=4000,
                 messages=[
                     {"role": "system", "content": "Compress these factual source summaries while preserving all distinct examinable information. Do not add facts."},
-                    {"role": "user", "content": combined[index:index + 50000]},
+                    {"role": "user", "content": f"Summary section {index}:\n{chunk}"},
                 ],
             )
-            smaller.append(response.choices[0].message.content or "")
+            return response.choices[0].message.content or ""
+
+        with ThreadPoolExecutor(max_workers=min(3, len(compression_chunks))) as executor:
+            smaller = list(executor.map(compress_chunk, enumerate(compression_chunks, start=1)))
         combined = "\n\n".join(smaller)
     return combined
 

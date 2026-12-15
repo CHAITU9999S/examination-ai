@@ -232,6 +232,9 @@ def validate_exam_config(
             "mandatory_question_type",
             "mandatory_question_difficulty",
             "mandatory_question_marks",
+            # Source-library metadata persisted by PDF and bank selection flows.
+            "question_source_mode",
+            "pdf_source_ids",
         }
 
         unknown_keys = sorted(set(selection_rules) - allowed_keys)
@@ -239,6 +242,25 @@ def validate_exam_config(
             raise ValueError(
                 "Unknown selection rule(s): " + ", ".join(unknown_keys)
             )
+
+        # These source-selection fields are persisted by the PDF and shared
+        # question-bank workflows. They are metadata, not paper-selection
+        # constraints, but must be accepted whenever the exam is saved.
+        source_mode = selection_rules.get("question_source_mode")
+        if source_mode is not None and source_mode not in {"pdf", "bank", "both"}:
+            raise ValueError("question_source_mode must be pdf, bank or both.")
+
+        pdf_source_ids = selection_rules.get("pdf_source_ids")
+        if pdf_source_ids is not None:
+            if not isinstance(pdf_source_ids, list) or any(
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or value <= 0
+                for value in pdf_source_ids
+            ):
+                raise ValueError("pdf_source_ids must be a list of positive integer identifiers.")
+            if len(pdf_source_ids) != len(set(pdf_source_ids)):
+                raise ValueError("pdf_source_ids cannot contain duplicate identifiers.")
 
         for instruction_key in ("instructions", "exam_instructions"):
             instruction_value = selection_rules.get(instruction_key)

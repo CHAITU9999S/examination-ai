@@ -102,6 +102,7 @@ const supportedSelectionRuleKeys = new Set([
   "negative_marks_by_question", "mandatory_questions_enabled", "mandatory_question_count",
   "difficulty_distribution", "instructions", "exam_instructions",
   "mandatory_question_type", "mandatory_question_difficulty", "mandatory_question_marks",
+  "question_source_mode", "pdf_source_ids",
 ]);
 
 function retainSupportedSelectionRules(rules: Record<string, unknown>) {
@@ -181,7 +182,7 @@ export default function ExamQuestionBankPage() {
   const setSectionMessage = (section: string, message: string) => setSectionFeedback((current) => ({ ...current, [section]: { message } }));
   const clearSectionFeedback = (section: string) => setSectionFeedback((current) => ({ ...current, [section]: {} }));
   const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[]; solutionIssueIndexes: number[] } | null>(null);
-  const [configurationSolution, setConfigurationSolution] = useState<{ issueIndex: number; explanation: string; changes: string[]; totalQuestions: number; totalMarks: number | null; selectionRules: Record<string, unknown> } | null>(null);
+  const [configurationSolution, setConfigurationSolution] = useState<{ issueIndex: number; explanation: string; aiReview: { analysis: string; checks: string[]; available?: boolean } | null; changes: string[]; totalQuestions: number; totalMarks: number | null; selectionRules: Record<string, unknown> } | null>(null);
 
   const getHeaders = useCallback(() => {
     const token = localStorage.getItem("examguard_access_token");
@@ -703,6 +704,9 @@ export default function ExamQuestionBankPage() {
       setConfigurationSolution({
         issueIndex,
         explanation: data.explanation,
+        aiReview: data.ai_review && typeof data.ai_review.analysis === "string"
+          ? { analysis: data.ai_review.analysis, checks: Array.isArray(data.ai_review.checks) ? data.ai_review.checks : [], available: Boolean(data.ai_review.available) }
+          : null,
         changes: Array.isArray(data.changes) ? data.changes : [],
         totalQuestions: Number(data.proposed_configuration?.total_questions),
         totalMarks: data.proposed_configuration?.total_marks == null ? null : Number(data.proposed_configuration.total_marks),
@@ -1232,6 +1236,17 @@ export default function ExamQuestionBankPage() {
             <div className="mt-4 rounded-lg border border-cyan-500/30 bg-cyan-500/5 p-4 text-sm">
               <h3 className="font-semibold text-cyan-200">System-generated solution preview</h3>
               <p className="mt-2 text-slate-300">{configurationSolution.explanation}</p>
+              {configurationSolution.aiReview && (
+                <div className="mt-3 rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-3">
+                  <h4 className="text-sm font-semibold text-cyan-200">AI review</h4>
+                  <p className="mt-1 text-sm text-slate-300">{configurationSolution.aiReview.analysis}</p>
+                  {configurationSolution.aiReview.checks.length > 0 && (
+                    <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-400">
+                      {configurationSolution.aiReview.checks.map((check, index) => <li key={index}>{check}</li>)}
+                    </ul>
+                  )}
+                </div>
+              )}
               <ul className="mt-3 list-disc space-y-1 pl-5 text-slate-200">
                 {configurationSolution.changes.map((change, index) => <li key={index}>{change}</li>)}
               </ul>

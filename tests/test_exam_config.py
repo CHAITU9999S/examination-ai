@@ -288,3 +288,36 @@ def test_rejects_unknown_marks_mode():
             selection_rules=rules,
             total_questions=1,
         )
+
+
+@pytest.mark.parametrize("source_mode", ["pdf", "bank", "both"])
+def test_allows_persisted_question_source_metadata(source_mode):
+    rules = {
+        "question_source_mode": source_mode,
+        "pdf_source_ids": [12, 34],
+    }
+
+    assert validate_exam_config(
+        60,
+        selection_rules=rules,
+        total_questions=2,
+    ) is True
+
+
+def test_rejects_invalid_question_source_mode():
+    with pytest.raises(ValueError, match="question_source_mode"):
+        validate_exam_config(
+            60,
+            selection_rules={"question_source_mode": "unknown"},
+            total_questions=2,
+        )
+
+
+def test_rejects_invalid_or_duplicate_pdf_source_ids():
+    for source_ids in ([1, 0], [1, True], [1, 1], "12"):
+        with pytest.raises(ValueError, match="pdf_source_ids"):
+            validate_exam_config(
+                60,
+                selection_rules={"pdf_source_ids": source_ids},
+                total_questions=2,
+            )

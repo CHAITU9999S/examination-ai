@@ -1,6 +1,8 @@
 
 from datetime import datetime, timedelta, timezone
 import math
+import json
+import os
 
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -25,6 +27,7 @@ from app.services.exam_config import (
     normalize_to_naive_utc,
     normalize_schedule_input_to_naive_utc,
 )
+from app.services.ai_provider import create_ai_client, get_ai_api_key, get_ai_model
 
 
 router = APIRouter(
@@ -39,6 +42,77 @@ def _audit_exam_action(db: Session, actor_id: int, action: str, details: dict):
         action=action,
         details=details,
     ))
+
+
+def _ai_review_configuration_solution(exam, questions, changes):
+    """Ask the configured AI model to review a deterministic, validated proposal.
+
+    The AI may explain risks and relevance, but it cannot alter configuration
+    values. The deterministic paper generator remains the final validity gate.
+    """
+    if os.getenv("PYTEST_CURRENT_TEST") or not get_ai_api_key(allow_openai_fallback=True):
+        return {
+            "analysis": "AI review is unavailable in this test/offline environment. Deterministic paper validation remains authoritative.",
+            "checks": ["Configure the AI provider in the deployed backend to enable AI-assisted solution review."],
+            "available": False,
+        }
+
+    question_context = [
+        {
+            "type": getattr(question.question_type, "value", question.question_type),
+            "difficulty": getattr(question.difficulty, "value", question.difficulty),
+            "marks": float(question.marks or 0),
+            "text": (question.question_text or "")[:240],
+            "has_image": bool(
+                getattr(question, "question_image_data", None)
+                or getattr(question, "question_image_path", None)
+            ),
+        }
+        for question in questions[:80]
+    ]
+    client = create_ai_client(allow_openai_fallback=True, timeout=45.0)
+    response = client.chat.completions.create(
+        model=get_ai_model("OPENAI_MODEL"),
+        temperature=0.1,
+        max_tokens=1200,
+        response_format={"type": "json_object"},
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "You are an examination configuration auditor. Review the proposed "
+                    "resolution for relevance, marks consistency, question coverage and "
+                    "image availability. Do not invent facts or propose changing the "
+                    "examiner's fixed duration, question count, individual question marks "
+                    "or total marks. Return JSON with an 'analysis' string and a 'checks' "
+                    "array of short strings. If a requirement cannot be met, say so plainly."
+                ),
+            },
+            {
+                "role": "user",
+                "content": json.dumps({
+                    "exam_title": exam.title,
+                    "subject": exam.subject,
+                    "fixed_duration_minutes": exam.duration_minutes,
+                    "fixed_question_count": exam.total_questions,
+                    "fixed_total_marks": exam.total_marks,
+                    "proposed_changes_for_review": changes,
+                    "available_question_sample": question_context,
+                }),
+            },
+        ],
+    )
+    payload = json.loads(response.choices[0].message.content or "{}")
+    analysis = payload.get("analysis")
+    checks = payload.get("checks")
+    if not isinstance(analysis, str) or not analysis.strip():
+        raise HTTPException(status_code=502, detail="AI could not produce a usable review of this solution. Please try again.")
+    return {
+        "analysis": analysis.strip()[:1800],
+        "checks": [item.strip()[:240] for item in checks if isinstance(item, str) and item.strip()][:6]
+        if isinstance(checks, list) else [],
+        "available": True,
+    }
 
 
 def _ensure_exam_bank_not_started(exam: Exam, db: Session, invalidate_unstarted: bool = False) -> None:
@@ -2495,17 +2569,28 @@ def generate_exam_configuration_solution(
     except ValueError as error:
         raise HTTPException(status_code=409, detail=f"The proposed change does not produce a valid paper: {error}. Please review the settings manually.")
 
+    try:
+        ai_review = _ai_review_configuration_solution(exam, rows, changes)
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(
+            status_code=502,
+            detail="AI solution review failed. Check the configured AI service and try again.",
+        ) from error
+
     return {
         "exam_id": exam_id,
         "issue_index": data.issue_index,
         "explanation": explanation,
+        "ai_review": ai_review,
         "changes": changes,
         "proposed_configuration": {
             "total_questions": proposed_total,
             "total_marks": proposed_marks,
             "selection_rules": proposed_rules,
         },
-        "message": "Solution generated. Nothing has been changed yet. Review the proposed changes and apply them only if you approve.",
+        "message": "AI reviewed the proposed solution. Nothing has been changed yet. Review the proposal and apply it only if you approve.",
     }
 
 
