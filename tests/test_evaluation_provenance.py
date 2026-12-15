@@ -169,7 +169,7 @@ def test_backfill_existing_ai_examiner_and_objective_results_is_safe_and_repeata
             evaluated_at=now,
             is_published=True,
         )
-        for index, session in enumerate(sessions)
+        for index, session in enumerate(sessions[:3])
     ]
     results.append(Result(
         session_id=sessions[3].id,
