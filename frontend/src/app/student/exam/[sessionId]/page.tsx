@@ -115,6 +115,9 @@ export default function StudentExamPage() {
   const params = useParams<{ sessionId: string }>();
   const router = useRouter();
 
+  const sessionId = String(params.sessionId || "");
+
+  const [paper, setPaper] = useState<ExamPaper | null>(null);
   useEffect(() => {
     if (paper?.suspicious_activity_enabled?.text_selection_attempt === false) return;
     const preventUnwantedSelection = (event: Event) => {
@@ -126,9 +129,6 @@ export default function StudentExamPage() {
     return () => document.removeEventListener("selectstart", preventUnwantedSelection);
   }, [paper?.suspicious_activity_enabled]);
 
-  const sessionId = String(params.sessionId || "");
-
-  const [paper, setPaper] = useState<ExamPaper | null>(null);
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [currentIndex, setCurrentIndex] = useState(0);
   const [savedAnswerQuestionIds, setSavedAnswerQuestionIds] = useState<number[]>([]);
