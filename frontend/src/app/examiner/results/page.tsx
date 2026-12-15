@@ -24,6 +24,7 @@ interface HistoricalResult {
   percentage: number;
   grade: string;
   published: boolean;
+  result_ready?: boolean;
   evaluation_type?: "ai" | "examiner" | "mixed" | "automatic" | "unknown" | null;
   evaluator_name?: string | null;
   submitted_at?: string | null;
