@@ -94,6 +94,26 @@ def get_remaining_seconds(
     return max(0, ceil(remaining))
 
 
+def _is_block_review_pause(session: ExamSession, db: Session) -> bool:
+    """Keep an unsubmitted suspicious-activity-blocked attempt paused for examiner review."""
+    latest_request = db.query(ExamBlockRequest).filter(
+        ExamBlockRequest.session_id == session.id,
+    ).order_by(
+        ExamBlockRequest.created_at.desc(),
+        ExamBlockRequest.id.desc(),
+    ).first()
+    if latest_request is None:
+        return False
+    if latest_request.status in {"pending", "access_denied", "exam_expired"}:
+        return True
+    metadata = session.last_heartbeat_signals or {}
+    return bool(
+        latest_request.status == "access_given"
+        and session.is_paused
+        and metadata.get("pause_reason") == "suspicious_activity_block"
+    )
+
+
 def expire_session_if_needed(
     session: ExamSession,
     db: Session,
@@ -114,7 +134,12 @@ def expire_session_if_needed(
     if session.status != "in_progress":
         return True
 
-    # A paused attempt can resume only while the configured availability
+    # A proctoring block is an examiner-review hold, not a submission or
+    # ordinary pause expiry. Preserve the saved attempt until the decision.
+    if session.is_paused and _is_block_review_pause(session, db):
+        return False
+
+    # Ordinary paused attempts can resume only while the configured availability
     # window remains open. Active, unpaused attempts keep their full duration.
     if session.is_paused:
         exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
@@ -272,7 +297,7 @@ def validate_exam_token(
     active_block = db.query(ExamBlockRequest).filter(
         ExamBlockRequest.exam_id == exam_id,
         ExamBlockRequest.student_id == student_id,
-        ExamBlockRequest.status.in_(("pending", "access_denied")),
+        ExamBlockRequest.status.in_(("pending", "access_denied", "exam_expired")),
     ).order_by(ExamBlockRequest.created_at.desc()).first()
     if active_block is not None:
         exam = db.query(Exam).filter(Exam.id == exam_id).first()
@@ -507,17 +532,27 @@ def start_exam(
             detail="Exam has not started yet.",
         )
 
-    if exam_end and now >= exam_end:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Exam schedule has ended.",
-        )
-
     session = db.query(ExamSession).filter(
         ExamSession.exam_id == exam_id,
         ExamSession.student_id == current_user.id,
         ExamSession.status.in_(("not_started", "in_progress")),
     ).order_by(ExamSession.id.desc()).first()
+
+    block_review_granted = bool(
+        session is not None
+        and session.status == "in_progress"
+        and session.is_paused
+        and _is_block_review_pause(session, db)
+        and db.query(ExamBlockRequest.id).filter(
+            ExamBlockRequest.session_id == session.id,
+            ExamBlockRequest.status == "access_given",
+        ).first()
+    )
+    if exam_end and now >= exam_end and not block_review_granted:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Exam schedule has ended.",
+        )
 
     if session is not None:
         if expire_session_if_needed(session, db, now):
@@ -937,7 +972,14 @@ def resume_exam_session(
             "message": "Exam is already running.",
         }
     exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
-    if exam_end is not None and now >= exam_end:
+    block_review_granted = (
+        _is_block_review_pause(session, db)
+        and db.query(ExamBlockRequest.id).filter(
+            ExamBlockRequest.session_id == session.id,
+            ExamBlockRequest.status == "access_given",
+        ).first() is not None
+    )
+    if exam_end is not None and now >= exam_end and not block_review_granted:
         session.status = "expired"
         session.exam_token_refresh_hash = None
         db.commit()

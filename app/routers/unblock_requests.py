@@ -86,15 +86,11 @@ def list_unblock_requests(
     if current_user.role == "examiner":
         query = query.filter(Exam.created_by == current_user.id)
     requests = query.order_by(ExamBlockRequest.created_at.desc(), ExamBlockRequest.id.desc()).all()
-    now = datetime.utcnow()
     response = []
     for item in requests:
         exam = item.exam
         student = item.student
         creator = exam.examiner
-        if item.status == "pending" and normalize_to_naive_utc(exam.end_time) and now >= normalize_to_naive_utc(exam.end_time):
-            item.status = "exam_expired"
-            item.decided_at = now
         grants = db.query(func.count(ExamBlockRequest.id)).filter(
             ExamBlockRequest.exam_id == item.exam_id,
             ExamBlockRequest.student_id == item.student_id,
@@ -272,17 +268,11 @@ def decide_unblock_request(
     exam = db.query(Exam).filter(Exam.id == item.exam_id).first()
     if exam is None or not _can_manage(exam, current_user):
         raise HTTPException(status_code=403, detail="You cannot manage this examination.")
-    if item.status != "pending":
-        raise HTTPException(status_code=409, detail="This unblock request has already been decided or expired.")
+    if item.status not in ("pending", "exam_expired"):
+        raise HTTPException(status_code=409, detail="This unblock request has already been decided.")
     if not (submission.reason or "").strip():
         raise HTTPException(status_code=422, detail="Enter a reason for granting or denying examination access.")
     now = datetime.utcnow()
-    exam_end = normalize_to_naive_utc(exam.end_time)
-    if exam_end is not None and now >= exam_end:
-        item.status = "exam_expired"
-        item.decided_at = now
-        db.commit()
-        raise HTTPException(status_code=409, detail="The examination has expired. Access cannot be granted.")
     # Serialize all unblock decisions for this student. Locking the
     # student row before counting grants prevents two concurrent requests
     # from both observing (for example) two grants and creating a fourth.
@@ -299,6 +289,27 @@ def decide_unblock_request(
     ).scalar() or 0
     if submission.decision == "grant" and grants >= 3:
         raise HTTPException(status_code=409, detail="The maximum of three unblock grants has already been used for this student and examination.")
+    if submission.decision == "grant":
+        blocked_session = db.query(ExamSession).filter(
+            ExamSession.id == item.session_id,
+            ExamSession.exam_id == item.exam_id,
+            ExamSession.student_id == item.student_id,
+        ).with_for_update().first()
+        if blocked_session is None or blocked_session.submitted_at is not None or blocked_session.status in {"submitted", "auto_submitted"}:
+            raise HTTPException(status_code=409, detail="This examination attempt has already been submitted and cannot be reopened.")
+        # Older deployments may have marked a blocked, unsubmitted attempt
+        # expired when the schedule closed. Restore that same paused attempt.
+        if blocked_session.status == "expired":
+            blocked_session.status = "in_progress"
+        if blocked_session.status != "in_progress":
+            raise HTTPException(status_code=409, detail="This examination attempt is no longer available to resume.")
+        blocked_session.is_paused = True
+        if blocked_session.paused_at is None:
+            blocked_session.paused_at = item.created_at or now
+        metadata = dict(blocked_session.last_heartbeat_signals or {})
+        metadata["pause_reason"] = "suspicious_activity_block"
+        metadata["block_request_pending"] = False
+        blocked_session.last_heartbeat_signals = metadata
     item.status = "access_given" if submission.decision == "grant" else "access_denied"
     item.decision_reason = (submission.reason or "").strip() or None
     item.decided_by = current_user.id

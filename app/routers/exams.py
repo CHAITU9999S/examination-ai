@@ -14,7 +14,7 @@ from app.database import get_db
 from app.question_bank_models import QuestionCollectionItem
 from app.models import (
     AdminActivityLog, Exam, ExamQuestion, ExamSession, QuestionBank, Option, Answer,
-    AnswerMarkRevision, Result, ProctorEvent, ExamAssignment, ExamConfigurationRevision, ExamQuestionMarksRevision, User,
+    AnswerMarkRevision, Result, ProctorEvent, ExamAssignment, ExamConfigurationRevision, ExamQuestionMarksRevision, ExamBlockRequest, User,
 )
 from app.schemas import ExamCreate, ExamScheduleUpdate, QuestionCreate, UserRole
 from app.services.question_validation import validate_question
@@ -571,6 +571,32 @@ def get_student_examination_overview(
             ExamSession.student_id == current_user.id,
         ).order_by(ExamSession.id.desc()).first()
 
+        latest_block_request = (
+            db.query(ExamBlockRequest)
+            .filter(ExamBlockRequest.session_id == session.id)
+            .order_by(ExamBlockRequest.created_at.desc(), ExamBlockRequest.id.desc())
+            .first()
+            if session is not None else None
+        )
+        block_review_hold = bool(
+            latest_block_request is not None
+            and (
+                latest_block_request.status in {"pending", "access_denied", "exam_expired"}
+                or (
+                    latest_block_request.status == "access_given"
+                    and bool(session.is_paused)
+                    and (session.last_heartbeat_signals or {}).get("pause_reason") == "suspicious_activity_block"
+                )
+            )
+            and session is not None
+            and session.submitted_at is None
+        )
+        block_review_granted = bool(
+            block_review_hold
+            and latest_block_request is not None
+            and latest_block_request.status == "access_given"
+        )
+
         uses_type_difficulty_configuration = any(
             key in selection_rules
             for key in ("group_counts", "difficulty", "difficulty_counts", "question_type_counts")
@@ -731,7 +757,7 @@ def get_student_examination_overview(
 
         start_at = normalize_to_naive_utc(exam.start_time)
         end_at = normalize_to_naive_utc(exam.end_time)
-        if session is not None and session.status == "in_progress":
+        if session is not None and session.status == "in_progress" and not block_review_hold:
             session_deadline = normalize_to_naive_utc(session.expires_at)
             deadlines = [value for value in (session_deadline, end_at) if value is not None]
             deadline = min(deadlines) if deadlines else None
@@ -767,7 +793,7 @@ def get_student_examination_overview(
             session_status in submitted_statuses
             or (session is not None and session.submitted_at is not None and session_status != "expired")
         )
-        is_expired = has_schedule and now >= end_at and not is_submitted
+        is_expired = has_schedule and now >= end_at and not is_submitted and not block_review_hold
 
         if is_submitted:
             category = "completed"
@@ -799,8 +825,10 @@ def get_student_examination_overview(
         )
         can_start = bool(
             category == "available"
-            and now >= start_at
-            and now < end_at
+            and (
+                (start_at is not None and end_at is not None and now >= start_at and now < end_at)
+                or block_review_granted
+            )
             and (session is None or session_status in {"not_started", "in_progress", "expired"})
         )
 

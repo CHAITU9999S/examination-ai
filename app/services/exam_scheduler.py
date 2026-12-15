@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.database import SessionLocal
-from app.models import ExamSession, ProctorEvent
+from app.models import ExamSession, ExamBlockRequest, ProctorEvent
 from app.services.exam_config import normalize_to_naive_utc
 from app.services.evaluation_service import evaluate_exam_session
 from app.services.ai_grading_queue import process_ai_grading_jobs
@@ -105,6 +105,22 @@ def submit_expired_exam_sessions():
         ).with_for_update(skip_locked=True).all()
         paused_auto_submitted_ids = []
         for session in paused_sessions:
+            latest_block_request = db.query(ExamBlockRequest).filter(
+                ExamBlockRequest.session_id == session.id,
+            ).order_by(
+                ExamBlockRequest.created_at.desc(),
+                ExamBlockRequest.id.desc(),
+            ).first()
+            if latest_block_request is not None and (
+                latest_block_request.status in {"pending", "access_denied", "exam_expired"}
+                or (
+                    latest_block_request.status == "access_given"
+                    and (session.last_heartbeat_signals or {}).get("pause_reason") == "suspicious_activity_block"
+                )
+            ):
+                # Do not auto-submit or expire a blocked attempt while it awaits
+                # examiner review or the student's post-unblock resumption.
+                continue
             paused_at = normalize_to_naive_utc(session.paused_at)
             expires_at = normalize_to_naive_utc(session.expires_at)
             exam_end = normalize_to_naive_utc(session.exam.end_time) if session.exam else None
