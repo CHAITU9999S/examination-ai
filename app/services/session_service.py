@@ -407,6 +407,10 @@ def generate_session_question_ids(
     if student_id <= 0:
         raise ValueError("Student ID must be positive.")
 
+    # Serialize allocation per exam so simultaneous starts cannot choose the same
+    # previously-unused paper from the same assigned question pool.
+    db.query(Exam.id).filter(Exam.id == exam.id).with_for_update().first()
+
     questions = _get_assigned_questions(
         exam,
         db,
@@ -626,8 +630,14 @@ def generate_session_question_ids(
             break
 
     if selected_ids is None:
-        # All valid combinations have been used (or the deterministic search
-        # could not find another). Do not block an otherwise eligible student.
+        # Reusing individual questions across students is acceptable, but
+        # assigning an identical complete paper is not. All-mandatory papers
+        # are the sole exception because every position is intentionally fixed.
+        if exam.randomize_questions is not False and remaining_count > 0:
+            raise ValueError(
+                "The assigned question pool cannot create a different question paper for every student. "
+                "Add more non-mandatory questions so students do not receive identical papers."
+            )
         selected_ids = build_candidate(10000)
 
     if exam.randomize_questions is False:

@@ -1230,3 +1230,133 @@ def test_student_cannot_start_an_unpublished_exam(client, db_session):
     )
     assert response.status_code == 403
     assert "not been published" in response.json()["detail"]
+
+
+
+def test_randomized_papers_may_overlap_but_must_not_be_identical(db_session):
+    exam = Exam(
+        title="Overlapping but Different Papers",
+        subject="General Knowledge",
+        duration_minutes=30,
+        total_questions=2,
+        randomize_questions=True,
+        selection_rules={"group_counts": {"easy|MCQ": 2}},
+        created_by=None,
+    )
+    db_session.add(exam)
+    db_session.flush()
+    questions = [
+        QuestionBank(
+            question_text=f"Overlap paper question {index}",
+            question_type="MCQ",
+            subject="General Knowledge",
+            difficulty="easy",
+            marks=1,
+            negative_marks=0,
+        )
+        for index in range(3)
+    ]
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    papers = []
+    for index in range(3):
+        student = create_student(db_session, email=f"overlap-paper-{index}@test.com")
+        session = create_active_session(db_session, exam, student)
+        papers.append(get_or_create_session_question_ids(session, exam, db_session))
+
+    assert all(len(paper) == 2 for paper in papers)
+    assert len({frozenset(paper) for paper in papers}) == 3
+    assert any(set(papers[0]).intersection(paper) for paper in papers[1:])
+
+
+def test_randomized_exam_rejects_an_identical_paper_when_all_combinations_are_used(db_session):
+    exam = Exam(
+        title="Exhausted Unique Papers",
+        subject="General Knowledge",
+        duration_minutes=30,
+        total_questions=2,
+        randomize_questions=True,
+        selection_rules={"group_counts": {"easy|MCQ": 2}},
+        created_by=None,
+    )
+    db_session.add(exam)
+    db_session.flush()
+    questions = [
+        QuestionBank(
+            question_text=f"Exhausted pool question {index}",
+            question_type="MCQ",
+            subject="General Knowledge",
+            difficulty="easy",
+            marks=1,
+            negative_marks=0,
+        )
+        for index in range(3)
+    ]
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    for index in range(3):
+        student = create_student(db_session, email=f"exhausted-paper-{index}@test.com")
+        session = create_active_session(db_session, exam, student)
+        get_or_create_session_question_ids(session, exam, db_session)
+
+    fourth_student = create_student(db_session, email="exhausted-paper-four@test.com")
+    fourth_session = create_active_session(db_session, exam, fourth_student)
+    try:
+        get_or_create_session_question_ids(fourth_session, exam, db_session)
+    except ValueError as error:
+        assert "different question paper" in str(error)
+    else:
+        raise AssertionError("The system must not assign an identical complete paper to another student.")
+
+
+def test_mandatory_questions_are_common_to_all_randomized_student_papers(db_session):
+    exam = Exam(
+        title="Common Mandatory Question",
+        subject="General Knowledge",
+        duration_minutes=30,
+        total_questions=2,
+        randomize_questions=True,
+        selection_rules={"mandatory_questions_enabled": True, "mandatory_question_count": 1},
+        created_by=None,
+    )
+    db_session.add(exam)
+    db_session.flush()
+    questions = [
+        QuestionBank(
+            question_text=f"Mandatory pool question {index}",
+            question_type="MCQ",
+            subject="General Knowledge",
+            difficulty="easy",
+            marks=1,
+            negative_marks=0,
+        )
+        for index in range(4)
+    ]
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index, is_mandatory=(index == 2))
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    papers = []
+    for index in range(2):
+        student = create_student(db_session, email=f"mandatory-paper-{index}@test.com")
+        session = create_active_session(db_session, exam, student)
+        papers.append(get_or_create_session_question_ids(session, exam, db_session))
+
+    assert questions[1].id in papers[0] and questions[1].id in papers[1]
+    assert set(papers[0]) != set(papers[1])

@@ -2228,24 +2228,88 @@ def generate_exam_configuration_solution(
         if isinstance(required, int) and required > len(available_by_group.get(key, [])):
             count_issues.append(key)
 
-    # Keep the existing question-shortage solution behaviour.
+    def nearest_attainable_total_marks(proposed_groups, proposed_count):
+        """Find the closest achievable paper maximum for a proposed question count."""
+        if exam.total_marks is None:
+            return None
+        target_cents = round(float(exam.total_marks) * 100)
+        if target_cents <= 0 or not math.isclose(target_cents / 100, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
+            raise HTTPException(status_code=409, detail="Total Marks must be positive and contain no more than two decimal places before a solution can be generated.")
+
+        def mark_cents(question):
+            question_type = getattr(question.question_type, "value", question.question_type)
+            difficulty = getattr(question.difficulty, "value", question.difficulty)
+            group_key = f"{difficulty}|{question_type}"
+            individual = rules.get("question_marks") if isinstance(rules.get("question_marks"), dict) else {}
+            group_marks = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
+            value = individual.get(str(question.id), group_marks.get(group_key, question.marks or 0))
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                raise HTTPException(status_code=409, detail=f"Question {question.id} has invalid or missing maximum marks. Correct its marks before generating a solution.")
+            cents = round(float(value) * 100)
+            if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001):
+                raise HTTPException(status_code=409, detail=f"Question {question.id} has marks with more than two decimal places. Correct its marks before generating a solution.")
+            return cents
+
+        def pool_totals(pool, count):
+            states = {(0, 0)}
+            for question in pool:
+                cents = mark_cents(question)
+                for selected_count, amount in list(states):
+                    if selected_count < count:
+                        states.add((selected_count + 1, amount + cents))
+                if len(states) > 150000:
+                    raise HTTPException(status_code=409, detail="The question bank has too many possible mark combinations for a safe automatic proposal. Review Total Marks manually.")
+            return {amount for selected_count, amount in states if selected_count == count}
+
+        if proposed_groups:
+            combined_totals = {0}
+            for group_key, required in sorted(proposed_groups.items()):
+                if required <= 0:
+                    continue
+                options = pool_totals(available_by_group.get(group_key, []), required)
+                if not options:
+                    raise HTTPException(status_code=409, detail=f"The proposed group {group_key} cannot supply its required question count.")
+                combined_totals = {left + right for left in combined_totals for right in options}
+                if len(combined_totals) > 150000:
+                    raise HTTPException(status_code=409, detail="The question bank has too many possible mark combinations for a safe automatic proposal. Review Total Marks manually.")
+        else:
+            eligible_pool = list(rows)
+            if rules.get("difficulty") and not rules.get("difficulty_counts") and not rules.get("question_type_counts"):
+                eligible_pool = [question for question in eligible_pool if getattr(question.difficulty, "value", question.difficulty) == rules["difficulty"]]
+            if isinstance(rules.get("difficulty_counts"), dict):
+                eligible_pool = [question for question in eligible_pool if getattr(question.difficulty, "value", question.difficulty) in rules["difficulty_counts"]]
+            if isinstance(rules.get("question_type_counts"), dict):
+                eligible_pool = [question for question in eligible_pool if getattr(question.question_type, "value", question.question_type) in rules["question_type_counts"]]
+            combined_totals = pool_totals(eligible_pool, proposed_count)
+
+        if not combined_totals:
+            raise HTTPException(status_code=409, detail="No valid question combination can produce a positive paper maximum from the currently assigned questions.")
+        nearest_cents = min(combined_totals, key=lambda amount: (abs(amount - target_cents), amount))
+        if nearest_cents <= 0:
+            raise HTTPException(status_code=409, detail="The available questions do not produce a positive paper maximum.")
+        return nearest_cents / 100
+
+    # Keep the existing question-shortage solution behaviour, while proposing
+    # the nearest attainable Total Marks value when a fixed total is configured.
     if data.issue_index < len(count_issues):
-        if exam.total_marks is not None:
-            raise HTTPException(
-                status_code=409,
-                detail="The system will not reduce question counts while a fixed Total Marks value is configured. Add suitable questions or review Total Marks manually.",
-            )
         selected_issue = count_issues[data.issue_index]
         proposed_rules = dict(rules)
         proposed_groups = dict(group_counts)
         if selected_issue == "total":
             if group_counts:
                 raise HTTPException(status_code=409, detail="The total question shortage is controlled by configured question groups. Generate a solution for the affected group instead.")
-            proposed_total = len(rows)
+            eligible_rows = list(rows)
+            if rules.get("difficulty") and not rules.get("difficulty_counts") and not rules.get("question_type_counts"):
+                eligible_rows = [question for question in eligible_rows if getattr(question.difficulty, "value", question.difficulty) == rules["difficulty"]]
+            proposed_total = len(eligible_rows)
             if proposed_total <= 0:
                 raise HTTPException(status_code=409, detail="Add at least one eligible question before generating a solution.")
+            proposed_marks = nearest_attainable_total_marks(None, proposed_total)
             explanation = f"Reduce Total Questions from {required_questions} to {proposed_total}, matching the questions currently assigned."
             changes = [f"Total Questions: {required_questions} → {proposed_total}"]
+            if proposed_marks is not None and not math.isclose(proposed_marks, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
+                changes.append(f"Total Marks: {float(exam.total_marks):g} → {proposed_marks:g}")
+                explanation += f" The closest achievable Total Marks value is {proposed_marks:g}."
         else:
             available = len(available_by_group.get(selected_issue, []))
             current_count = int(proposed_groups[selected_issue])
@@ -2254,12 +2318,15 @@ def generate_exam_configuration_solution(
             proposed_groups[selected_issue] = available
             proposed_total = sum(int(value) for value in proposed_groups.values())
             proposed_rules["group_counts"] = proposed_groups
+            proposed_marks = nearest_attainable_total_marks(proposed_groups, proposed_total)
             explanation = f"Reduce the {selected_issue.replace('|', ' ').upper()} group from {current_count} to {available}, matching the available questions."
             changes = [
                 f"{selected_issue.replace('|', ' ').upper()} questions: {current_count} → {available}",
                 f"Total Questions: {required_questions} → {proposed_total}",
             ]
-        proposed_marks = None
+            if proposed_marks is not None and not math.isclose(proposed_marks, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
+                changes.append(f"Total Marks: {float(exam.total_marks):g} → {proposed_marks:g}")
+                explanation += f" The closest achievable Total Marks value is {proposed_marks:g}."
     else:
         # For an exact-marks validation issue, first try to keep the requested
         # question count and total marks by finding another valid group mix.
@@ -2474,7 +2541,7 @@ def validate_exam_question_configuration(
 
     if len(rows) < required_questions:
         missing = required_questions - len(rows)
-        if not group_counts and exam.total_marks is None:
+        if not group_counts:
             solution_issue_indexes.append(len(issues))
         issues.append(f"The paper requires {required_questions} questions, but only {len(rows)} eligible questions are assigned ({missing} missing).")
         suggestions.append(f"Add at least {missing} eligible question(s) to this examination question bank, or reduce the total question count to no more than {len(rows)}.")
@@ -2484,8 +2551,7 @@ def validate_exam_question_configuration(
         if isinstance(required, int) and required > available:
             missing = required - available
             readable_group = group_key.replace("|", " ").upper()
-            if exam.total_marks is None:
-                solution_issue_indexes.append(len(issues))
+            solution_issue_indexes.append(len(issues))
             issues.append(f"{readable_group}: {required} questions are required, but only {available} are available ({missing} missing).")
             suggestions.append(f"Add at least {missing} {readable_group} question(s), or reduce this group count to no more than {available} and review the total question count and marks.")
 

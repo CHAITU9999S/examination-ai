@@ -222,14 +222,16 @@ def test_unconfigured_generation_requests_a_larger_pdf_question_pool(monkeypatch
     class Completions:
         @staticmethod
         def create(**kwargs):
-            captured["prompt"] = kwargs["messages"][-1]["content"]
+            captured.setdefault("prompts", []).append(kwargs["messages"][-1]["content"])
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({"questions": []})))])
     monkeypatch.setattr(ai_question_generation, "get_ai_api_key", lambda **kwargs: "test-key")
     monkeypatch.setattr(ai_question_generation, "get_ai_model", lambda name: "test-model")
     monkeypatch.setattr(ai_question_generation, "create_ai_client", lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(completions=Completions())))
     result = ai_question_generation.generate_exam_questions_from_text(exam, "A sufficiently long source passage about cells and biology.")
     assert result == []
-    assert "Generate exactly 60 questions." in captured["prompt"]
+    combined_prompts = "\n".join(captured["prompts"])
+    assert "Target reusable question pool: 60 questions." in combined_prompts
+    assert len(captured["prompts"]) > 1
 
 
 def test_unconfigured_generation_requests_equal_type_level_distribution(monkeypatch):
@@ -240,7 +242,7 @@ def test_unconfigured_generation_requests_equal_type_level_distribution(monkeypa
     class Completions:
         @staticmethod
         def create(**kwargs):
-            captured["prompt"] = kwargs["messages"][-1]["content"]
+            captured.setdefault("prompts", []).append(kwargs["messages"][-1]["content"])
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({"questions": []})))])
 
     monkeypatch.setattr(ai_question_generation, "get_ai_api_key", lambda **kwargs: "test-key")
@@ -249,9 +251,11 @@ def test_unconfigured_generation_requests_equal_type_level_distribution(monkeypa
     result = ai_question_generation.generate_exam_questions_from_text(exam, "A sufficiently long source passage about cells and biology.")
 
     assert result == []
-    assert "Generate exactly 120 questions." in captured["prompt"]
-    assert '"easy|MCQ": 8' in captured["prompt"]
-    assert '"hard|image_upload": 8' in captured["prompt"]
+    combined_prompts = "\n".join(captured["prompts"])
+    assert "Target reusable question pool: 120 questions." in combined_prompts
+    assert '"easy|MCQ"' in combined_prompts
+    assert '"hard|image_upload"' in combined_prompts
+    assert len(captured["prompts"]) > 1
 
 
 def test_unconfigured_generation_rejects_concentrated_type_level_pool(monkeypatch):

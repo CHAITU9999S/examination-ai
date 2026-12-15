@@ -2958,13 +2958,16 @@ def test_configuration_solution_preserves_fixed_total_marks_and_exam_ownership(c
     )
     assert forbidden.status_code == 403
 
-    unsafe = client.post(
+    solution = client.post(
         f"/exams/{exam.id}/configuration-solution",
         json={"issue_index": 1},
         headers=get_auth_headers(creator),
     )
-    assert unsafe.status_code == 409
-    assert "fixed Total Marks" in unsafe.json()["detail"]
+    assert solution.status_code == 200
+    proposed = solution.json()["proposed_configuration"]
+    assert proposed["total_questions"] == 1
+    assert proposed["total_marks"] == 5
+    assert proposed["selection_rules"]["group_counts"]["easy|MCQ"] == 1
     db_session.refresh(exam)
     assert exam.total_questions == 2
     assert exam.total_marks == 10
@@ -3249,3 +3252,50 @@ def test_publish_rejects_a_partially_entered_schedule(client, db_session):
     response = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
     assert response.status_code == 409
     assert "both the examination start and end times" in response.json()["detail"]
+
+
+
+def test_configuration_solution_repairs_group_shortage_with_fixed_total_marks(client, db_session):
+    creator = create_user(db_session, "examiner", "configuration_solution_fixed_marks@test.com")
+    exam = Exam(
+        title="Fixed Marks Group Shortage",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=2,
+        total_marks=4,
+        selection_rules={"marks_mode": "question_bank", "group_counts": {"easy|MCQ": 2}},
+        created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="Only available easy MCQ",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=2,
+        created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1))
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert validation.status_code == 200
+    assert validation.json()["solution_issue_indexes"] == [1]
+
+    solution = client.post(
+        f"/exams/{exam.id}/configuration-solution",
+        json={"issue_index": 1},
+        headers=get_auth_headers(creator),
+    )
+    assert solution.status_code == 200
+    proposed = solution.json()["proposed_configuration"]
+    assert proposed["total_questions"] == 1
+    assert proposed["selection_rules"]["group_counts"]["easy|MCQ"] == 1
+    assert proposed["total_marks"] == 2
+    db_session.refresh(exam)
+    assert exam.total_questions == 2
+    assert exam.total_marks == 4
