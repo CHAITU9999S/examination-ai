@@ -415,6 +415,10 @@ def calculate_session_result(
 
                 if answer is not None:
                     answer.awarded_marks = awarded_marks
+                    if answer.evaluation_source is None:
+                        answer.evaluation_source = "automatic"
+                        answer.evaluated_by_name = "Automatic scoring"
+                        answer.evaluated_at = datetime.utcnow()
 
             elif question_type in SUBJECTIVE_QUESTION_TYPES:
                 answer = answer_map.get(question_id)
@@ -499,6 +503,53 @@ def calculate_session_result(
                 "status": grading_status,
             })
 
+        # Derive staff-only evaluator attribution from the actual final marks.
+        sources = set()
+        examiner_names = set()
+        for question_id in question_ids:
+            answer = answer_map.get(question_id)
+            if answer is None or answer.awarded_marks is None:
+                continue
+            question_type = _value(question_map[question_id].question_type)
+            has_response = bool((answer.answer_text and answer.answer_text.strip()) or answer.image_data)
+            source = answer.evaluation_source
+            if source not in {"ai", "examiner", "automatic"}:
+                if has_response and answer.ai_suggested_marks is not None and abs(float(answer.ai_suggested_marks) - float(answer.awarded_marks)) < 0.0001:
+                    source = "ai"
+                    answer.evaluation_source = source
+                    answer.evaluated_by_name = "ExamGuard AI"
+                elif has_response and (answer.examiner_feedback is not None or answer.rubric_scores or answer.image_annotations):
+                    source = "examiner"
+                    answer.evaluation_source = source
+                elif question_type in OBJECTIVE_QUESTION_TYPES:
+                    source = "automatic"
+                    answer.evaluation_source = source
+                    answer.evaluated_by_name = "Automatic scoring"
+            if source == "ai":
+                sources.add("ai")
+            elif source == "examiner":
+                sources.add("examiner")
+                if answer.evaluated_by_name:
+                    examiner_names.add(answer.evaluated_by_name)
+            elif source == "automatic" and question_type in OBJECTIVE_QUESTION_TYPES:
+                sources.add("automatic")
+
+        if sources == {"ai", "examiner"}:
+            evaluation_type = "mixed"
+            evaluator_name = "ExamGuard AI + " + ", ".join(sorted(examiner_names or {"Examiner"}))
+        elif "examiner" in sources:
+            evaluation_type = "examiner"
+            evaluator_name = ", ".join(sorted(examiner_names or {"Examiner"}))
+        elif "ai" in sources:
+            evaluation_type = "ai"
+            evaluator_name = "ExamGuard AI"
+        elif "automatic" in sources:
+            evaluation_type = "automatic"
+            evaluator_name = "Automatic scoring"
+        else:
+            evaluation_type = "unknown"
+            evaluator_name = "Not recorded"
+
         result = db.query(Result).filter(
             Result.session_id == session_id,
         ).with_for_update().first()
@@ -511,6 +562,8 @@ def calculate_session_result(
                 percentage=percentage,
                 question_scores=question_scores,
                 evaluated_at=datetime.utcnow(),
+                evaluation_type=evaluation_type,
+                evaluator_name=evaluator_name,
             )
 
             db.add(result)
@@ -521,6 +574,8 @@ def calculate_session_result(
             result.percentage = percentage
             result.question_scores = question_scores
             result.evaluated_at = datetime.utcnow()
+            result.evaluation_type = evaluation_type
+            result.evaluator_name = evaluator_name
 
         db.commit()
         db.refresh(result)
