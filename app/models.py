@@ -580,6 +580,11 @@ class Answer(Base):
 
     ai_suggestion_generated_at = Column(DateTime(), nullable=True)
 
+    # Final mark provenance is staff-only and is never included in student result APIs.
+    evaluation_source = Column(String(20), nullable=True)
+    evaluated_by_name = Column(String(150), nullable=True)
+    evaluated_at = Column(DateTime(), nullable=True)
+
     examiner_feedback = Column(Text, nullable=True)
 
     image_annotations = Column(JSON, nullable=True)
@@ -768,6 +773,10 @@ class Result(Base):
     grade = Column(String(20), nullable=True)
 
     evaluated_at = Column(DateTime(), nullable=True)
+
+    # Staff-only provenance for the completed result.
+    evaluation_type = Column(String(20), nullable=True)
+    evaluator_name = Column(String(300), nullable=True)
 
     is_published = Column(
         Boolean,
