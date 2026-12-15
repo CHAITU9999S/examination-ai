@@ -212,6 +212,7 @@ export default function StudentExamPage() {
   const [message, setMessage] = useState("");
   const [activityWarnings, setActivityWarnings] = useState<Array<{ id: string; type: string; count: number; limit: number | null; details: string; timestamp: string }>>([]);
   const [blockNotice, setBlockNotice] = useState<{ exam_title?: string; activity_type?: string; reason?: string; creator?: { name?: string; email?: string | null }; event_details?: { count?: number; limit?: number; event_description?: string }; blocked?: boolean } | null>(null);
+  const blockedReturnButtonRef = useRef<HTMLButtonElement | null>(null);
   const [showSubmitConfirmation, setShowSubmitConfirmation] =
     useState(false);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
@@ -1456,16 +1457,22 @@ export default function StudentExamPage() {
   useEffect(() => {
     if (!blockNotice?.blocked) return;
     heartbeat.disconnect();
-    const preventBlockedExamEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+    const preventBlockedExamInteraction = (event: KeyboardEvent) => {
+      if (event.key === "Tab") {
+        event.preventDefault();
+        blockedReturnButtonRef.current?.focus();
+        return;
+      }
+      if (event.key !== "Enter" && event.key !== " ") {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
     };
-    window.addEventListener("keydown", preventBlockedExamEscape, true);
+    blockedReturnButtonRef.current?.focus();
+    window.addEventListener("keydown", preventBlockedExamInteraction, true);
     document.body.style.overflow = "hidden";
     return () => {
-      window.removeEventListener("keydown", preventBlockedExamEscape, true);
+      window.removeEventListener("keydown", preventBlockedExamInteraction, true);
       document.body.style.overflow = "";
     };
   }, [blockNotice?.blocked, heartbeat.disconnect]);
@@ -1871,7 +1878,7 @@ export default function StudentExamPage() {
               {blockNotice.creator?.email && <a className="mt-1 inline-block text-cyan-300 underline" href={"mailto:" + blockNotice.creator.email}>{blockNotice.creator.email}</a>}
             </div>
             <p className="mt-4 text-xs text-slate-400">Your examination is blocked. Your saved answers are retained for examiner review.</p>
-            <button type="button" autoFocus onClick={() => router.replace("/student/dashboard")} className="mt-5 w-full rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500">Return to homepage</button>
+            <button ref={blockedReturnButtonRef} type="button" onClick={() => router.replace("/student/dashboard")} className="mt-5 w-full rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500">Return to homepage</button>
           </section>
         </div>
       )}
@@ -1884,7 +1891,7 @@ export default function StudentExamPage() {
           ))}
         </aside>
       )}
-            <FaceProctoring stream={cameraStream} enabled={!faceCaptured} sensitivity={paper.gaze_tracking_sensitivity ?? 0.5} onFaceMissing={proctoring.reportFaceNotDetected} onFaceVerified={handleFaceVerified} onMultipleFaces={proctoring.reportMultipleFaces} onGazeAway={proctoring.reportGazeAway} onSuspiciousMovement={proctoring.reportSuspiciousMovement} onDetectorError={proctoring.reportWebcamError} onMonitoringSample={handleMonitoringSample} />
+            <FaceProctoring stream={cameraStream} enabled={!faceCaptured && !blockNotice?.blocked} sensitivity={paper.gaze_tracking_sensitivity ?? 0.5} onFaceMissing={proctoring.reportFaceNotDetected} onFaceVerified={handleFaceVerified} onMultipleFaces={proctoring.reportMultipleFaces} onGazeAway={proctoring.reportGazeAway} onSuspiciousMovement={proctoring.reportSuspiciousMovement} onDetectorError={proctoring.reportWebcamError} onMonitoringSample={handleMonitoringSample} />
             <p className="text-xs text-slate-400">Hiding the preview does not stop face detection during capture or the camera stream during the examination. Automated proctoring continues when enabled. Only derived face-presence and gaze signals are sent during monitoring; webcam frames are not uploaded.</p>
           </aside>
         </div>
@@ -2230,7 +2237,7 @@ export default function StudentExamPage() {
               <>
                 <FaceProctoring
                   stream={cameraStream}
-                  enabled={paper.status === "in_progress"}
+                  enabled={paper.status === "in_progress" && !blockNotice?.blocked}
                   sensitivity={paper.gaze_tracking_sensitivity ?? 0.5}
                   onFaceMissing={proctoring.reportFaceNotDetected}
                   onFaceVerified={handleFaceVerified}
