@@ -7,6 +7,7 @@ import { formatISTDateTime } from "@/lib/utils";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 type Category = "available" | "upcoming" | "unscheduled" | "completed" | "expired";
+type StudentBlockDetails = { blocked: boolean; exam_title?: string; activity_type?: string; reason?: string; creator?: { name?: string; email?: string | null } };
 interface Exam {
   id: number;
   title: string;
@@ -62,6 +63,8 @@ export default function StudentDashboardSectionPage() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [startingExamId, setStartingExamId] = useState<number | null>(null);
+  const [blockedExams, setBlockedExams] = useState<Record<number, StudentBlockDetails>>({});
+  const [blockDetails, setBlockDetails] = useState<StudentBlockDetails | null>(null);
 
   const getHeaders = useCallback(() => {
     const token = localStorage.getItem("examguard_access_token");
@@ -89,7 +92,17 @@ export default function StudentDashboardSectionPage() {
       const data = await overviewResponse.json();
       if (profile.role !== "student") { router.replace("/login"); return; }
       if (!Array.isArray(data.examinations)) throw new Error("Unexpected examination data returned by the server.");
-      setExams(data.examinations.filter((exam: Exam) => exam.category === category));
+      const categoryExams: Exam[] = data.examinations.filter((exam: Exam) => exam.category === category);
+      setExams(categoryExams);
+      const blockResults = await Promise.all(categoryExams.map(async (exam) => {
+        try {
+          const response = await fetch(API_URL + "/unblock-requests/student/" + exam.id, { headers, cache: "no-store" });
+          if (!response.ok) return null;
+          const block = await response.json();
+          return block.blocked ? [exam.id, block as StudentBlockDetails] as const : null;
+        } catch { return null; }
+      }));
+      setBlockedExams(Object.fromEntries(blockResults.filter((entry): entry is readonly [number, StudentBlockDetails] => entry !== null)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load examinations.");
     } finally {
@@ -149,6 +162,20 @@ export default function StudentDashboardSectionPage() {
           <Link href="/student/dashboard" className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/10">← Dashboard</Link>
         </div>
       </header>
+      {blockDetails?.blocked && <div role="alertdialog" aria-modal="true" aria-labelledby="student-blocked-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4">
+        <section className="w-full max-w-lg rounded-2xl border border-red-400/40 bg-slate-900 p-6 shadow-2xl">
+          <p className="text-sm font-bold uppercase tracking-wide text-red-300">Examination access blocked</p>
+          <h2 id="student-blocked-title" className="mt-2 text-2xl font-bold">{blockDetails.exam_title || "Examination"}</h2>
+          <p className="mt-4 text-sm leading-6 text-slate-200">You are blocked from this examination because of suspicious activity.</p>
+          {blockDetails.reason && <p className="mt-3 rounded-xl bg-slate-800 p-4 text-sm text-slate-300">{blockDetails.reason}</p>}
+          <div className="mt-4 rounded-xl border border-white/10 p-4 text-sm">
+            <p className="font-semibold">Please contact the examiner who created this examination to request unblocking.</p>
+            <p className="mt-2 text-slate-300">{blockDetails.creator?.name || "Examination creator"}</p>
+            {blockDetails.creator?.email && <a className="mt-1 inline-block text-cyan-300 underline" href={"mailto:" + blockDetails.creator.email}>{blockDetails.creator.email}</a>}
+          </div>
+          <button type="button" onClick={() => setBlockDetails(null)} className="mt-5 w-full rounded-lg bg-slate-700 px-5 py-3 text-sm font-semibold hover:bg-slate-600">Close</button>
+        </section>
+      </div>}
       <div className="mx-auto max-w-7xl px-6 py-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div><h1 className="text-3xl font-bold">{section.title}</h1><p className="mt-2 text-slate-400">{section.description}</p><p className="mt-3 text-sm text-cyan-300">{exams.length} examination(s)</p></div>
@@ -161,7 +188,7 @@ export default function StudentDashboardSectionPage() {
         {loading ? <p className="py-16 text-center text-slate-400">Loading examinations...</p> : visibleExams.length === 0 ? <section className="mt-8 rounded-2xl border border-white/10 bg-slate-900 p-10 text-center"><h2 className="text-xl font-semibold">No examinations found</h2><p className="mt-2 text-sm text-slate-400">{exams.length === 0 ? "There are no examinations in this section." : "No examinations match your search."}</p></section> :
           <section className="mt-8 grid gap-5 xl:grid-cols-2">
             {visibleExams.map(exam => <article key={exam.id} className={`eg-exam-status-card rounded-2xl border border-white/10 bg-slate-900 p-6 ${categoryStatus(category).cardClass}`}>
-              <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">{exam.title}</h2><p className="mt-1 text-sm text-slate-400">{exam.subject || "Subject not specified"}</p></div><span className={`inline-flex min-h-9 items-center rounded-full border px-4 py-2 text-xs font-extrabold tracking-wide ${categoryStatus(category).className}`}>{exam.is_in_progress ? "IN PROGRESS · RESUME" : categoryStatus(category).label}</span></div>
+              <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-bold">{exam.title}</h2><p className="mt-1 text-sm text-slate-400">{exam.subject || "Subject not specified"}</p></div><span className={`inline-flex min-h-9 items-center rounded-full border px-4 py-2 text-xs font-extrabold tracking-wide ${categoryStatus(category).className}`}>{blockedExams[exam.id]?.blocked ? "BLOCKED · CONTACT EXAMINER" : exam.is_in_progress ? "IN PROGRESS · RESUME" : categoryStatus(category).label}</span></div>
               <div className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
                 <p><span className="text-slate-500">Created by:</span> {exam.creator_name} {exam.creator_role ? "(" + exam.creator_role + ")" : ""}</p>
                 <p><span className="text-slate-500">Assigned by:</span> {exam.assigned_by_name || "Unknown"} {exam.assigned_by_role ? "(" + exam.assigned_by_role + ")" : ""}</p>
@@ -172,7 +199,7 @@ export default function StudentDashboardSectionPage() {
                 <p><span className="text-slate-500">Ends:</span> {formatDate(exam.end_time)}</p>
               </div>
               {category === "completed" && <div className="mt-5 rounded-xl border border-white/10 bg-slate-800/60 p-4">{exam.result_published ? <><p className="font-semibold text-emerald-300">Result Published</p><p className="mt-2 text-sm">Obtained marks: {exam.obtained_marks ?? "—"} / {exam.result_total_marks ?? exam.maximum_marks}</p><p className="text-sm">Grade: {exam.grade || "—"}</p></> : <p className="text-sm font-semibold text-amber-300">Result Not Declared</p>}{exam.session_id && <Link href={"/student/results/" + exam.session_id} className="mt-3 inline-block text-sm font-semibold text-blue-300">View detailed performance →</Link>}</div>}
-              {category === "available" ? <button type="button" onClick={() => startExam(exam)} disabled={!exam.can_start || startingExamId !== null} className="mt-6 min-h-12 w-full rounded-lg bg-cyan-600 px-6 py-3 text-sm font-bold text-white hover:bg-cyan-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400">{startingExamId === exam.id ? "Opening Examination..." : exam.is_pending || exam.is_in_progress ? "Resume Examination" : exam.can_start ? "Start Examination" : "Not Started Yet"}</button> : category === "completed" ? <p className="mt-6 rounded-lg border border-white/10 px-4 py-3 text-center text-sm text-slate-400">Submitted</p> : category === "expired" ? <p className="mt-6 rounded-lg border border-white/10 px-4 py-3 text-center text-sm text-slate-400">No completed attempt</p> : <p className="mt-6 rounded-lg border border-white/10 px-4 py-3 text-center text-sm text-slate-400">Not yet available to start</p>}
+              {category === "available" ? blockedExams[exam.id]?.blocked ? <button type="button" onClick={() => setBlockDetails(blockedExams[exam.id])} className="mt-6 min-h-12 w-full rounded-lg border border-red-400/40 bg-red-500/10 px-6 py-3 text-sm font-bold text-red-200 hover:bg-red-500/20">Blocked</button> : <button type="button" onClick={() => startExam(exam)} disabled={!exam.can_start || startingExamId !== null} className="mt-6 min-h-12 w-full rounded-lg bg-cyan-600 px-6 py-3 text-sm font-bold text-white hover:bg-cyan-500 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400">{startingExamId === exam.id ? "Opening Examination..." : exam.is_pending || exam.is_in_progress ? "Resume Examination" : exam.can_start ? "Start Examination" : "Not Started Yet"}</button> : category === "completed" ? <p className="mt-6 rounded-lg border border-white/10 px-4 py-3 text-center text-sm text-slate-400">Submitted</p> : category === "expired" ? <p className="mt-6 rounded-lg border border-white/10 px-4 py-3 text-center text-sm text-slate-400">No completed attempt</p> : <p className="mt-6 rounded-lg border border-white/10 px-4 py-3 text-center text-sm text-slate-400">Not yet available to start</p>}
             </article>)}
           </section>}
       </div>
