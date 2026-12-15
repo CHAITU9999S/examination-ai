@@ -1360,3 +1360,113 @@ def test_mandatory_questions_are_common_to_all_randomized_student_papers(db_sess
 
     assert questions[1].id in papers[0] and questions[1].id in papers[1]
     assert set(papers[0]) != set(papers[1])
+
+
+def test_randomized_papers_balance_question_reuse_without_position_bias(db_session):
+    exam = Exam(
+        title="Balanced Random Question Exposure",
+        subject="General Knowledge",
+        duration_minutes=30,
+        total_questions=5,
+        randomize_questions=True,
+        selection_rules={"mandatory_questions_enabled": True, "mandatory_question_count": 1},
+        created_by=None,
+    )
+    db_session.add(exam)
+    db_session.flush()
+
+    questions = [
+        QuestionBank(
+            question_text=f"Balanced exposure question {index}",
+            question_type="MCQ",
+            subject="General Knowledge",
+            difficulty="easy",
+            marks=1,
+            negative_marks=0,
+        )
+        for index in range(13)
+    ]
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(
+            exam_id=exam.id,
+            question_id=question.id,
+            question_order=index,
+            is_mandatory=(index == 6),
+        )
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    papers = []
+    for index in range(5):
+        student = create_student(db_session, email=f"balanced-exposure-{index}@test.com")
+        session = create_active_session(db_session, exam, student)
+        paper = get_or_create_session_question_ids(session, exam, db_session)
+        papers.append(paper)
+
+    mandatory_id = questions[5].id
+    assert all(paper.count(mandatory_id) == 1 for paper in papers)
+    assert all(len(paper) == 5 and len(set(paper)) == 5 for paper in papers)
+
+    exposure = {
+        question.id: sum(question.id in paper for paper in papers)
+        for question in questions
+        if question.id != mandatory_id
+    }
+    assert sorted(exposure.values()) == [1] * 4 + [2] * 8
+    repeated_ids = {question_id for question_id, count in exposure.items() if count == 2}
+    assert repeated_ids != {question.id for question in questions[:8] if question.id != mandatory_id}
+    assert repeated_ids != {question.id for question in questions[-8:] if question.id != mandatory_id}
+
+
+def test_randomized_papers_balance_all_questions_when_no_mandatory_question(db_session):
+    exam = Exam(
+        title="Balanced Random Exposure Without Mandatory",
+        subject="General Knowledge",
+        duration_minutes=30,
+        total_questions=5,
+        randomize_questions=True,
+        selection_rules={},
+        created_by=None,
+    )
+    db_session.add(exam)
+    db_session.flush()
+
+    questions = [
+        QuestionBank(
+            question_text=f"No mandatory exposure question {index}",
+            question_type="MCQ",
+            subject="General Knowledge",
+            difficulty="easy",
+            marks=1,
+            negative_marks=0,
+        )
+        for index in range(15)
+    ]
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(
+            exam_id=exam.id,
+            question_id=question.id,
+            question_order=index,
+        )
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    papers = []
+    for index in range(5):
+        student = create_student(db_session, email=f"balanced-no-mandatory-{index}@test.com")
+        session = create_active_session(db_session, exam, student)
+        paper = get_or_create_session_question_ids(session, exam, db_session)
+        papers.append(paper)
+
+    assert all(len(paper) == 5 and len(set(paper)) == 5 for paper in papers)
+    exposure = {
+        question.id: sum(question.id in paper for paper in papers)
+        for question in questions
+    }
+    assert sorted(exposure.values()) == [1] * 5 + [2] * 10

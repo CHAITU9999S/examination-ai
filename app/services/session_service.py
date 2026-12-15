@@ -617,17 +617,61 @@ def generate_session_question_ids(
         return combined
 
     selected_ids = None
-    # Try many deterministic seeds to find an unused valid paper.
-    seed_range = (
-        range(1)
-        if exam.randomize_questions is False
-        else range(10000) if total_combinations > len(used_papers) else range(0)
-    )
-    for seed_salt in seed_range:
-        candidate = build_candidate(seed_salt)
-        if frozenset(candidate) not in used_papers:
-            selected_ids = candidate
-            break
+    if exam.randomize_questions is False:
+        selected_ids = build_candidate(0)
+    elif remaining_count == 0:
+        selected_ids = build_candidate(0)
+    else:
+        # Balance question exposure across students. Mandatory questions are
+        # excluded because they intentionally appear in every paper.
+        usage_counts = {question_id: 0 for question_id in optional_question_ids}
+        for selection, in previous_selections:
+            if not isinstance(selection, list):
+                continue
+            for question_id in set(selection):
+                if question_id in usage_counts:
+                    usage_counts[question_id] += 1
+
+        # Sample many valid, non-identical papers. The best exposure profile
+        # minimizes the most-used question counts first; randomized candidate
+        # generation and tie-breaking ensure repeated questions are not chosen
+        # by their position in the question bank.
+        import random
+        tie_breaker = random.Random(f"{exam.id}-{student_id}-balanced-paper")
+        best_score = None
+        best_candidates = []
+        attempts = 10000
+        available_unique_papers = max(0, total_combinations - len(used_papers))
+        candidate_limit = min(256, available_unique_papers)
+        sampled_papers = set()
+
+        for seed_salt in range(attempts if candidate_limit else 0):
+            candidate = build_candidate(seed_salt)
+            candidate_key = frozenset(candidate)
+            if candidate_key in used_papers or candidate_key in sampled_papers:
+                continue
+            sampled_papers.add(candidate_key)
+
+            candidate_optional_ids = [
+                question_id for question_id in candidate
+                if question_id in usage_counts
+            ]
+            projected_counts = dict(usage_counts)
+            for question_id in candidate_optional_ids:
+                projected_counts[question_id] += 1
+
+            score = tuple(sorted(projected_counts.values(), reverse=True))
+            if best_score is None or score < best_score:
+                best_score = score
+                best_candidates = [candidate]
+            elif score == best_score:
+                best_candidates.append(candidate)
+
+            if len(sampled_papers) >= candidate_limit:
+                break
+
+        if best_candidates:
+            selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
 
     if selected_ids is None:
         # Reusing individual questions across students is acceptable, but
