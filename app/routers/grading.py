@@ -1157,15 +1157,15 @@ def list_submitted_sessions_for_review(
                 "can_manage": role == "admin" or exam.created_by == current_user.id,
                 "submitted_at": session.submitted_at,
                 "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
-                "result_ready": bool(result is not None and result.evaluated_at is not None),
+                "result_ready": bool(result is not None and (result.evaluated_at is not None or result.is_published or result.evaluation_type is not None)),
                 "mark_revision_count": int(session.mark_revision_count or 0),
                 "mark_revisions_remaining": max(0, 3 - int(session.mark_revision_count or 0)),
                 "is_published": bool(result.is_published) if result else False,
                 "obtained_marks": result.obtained_marks if result else None,
                 "total_marks": result.total_marks if result else None,
                 "percentage": result.percentage if result else None,
-                "evaluation_type": result.evaluation_type if result and result.evaluated_at is not None else None,
-                "evaluator_name": result.evaluator_name if result and result.evaluated_at is not None else None,
+                "evaluation_type": result.evaluation_type if result and (result.evaluated_at is not None or result.is_published or result.evaluation_type is not None) else None,
+                "evaluator_name": result.evaluator_name if result and (result.evaluated_at is not None or result.is_published or result.evaluation_type is not None) else None,
             }
             for session, exam, student, result in rows
         ]

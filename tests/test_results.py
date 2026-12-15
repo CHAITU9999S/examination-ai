@@ -422,3 +422,45 @@ def test_admin_can_view_generated_paper_for_unattempted_expired_student(client, 
     assert report["paper"][0]["question_id"] == questions[0].id
     assert report["paper"][0]["student_answer"] is None
     assert report["paper"][0]["awarded_marks"] is None
+
+
+def test_published_legacy_result_without_evaluated_at_is_ready_in_staff_sections(client, db_session):
+    examiner = create_user(db_session, "legacy-ready-examiner@example.com", role="examiner")
+    student = create_user(db_session, "legacy-ready-student@example.com")
+    exam = Exam(
+        title="Legacy Published Result Without Timestamp",
+        duration_minutes=30,
+        total_questions=1,
+        created_by=examiner.id,
+    )
+    db_session.add(exam)
+    db_session.commit()
+    db_session.refresh(exam)
+
+    session, result = create_published_result(db_session, student, exam, score=8.5, published=True)
+    result.evaluated_at = None
+    result.evaluation_type = "ai"
+    result.evaluator_name = "ExamGuard AI"
+    db_session.commit()
+
+    headers = login_headers(client, examiner.email)
+    history_response = client.get("/results/staff/history", headers=headers)
+    assert history_response.status_code == 200
+    history_item = next(item for item in history_response.json()["results"] if item["result_id"] == result.id)
+    assert history_item["result_ready"] is True
+    assert history_item["evaluation_type"] == "ai"
+    assert history_item["evaluator_name"] == "ExamGuard AI"
+    assert history_item["grade"] is not None
+
+    sessions_response = client.get("/grading/sessions", headers=headers)
+    assert sessions_response.status_code == 200
+    session_item = next(item for item in sessions_response.json()["sessions"] if item["session_id"] == session.id)
+    assert session_item["result_ready"] is True
+    assert session_item["evaluation_type"] == "ai"
+    assert session_item["evaluator_name"] == "ExamGuard AI"
+
+    student_response = client.get("/results/me", headers=login_headers(client, student.email))
+    assert student_response.status_code == 200
+    student_item = next(item for item in student_response.json()["results"] if item["session_id"] == session.id)
+    assert "evaluation_type" not in student_item
+    assert "evaluator_name" not in student_item
