@@ -43,6 +43,16 @@ function getRequestErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+function getApiErrorMessage(detail: unknown, fallback: string): string {
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (detail && typeof detail === "object") {
+    const value = detail as { message?: unknown; detail?: unknown };
+    if (typeof value.message === "string") return value.message;
+    if (typeof value.detail === "string") return value.detail;
+  }
+  return fallback;
+}
+
 interface ExamOption {
   id: number;
   option_text: string;
@@ -172,6 +182,33 @@ export default function StudentExamPage() {
     }
     setErrorState(message);
   }, [router]);
+
+  const showBlockedNotice = useCallback((detail: unknown) => {
+    if (!detail || typeof detail !== "object") return false;
+    const data = detail as {
+      code?: string; blocked?: boolean; exam_title?: string; activity_type?: string;
+      reason?: string; creator?: { name?: string; email?: string | null };
+      creator_name?: string | null; creator_email?: string | null;
+      event_details?: { count?: number; limit?: number; event_description?: string };
+    };
+    if (data.code !== "EXAM_ACCESS_BLOCKED" && data.blocked !== true) return false;
+    setBlockNotice({
+      blocked: true, exam_title: data.exam_title || paper?.exam_title || "Examination",
+      activity_type: data.activity_type || "suspicious_activity",
+      reason: data.reason || "The examination was blocked due to suspicious activity. Contact the examination creator to request permission to resume.",
+      creator: data.creator || { name: data.creator_name || undefined, email: data.creator_email || null },
+      event_details: data.event_details,
+    });
+    setIsPaused(true);
+    setErrorState("");
+    setMessage("");
+    setFirstViolation(null);
+    setShowQuestionDrawer(false);
+    setShowSubmitConfirmation(false);
+    submittedRef.current = true;
+    return true;
+  }, [paper?.exam_title]);
+
   const [message, setMessage] = useState("");
   const [activityWarnings, setActivityWarnings] = useState<Array<{ id: string; type: string; count: number; limit: number | null; details: string; timestamp: string }>>([]);
   const [blockNotice, setBlockNotice] = useState<{ exam_title?: string; activity_type?: string; reason?: string; creator?: { name?: string; email?: string | null }; event_details?: { count?: number; limit?: number; event_description?: string }; blocked?: boolean } | null>(null);
@@ -347,15 +384,18 @@ export default function StudentExamPage() {
           cache: "no-store",
         });
         const blockData = await statusResponse.json().catch(() => ({}));
-        setBlockNotice(blockData);
-        setIsPaused(true);
+        showBlockedNotice(blockData?.blocked ? blockData : {
+          ...blockData, blocked: true,
+          activity_type: blockData?.activity_type || event.event_type,
+          reason: blockData?.reason || event.description,
+        });
       }
     };
 
     void submit().catch((requestError) => {
       setError(requestError instanceof Error ? requestError.message : "Unable to record a proctoring event.");
     });
-  }, [paper?.exam_id, sessionId, setError]);
+  }, [paper?.exam_id, sessionId, setError, showBlockedNotice]);
 
   useEffect(() => {
     const root = examRootRef.current;
@@ -943,7 +983,8 @@ export default function StudentExamPage() {
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        throw new Error(data.detail || "Unable to save answer.");
+        if (showBlockedNotice(data.detail)) throw new Error("This examination is blocked.");
+        throw new Error(getApiErrorMessage(data.detail, "Unable to save answer."));
       }
 
       if (pendingAnswerWritesRef.current[questionId] === answerText) {
@@ -964,7 +1005,7 @@ export default function StudentExamPage() {
       throw err;
     } finally {
     }
-  }, [getHeaders, sessionId]);
+  }, [getHeaders, sessionId, showBlockedNotice]);
 
 
   const saveCurrentQuestion = useCallback(async (): Promise<boolean> => {
@@ -1027,7 +1068,10 @@ export default function StudentExamPage() {
         cache: "no-store",
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.detail || "Unable to save question navigation.");
+      if (!response.ok) {
+        if (showBlockedNotice(data.detail)) return;
+        throw new Error(getApiErrorMessage(data.detail, "Unable to save question navigation."));
+      }
       setVisitedQuestionIds(Array.isArray(data.visited_question_ids) ? data.visited_question_ids : []);
       setCurrentIndex(nextIndex);
       setShowQuestionDrawer(false);
@@ -1035,7 +1079,7 @@ export default function StudentExamPage() {
     } catch (navigationError) {
       setError(navigationError instanceof Error ? navigationError.message : "Unable to move to that question.");
     }
-  }, [paper, currentIndex, isPaused, submitting, saveCurrentQuestion, pauseQuestionTimer, getHeaders, sessionId, setError]);
+  }, [paper, currentIndex, isPaused, submitting, saveCurrentQuestion, pauseQuestionTimer, getHeaders, sessionId, setError, showBlockedNotice]);
 
 
   const submitExam = useCallback(async (automatic = false) => {
@@ -1408,6 +1452,23 @@ export default function StudentExamPage() {
     websocketStatusRef.current = heartbeat.status;
     setWebsocketStatus(heartbeat.status);
   }, [heartbeat.status]);
+
+  useEffect(() => {
+    if (!blockNotice?.blocked) return;
+    heartbeat.disconnect();
+    const preventBlockedExamEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener("keydown", preventBlockedExamEscape, true);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", preventBlockedExamEscape, true);
+      document.body.style.overflow = "";
+    };
+  }, [blockNotice?.blocked, heartbeat.disconnect]);
 
   useEffect(() => {
     const previousStatus = previousWebsocketStatusRef.current;
@@ -1793,12 +1854,13 @@ export default function StudentExamPage() {
             <WebcamPreview enabled showPreview={showCameraPreview} compact onStreamReady={handleCameraStream} onCameraStatusChange={handleCameraStatus} />
             <video ref={captureVideoRef} muted autoPlay playsInline className="hidden" />
       {blockNotice?.blocked && (
-        <div role="alertdialog" aria-modal="true" className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/95 p-4">
+        <div role="alertdialog" aria-modal="true" aria-labelledby="exam-blocked-title" aria-describedby="exam-blocked-description" className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950 p-4" onClick={(event) => event.stopPropagation()}>
           <section className="w-full max-w-xl rounded-2xl border border-red-400/40 bg-slate-900 p-6 shadow-2xl">
             <p className="text-sm font-bold uppercase tracking-wide text-red-300">Examination access blocked</p>
-            <h2 className="mt-2 text-2xl font-bold">{blockNotice.exam_title || paper.exam_title}</h2>
-            <p className="mt-4 text-sm text-slate-200">Your examination has been blocked because the suspicious-activity limit was reached for <strong>{(blockNotice.activity_type || "").replaceAll("_", " ")}</strong>.</p>
-            <p className="mt-2 rounded-xl bg-slate-800 p-4 text-sm text-slate-300">{blockNotice.reason}</p>
+            <h2 id="exam-blocked-title" className="mt-2 text-2xl font-bold">Your examination has been blocked</h2>
+            <p id="exam-blocked-description" className="mt-3 text-sm leading-6 text-slate-200">You cannot continue this examination now. Please contact the examiner to request permission to resume it.</p>
+            <p className="mt-3 rounded-xl bg-slate-800 p-4 text-sm text-slate-300"><strong>Reason:</strong> {blockNotice.reason || "Suspicious activity was recorded during the examination."}</p>
+            <p className="mt-2 text-sm text-slate-300">Activity: <strong>{(blockNotice.activity_type || "suspicious activity").replaceAll("_", " ")}</strong></p>
             {blockNotice.event_details && <div className="mt-3 rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-amber-100">
               <p>Recorded count: {blockNotice.event_details.count ?? "—"} / {blockNotice.event_details.limit ?? "—"}</p>
               {blockNotice.event_details.event_description && <p className="mt-1 text-slate-300">Latest event details: {blockNotice.event_details.event_description}</p>}
@@ -1809,7 +1871,7 @@ export default function StudentExamPage() {
               {blockNotice.creator?.email && <a className="mt-1 inline-block text-cyan-300 underline" href={"mailto:" + blockNotice.creator.email}>{blockNotice.creator.email}</a>}
             </div>
             <p className="mt-4 text-xs text-slate-400">Your examination is blocked. Your saved answers are retained for examiner review.</p>
-            <button type="button" onClick={() => router.replace("/student/dashboard")} className="mt-5 w-full rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500">Return to homepage</button>
+            <button type="button" autoFocus onClick={() => router.replace("/student/dashboard")} className="mt-5 w-full rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500">Return to homepage</button>
           </section>
         </div>
       )}
@@ -1947,7 +2009,7 @@ export default function StudentExamPage() {
         </section>
       )}
 
-      {paper.status === "in_progress" && websocketStatus !== "connected" && (
+      {paper.status === "in_progress" && !blockNotice?.blocked && websocketStatus !== "connected" && (
         <div role="status" aria-live="polite" className="mx-3 mt-3 rounded-xl border border-amber-400/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 sm:mx-5">
           {websocketStatus === "connecting"
             ? "Connecting to the examination server..."
@@ -2199,7 +2261,7 @@ export default function StudentExamPage() {
         </aside>
       </div>
 
-      {firstViolation && paper.status === "in_progress" && (
+      {firstViolation && !blockNotice?.blocked && paper.status === "in_progress" && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/85 p-5" role="dialog" aria-modal="true" aria-labelledby="first-proctoring-warning-title">
           <div className="w-full max-w-md rounded-2xl border border-amber-400/40 bg-slate-900 p-6 shadow-2xl">
             <p className="text-xs font-semibold uppercase tracking-wide text-amber-300">Proctoring warning</p>
