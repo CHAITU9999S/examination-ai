@@ -82,7 +82,10 @@ def test_student_can_list_only_published_results(client, db_session):
     db_session.commit()
     db_session.refresh(exam)
 
-    create_published_result(db_session, student, exam, score=8, published=True)
+    published_session, published_result = create_published_result(db_session, student, exam, score=8, published=True)
+    published_result.evaluation_type = "examiner"
+    published_result.evaluator_name = "Hidden Examiner Name"
+    db_session.commit()
     create_published_result(db_session, student, exam, score=5, published=False)
 
     response = client.get(
@@ -96,6 +99,37 @@ def test_student_can_list_only_published_results(client, db_session):
     assert results[0]["exam_title"] == exam.title
     assert results[0]["obtained_marks"] == 8
     assert results[0]["percentile"] == 100
+    assert "evaluation_type" not in results[0]
+    assert "evaluator_name" not in results[0]
+    detail = client.get(f"/results/{published_session.id}", headers=login_headers(client, student.email))
+    assert detail.status_code == 200
+    assert "evaluation_type" not in detail.json()
+    assert "evaluator_name" not in detail.json()
+
+
+def test_staff_history_exposes_evaluator_but_student_history_does_not(client, db_session):
+    examiner = create_user(db_session, "evaluator-history-examiner@example.com", role="examiner")
+    student = create_user(db_session, "evaluator-history-student@example.com")
+    exam = Exam(title="Evaluator Attribution History", duration_minutes=30, total_questions=1, created_by=examiner.id)
+    db_session.add(exam)
+    db_session.commit()
+    db_session.refresh(exam)
+    session, result = create_published_result(db_session, student, exam, score=9.0)
+    result.evaluation_type = "ai"
+    result.evaluator_name = "ExamGuard AI"
+    db_session.commit()
+
+    staff_response = client.get("/results/staff/history", headers=login_headers(client, examiner.email))
+    assert staff_response.status_code == 200
+    staff_item = next(item for item in staff_response.json()["results"] if item["result_id"] == result.id)
+    assert staff_item["evaluation_type"] == "ai"
+    assert staff_item["evaluator_name"] == "ExamGuard AI"
+
+    student_response = client.get("/results/me", headers=login_headers(client, student.email))
+    assert student_response.status_code == 200
+    student_item = next(item for item in student_response.json()["results"] if item["session_id"] == session.id)
+    assert "evaluation_type" not in student_item
+    assert "evaluator_name" not in student_item
 
 
 def test_student_can_open_own_published_result(client, db_session):
