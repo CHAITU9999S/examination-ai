@@ -285,12 +285,18 @@ PDF TEXT:
         # Check balance across every eligible combination, including empty ones.
         if questions:
             selected_difficulty = str(rules["difficulty"]).lower() if rules.get("difficulty") else None
-            eligible_groups = [
-                f"{difficulty}|{question_type}"
-                for difficulty in difficulty_names
-                if selected_difficulty is None or difficulty == selected_difficulty
-                for question_type in type_names
-            ]
+            if marks_mode == "question_groups" and marks_by_group:
+                eligible_groups = [
+                    key for key, value in marks_by_group.items()
+                    if isinstance(value, (int, float)) and value > 0
+                ]
+            else:
+                eligible_groups = [
+                    f"{difficulty}|{question_type}"
+                    for difficulty in difficulty_names
+                    if selected_difficulty is None or difficulty == selected_difficulty
+                    for question_type in type_names
+                ]
             actual_groups = {key: 0 for key in eligible_groups}
             for item in questions:
                 difficulty = str(item.get("difficulty") or "").lower()
