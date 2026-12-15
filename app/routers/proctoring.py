@@ -470,7 +470,7 @@ def record_proctoring_event(
     return {
         **result,
         "session_id": session_id,
-        "recorded": True,
+        "recorded": not result.get("ignored", False),
     }
 
 

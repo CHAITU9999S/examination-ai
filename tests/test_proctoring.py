@@ -1281,6 +1281,7 @@ def test_disabled_suspicious_activity_is_ignored_without_scoring_or_blocking(
 
     assert response.status_code == 201
     assert response.json()["ignored"] is True
+    assert response.json()["recorded"] is False
     assert response.json()["blocked"] is False
     assert data["session"].suspicion_score == 0
     assert db_session.query(ProctorEvent).filter_by(
