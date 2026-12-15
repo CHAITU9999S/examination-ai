@@ -14,7 +14,12 @@ depends_on = None
 
 
 def upgrade():
-    backfill_evaluation_provenance(op.get_bind())
+    counts = backfill_evaluation_provenance(op.get_bind())
+    print(
+        "Evaluator provenance backfill complete: "
+        f"{counts['results_updated']} results and "
+        f"{counts['answers_updated']} answers updated."
+    )
 
 
 def downgrade():
