@@ -87,8 +87,8 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
             raise ValueError("The configured question-type and difficulty totals must match.")
     else:
         paper_count = int(exam.total_questions or 0)
-        # A larger reusable pool gives randomized student papers more variety.
-        pool_count = max(paper_count, min(max(paper_count * 3, paper_count + 10), 100))
+        # Build a reusable pool without an arbitrary application-level question cap.
+        pool_count = max(paper_count * 3, paper_count + 10)
 
     if pool_count <= 0:
         raise ValueError("The examination must have a valid question count before generating questions.")
@@ -135,19 +135,34 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
         distribution_instruction = (
             "Generate questions only from these eligible type/difficulty groups: "
             + json.dumps(eligible_groups)
-            + ". Distribute the requested question pool as evenly as possible across these groups."
+            + ". Distribute the entire generated pool as equally as possible across these groups. "
+            "The counts in any two eligible groups should differ by no more than one whenever the source supports it."
         )
     else:
+        selected_difficulty = str(rules["difficulty"]).lower() if rules.get("difficulty") else None
+        eligible_groups = [
+            f"{difficulty}|{question_type}"
+            for difficulty in difficulty_names
+            if selected_difficulty is None or difficulty == selected_difficulty
+            for question_type in type_names
+        ]
+        base_count, remainder = divmod(pool_count, len(eligible_groups))
+        balanced_targets = {
+            key: base_count + (1 if index < remainder else 0)
+            for index, key in enumerate(eligible_groups)
+        }
         distribution_instruction = (
-            "Build a broadly balanced reusable question pool across the supported question types "
-            "and difficulty levels. Use as many distinct types (up to all five) and levels (up to all three) "
-            "as the PDF genuinely supports; do not concentrate the pool in only one, two, or three types "
-            "or levels when more variety is supported. Spread questions as evenly as practical across "
-            "eligible type/difficulty combinations, while keeping every question relevant to the examination "
-            "subject and source material. Individual student papers must also draw from a diverse mix."
+            "Generate questions across these eligible type/difficulty combinations: "
+            + json.dumps(eligible_groups)
+            + ". Use these balanced target counts: "
+            + json.dumps(balanced_targets)
+            + ". Exact equality is preferred; otherwise the counts across eligible combinations "
+            "must be as close as possible, ideally differing by no more than one. "
+            "Do not concentrate questions in a few combinations when the source supports the others. "
+            "Keep every question relevant to the examination subject and source material. "
+            "If a combination genuinely cannot be supported by the PDF, do not invent questions; "
+            "distribute the remaining supported questions as evenly as possible among supported combinations."
         )
-        if rules.get("difficulty"):
-            distribution_instruction += " Use only difficulty: " + str(rules["difficulty"]) + "."
         
     if mandatory_enabled:
         if mandatory_requested is None:
@@ -266,8 +281,31 @@ PDF TEXT:
                 "AI did not generate the exact question-type and difficulty distributions configured for this examination. "
                 "Please generate again or add the missing eligible questions from the Question Bank."
             )
-    elif rules.get("difficulty") and any(str(item.get("difficulty") or "").lower() != str(rules["difficulty"]).lower() for item in questions):
-        raise ValueError("AI generated questions outside the examination's configured difficulty level.")
+    else:
+        # Check balance across every eligible combination, including empty ones.
+        if questions:
+            selected_difficulty = str(rules["difficulty"]).lower() if rules.get("difficulty") else None
+            eligible_groups = [
+                f"{difficulty}|{question_type}"
+                for difficulty in difficulty_names
+                if selected_difficulty is None or difficulty == selected_difficulty
+                for question_type in type_names
+            ]
+            actual_groups = {key: 0 for key in eligible_groups}
+            for item in questions:
+                difficulty = str(item.get("difficulty") or "").lower()
+                question_type = str(item.get("question_type") or "")
+                key = f"{difficulty}|{question_type}"
+                if key not in actual_groups:
+                    raise ValueError(
+                        "AI generated a question outside the examination's eligible type/difficulty combinations."
+                    )
+                actual_groups[key] += 1
+            if max(actual_groups.values()) - min(actual_groups.values()) > 1:
+                raise ValueError(
+                    "AI generated an unbalanced question pool. Please generate again so eligible "
+                    "question type and difficulty combinations have equal or approximately equal counts."
+                )
 
     generated_mandatory_count = sum(1 for item in questions if item["is_mandatory"])
     if mandatory_enabled:
