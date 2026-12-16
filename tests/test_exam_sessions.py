@@ -19,6 +19,7 @@ from app.models import (
     ExamQuestion,
     QuestionBank,
     Option,
+    ExamBlockRequest,
 )
 
 
@@ -877,6 +878,47 @@ def test_student_can_pause_and_resume_exam_session(client, db_session):
     assert session.paused_at is None
     assert session.expires_at >= original_expiry
     assert session.expires_at >= paused_at
+
+
+def test_examiner_unblock_preserves_remaining_time_and_refreshes_pause_anchor(client, db_session):
+    examiner = create_student(db_session, email="unblock-examiner@test.com", role="examiner")
+    student = create_student(db_session, email="unblock-student@test.com")
+    exam = create_exam(db_session, title="Blocked Exam Recovery")
+    exam.created_by = examiner.id
+    db_session.commit()
+    session = create_active_session(db_session, exam, student)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    original_expiry = now + timedelta(minutes=15)
+    session.expires_at = original_expiry
+    session.is_paused = True
+    session.paused_at = now - timedelta(minutes=20)
+    session.last_heartbeat_signals = {"pause_reason": "suspicious_activity_block"}
+    request = ExamBlockRequest(
+        exam_id=exam.id,
+        student_id=student.id,
+        session_id=session.id,
+        activity_type="tab_switching",
+        reason="Suspicious activity limit reached.",
+        status="pending",
+        created_at=now - timedelta(minutes=20),
+    )
+    db_session.add(request)
+    db_session.commit()
+    db_session.refresh(request)
+
+    response = client.post(
+        f"/unblock-requests/{request.id}/decision",
+        headers={"Authorization": f"Bearer {create_access_token(str(examiner.id))}"},
+        json={"decision": "grant", "reason": "Reviewed and approved."},
+    )
+
+    assert response.status_code == 200
+    db_session.refresh(session)
+    assert session.is_paused is True
+    assert session.paused_at is not None
+    assert abs((session.paused_at - now).total_seconds()) < 5
+    assert session.expires_at >= original_expiry + timedelta(minutes=19, seconds=50)
+    assert session.last_heartbeat_signals["pause_reason"] == "suspicious_activity_block"
 
 
 def test_expired_exam_session_is_submitted_automatically(client, db_session):
