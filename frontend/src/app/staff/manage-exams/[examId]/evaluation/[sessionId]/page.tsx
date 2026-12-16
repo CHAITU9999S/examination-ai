@@ -53,7 +53,7 @@ function SessionEvaluationPageContent(){
  },[router]);
  const requestedReturnTo=search.get("return_to");
  const safeAdminReturn=readOnly&&requestedReturnTo&&requestedReturnTo.startsWith("/admin/")&&!requestedReturnTo.startsWith("//");
- const safeExaminerReturn=!readOnly&&requestedReturnTo&&(requestedReturnTo==="/examiner/results"||requestedReturnTo.startsWith("/examiner/student-tracking/"))&&!requestedReturnTo.startsWith("//");
+ const safeExaminerReturn=!!requestedReturnTo&&!requestedReturnTo.startsWith("//")&&(requestedReturnTo==="/examiner/results"||(!readOnly&&requestedReturnTo.startsWith("/examiner/student-tracking/")));
  const previousHref=safeAdminReturn||safeExaminerReturn
   ? requestedReturnTo!
   : readOnly? `/admin/exams/${examId}` : `/staff/manage-exams/${examId}`;
