@@ -52,6 +52,7 @@ function SessionEvaluationPageContent(){
   return()=>{cancelled=true;};
  },[router]);
  const requestedReturnTo=search.get("return_to");
+ const focusedEvaluation=search.get("evaluate")==="1";
  const safeAdminReturn=readOnly&&requestedReturnTo&&requestedReturnTo.startsWith("/admin/")&&!requestedReturnTo.startsWith("//");
  const safeExaminerReturn=!!requestedReturnTo&&!requestedReturnTo.startsWith("//")&&(requestedReturnTo==="/examiner/results"||(!readOnly&&requestedReturnTo.startsWith("/examiner/student-tracking/")));
  const previousHref=safeAdminReturn||safeExaminerReturn
@@ -139,7 +140,7 @@ function SessionEvaluationPageContent(){
      {data.face_photo_url&&<figure className="w-28 rounded-lg border border-white/10 bg-slate-800 p-2 text-center">{photo?<img src={photo} alt="Student face captured when examination started" className="h-24 w-full rounded object-cover"/>:<div className="flex h-24 items-center justify-center text-xs text-slate-400">Photo unavailable</div>}<figcaption className="mt-1 text-[10px] text-slate-400">Start photo</figcaption></figure>}
     </div>
    </section>
-   <section className="mt-5 rounded-2xl border border-white/10 bg-slate-900 p-5">
+   {!focusedEvaluation&&<section className="mt-5 rounded-2xl border border-white/10 bg-slate-900 p-5">
     <h2 className="text-lg font-bold">Examination Performance Summary</h2>
     <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
      <div className="rounded-xl bg-slate-800 p-4"><p className="text-xs text-slate-400">Questions in assigned paper</p><p className="mt-1 text-2xl font-bold">{data.questions.length}</p></div>
@@ -164,8 +165,8 @@ function SessionEvaluationPageContent(){
      <p>Ends: {data.exam_details?.end_time?dateText(data.exam_details.end_time):"Not available"}</p>
     </div>
     {!data.result_published&&<p className="mt-3 text-xs text-amber-300">The result has not been published. Current per-question evaluation marks are shown below to authorized staff.</p>}
-   </section>
-   <div className="mt-5"><ProctoringReportPanel sessionId={Number(sessionId)} /></div>
+   </section>}
+   {!focusedEvaluation&&<div className="mt-5"><ProctoringReportPanel sessionId={Number(sessionId)} /></div>}
    <section className="mt-5 rounded-2xl border border-white/10 bg-slate-900 p-5">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs text-slate-400">Question {question?index+1:0} of {data.questions.length}</p><h2 className="mt-1 text-xl font-bold">Student Answer Review</h2></div><p className="text-sm text-slate-400">{question?.question_type} · {question?.difficulty} · {question?.maximum_marks} positive marks · {question?.negative_marks??0} negative marks</p></div>
     
