@@ -74,6 +74,8 @@ interface ReviewSession {
   percentage?: number | null;
   evaluation_type?: "ai" | "examiner" | "mixed" | "automatic" | "unknown" | null;
   evaluator_name?: string | null;
+  mark_revision_count?: number;
+  mark_revisions_remaining?: number;
 }
 
 function formatDate(value?: string | null) {
@@ -430,7 +432,8 @@ export default function ExaminerResultsPage() {
                     <th className="px-4 py-3">Score</th>
                     <th className="px-4 py-3">Evaluated by</th>
                     <th className="px-4 py-3">Publication</th>
-                    <th className="px-4 py-3">Action</th>
+                    <th className="px-4 py-3">Evaluation actions</th>
+                    <th className="px-4 py-3">Publication action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -461,6 +464,41 @@ export default function ExaminerResultsPage() {
                       </td>
                       <td className="px-4 py-4">
                         <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${session.is_published ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300"}`}>{session.is_published ? "Published" : "Not published"}</span>
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="flex min-w-[190px] flex-col items-start gap-2">
+                          <Link
+                            href={`/staff/manage-exams/${session.exam_id}/evaluation/${session.session_id}?view=1&return_to=${encodeURIComponent("/examiner/results")}`}
+                            className="inline-flex min-h-9 items-center justify-center rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/10"
+                          >
+                            View Evaluation
+                          </Link>
+                          {session.result_ready && (() => {
+                            const remaining = Number(session.mark_revisions_remaining ?? Math.max(0, 3 - Number(session.mark_revision_count || 0)));
+                            return (
+                              <div className="flex flex-col items-start gap-1">
+                                <span className="text-[11px] text-slate-400">Re-evaluations remaining: {remaining} / 3</span>
+                                {remaining > 0 ? (
+                                  <Link
+                                    href={`/staff/manage-exams/${session.exam_id}/evaluation/${session.session_id}?return_to=${encodeURIComponent("/examiner/results")}`}
+                                    className="inline-flex min-h-9 items-center justify-center rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-violet-500"
+                                  >
+                                    Evaluate Again
+                                  </Link>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled
+                                    aria-disabled="true"
+                                    className="inline-flex min-h-9 cursor-not-allowed items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 opacity-90"
+                                  >
+                                    Evaluation limit reached
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </div>
                       </td>
                       <td className="px-4 py-4">
                         {session.is_published ? (
