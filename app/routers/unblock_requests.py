@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 import json
 import os
@@ -303,9 +303,17 @@ def decide_unblock_request(
             blocked_session.status = "in_progress"
         if blocked_session.status != "in_progress":
             raise HTTPException(status_code=409, detail="This examination attempt is no longer available to resume.")
+        # Preserve the full remaining exam time while the examiner reviews
+        # the block. Extend the deadline up to the grant decision, then reset
+        # the pause anchor so the later student resume extends only the
+        # additional time spent waiting after access was granted.
+        paused_at = normalize_to_naive_utc(blocked_session.paused_at)
+        expires_at = normalize_to_naive_utc(blocked_session.expires_at)
+        if paused_at is not None and expires_at is not None:
+            paused_seconds = max(0.0, (now - paused_at).total_seconds())
+            blocked_session.expires_at = expires_at + timedelta(seconds=paused_seconds)
         blocked_session.is_paused = True
-        if blocked_session.paused_at is None:
-            blocked_session.paused_at = item.created_at or now
+        blocked_session.paused_at = now
         metadata = dict(blocked_session.last_heartbeat_signals or {})
         metadata["pause_reason"] = "suspicious_activity_block"
         metadata["block_request_pending"] = False
