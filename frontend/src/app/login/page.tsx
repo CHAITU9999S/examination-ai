@@ -343,15 +343,10 @@ export default function LoginPage() {
             {loading ? "Signing in..." : "Sign In"}
           </button>
 
-          <p className="mt-6 text-center text-sm text-slate-400">
-            New candidate?{" "}
-            <Link
-              href="/register"
-              className="font-semibold text-blue-400 hover:text-blue-300"
-            >
-              Create an account
-            </Link>
-          </p>
+          <div className="mt-6 rounded-lg border border-white/10 bg-slate-900/60 px-4 py-3 text-left text-xs leading-5 text-slate-400">
+            <p className="font-semibold text-slate-200">Need a new account?</p>
+            <p className="mt-1">Students: contact an Examiner or Administrator. Examiners: contact an Administrator. Administrators: contact another Administrator or the Backend Operator.</p>
+          </div>
         </form>
 
         <p className="mt-6 text-center text-xs text-slate-500">
