@@ -133,18 +133,6 @@ def create_admin_with_setup_secret(
     return new_admin
 
 
-# -----------------------------------------
-# PUBLIC REGISTRATION DISABLED
-# -----------------------------------------
-
-@router.post("/register")
-def public_registration_disabled():
-    """Public self-registration is disabled; Admins create accounts."""
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="Public registration is disabled. Contact an Administrator to create an account."
-    )
-
 
 # -----------------------------------------
 # USER LOGIN
