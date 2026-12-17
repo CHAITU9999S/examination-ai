@@ -26,7 +26,6 @@ The platform provides separate access and functionality for Students, Examiners,
 ## 2. Main Features
 
 ### Authentication and Account Management
-- Student self-registration.
 - Login for Students, Examiners, and Admins.
 - JWT-based authentication.
 - Role-based authorization.
@@ -160,8 +159,6 @@ Face and gaze inference runs locally in the candidate's browser. Camera frames a
 - Attend examinations.
 - Submit answers.
 - View permitted examination results.
-
-Public registration is restricted to Students.
 
 The first Admin account can be created through the protected backend bootstrap endpoint. Further Admin accounts can be created either by an existing Admin in the Admin dashboard or through the same backend endpoint using its configured secret.
 
