@@ -847,6 +847,20 @@ def test_event_triggered_snapshot_is_stored_and_staff_can_review_it(
     assert history.json()["webcam_snapshots_available"] is True
     assert history.json()["events"][0]["snapshot_data"] == snapshot
 
+    # The flagged-session list should report snapshot availability without
+    # returning the stored base64 image payload.
+    flagged = client.get(
+        "/exam-sessions/proctoring/flagged",
+        headers=proctoring_headers(token),
+    )
+    assert flagged.status_code == 200
+    flagged_session = next(
+        item for item in flagged.json()["sessions"]
+        if item["session_id"] == data["session"].id
+    )
+    assert flagged_session["events"][0]["snapshot_available"] is True
+    assert "snapshot_data" not in flagged_session["events"][0]
+
 
 def test_snapshot_is_rejected_for_non_visual_event(
     client,

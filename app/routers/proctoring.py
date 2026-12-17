@@ -725,7 +725,18 @@ def list_flagged_proctoring_sessions(
                 "unblocked_at": block.decided_at,
             })
 
-        events = db.query(ProctorEvent).filter(
+        # The flagged-session list displays snapshot availability, not the
+        # snapshot bytes. Select a boolean so large base64 images stay in Postgres
+        # until an examiner opens the dedicated proctoring-history view.
+        events = db.query(
+            ProctorEvent.id,
+            ProctorEvent.event_type,
+            ProctorEvent.description,
+            ProctorEvent.suspicion_points,
+            ProctorEvent.cumulative_suspicion_score,
+            ProctorEvent.created_at,
+            ProctorEvent.snapshot_data.isnot(None).label("snapshot_available"),
+        ).filter(
             ProctorEvent.session_id == session.id,
         ).order_by(
             ProctorEvent.created_at.desc(),
@@ -758,11 +769,11 @@ def list_flagged_proctoring_sessions(
                     "suspicion_points": event.suspicion_points,
                     "cumulative_suspicion_score": event.cumulative_suspicion_score,
                     "created_at": event.created_at,
-                    "snapshot_available": bool(event.snapshot_data),
+                    "snapshot_available": bool(event.snapshot_available),
                 }
                 for event in events
             ],
-            "webcam_snapshots_available": any(event.snapshot_data for event in events),
+            "webcam_snapshots_available": any(event.snapshot_available for event in events),
         })
 
     return {

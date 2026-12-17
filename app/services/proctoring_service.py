@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.models import (
     Exam,
@@ -551,6 +551,7 @@ def get_proctoring_history_for_staff(
     db: Session,
     session_id: int,
     current_user: User,
+    include_snapshots: bool = True,
 ):
     """
     Allow the examination owner or an administrator
@@ -583,7 +584,16 @@ def get_proctoring_history_for_staff(
             detail="You can only review proctoring records for examinations you created.",
         )
 
-    events = db.query(ProctorEvent).filter(
+    event_query = db.query(ProctorEvent)
+    if not include_snapshots:
+        # Summary cards need event metadata only. Defer the potentially large
+        # base64 snapshot column so it is never transferred from Postgres.
+        event_query = event_query.options(load_only(
+            ProctorEvent.id,
+            ProctorEvent.event_type,
+        ))
+
+    events = event_query.filter(
         ProctorEvent.session_id == session_id,
     ).order_by(
         ProctorEvent.created_at.asc(),
@@ -640,6 +650,7 @@ def get_proctoring_summary(
         db,
         session_id,
         current_user,
+        include_snapshots=False,
     )
 
     event_counts = {}
