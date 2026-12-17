@@ -59,6 +59,7 @@ export default function QuestionBankDetailPage() {
   const [expectedAnswerImage, setExpectedAnswerImage] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
+  const [workingLabel, setWorkingLabel] = useState("Loading...");
 
   const headers = useCallback(() => {
     const token = localStorage.getItem("examguard_access_token");
@@ -174,6 +175,7 @@ export default function QuestionBankDetailPage() {
       }
     }
 
+    setWorkingLabel(editingQuestion ? "Updating question..." : "Adding question...");
     setWorking(true);
     try {
       const auth = headers();
@@ -313,6 +315,7 @@ export default function QuestionBankDetailPage() {
     if (!window.confirm("Delete this question from your question banks? Any existing examination copy will stay unchanged.")) return;
     const auth = headers();
     if (!auth) return;
+    setWorkingLabel("Deleting question...");
     setWorking(true);
     try {
       const response = await fetch(`${API_URL}/question-banks/${bankId}/questions/${id}/delete`, {
@@ -368,7 +371,7 @@ export default function QuestionBankDetailPage() {
           <p className="mt-2 text-slate-400">Add questions now and use them in examinations later.</p>
         </div>
 
-        <ActionProgressBar active={working} label="Saving or deleting question" />
+        <ActionProgressBar active={working} label={workingLabel} />
         {error && <p role="alert" className="rounded-lg bg-red-500/10 p-4 text-red-300">{error}</p>}
 
         <form onSubmit={addQuestion} className="space-y-5 rounded-2xl border border-white/10 bg-slate-900 p-6">

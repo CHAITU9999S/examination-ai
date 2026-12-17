@@ -4,6 +4,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import AdminSectionNavigation from "../components/AdminSectionNavigation";
+import ActionProgressBar from "@/components/ActionProgressBar";
 import { useRouter } from "next/navigation";
 
 const API_URL =
@@ -390,6 +391,7 @@ export default function AdminUsersPage() {
               <input required type="password" minLength={8} maxLength={128} autoComplete="new-password" value={createForm.confirm_password} onChange={(event) => setCreateForm((current) => ({ ...current, confirm_password: event.target.value }))} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-white" placeholder="Re-enter password" />
             </label>
             <div className="sm:col-span-2">
+              <ActionProgressBar active={creatingUser} label="Creating user account..." />
               <button type="submit" disabled={creatingUser} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60">
                 {creatingUser ? "Creating account..." : "Create account"}
               </button>

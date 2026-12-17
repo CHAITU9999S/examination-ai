@@ -4,6 +4,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import AdminSectionNavigation from "../components/AdminSectionNavigation";
+import ActionProgressBar from "@/components/ActionProgressBar";
 import { useRouter } from "next/navigation";
 
 const API_URL =
@@ -446,6 +447,7 @@ export default function AdminManagementPage() {
             </div>
 
             <div className="sm:col-span-2">
+              <ActionProgressBar active={creating} label="Creating administrator account..." />
               <button
                 type="submit"
                 disabled={creating}

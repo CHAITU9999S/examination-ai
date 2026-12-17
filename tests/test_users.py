@@ -72,7 +72,7 @@ def test_public_student_registration_is_disabled(client, db_session):
         },
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 404
     assert db_session.query(User).filter(
         User.email == "newstudent@example.com"
     ).first() is None
@@ -102,7 +102,7 @@ def test_public_registration_is_disabled_even_for_existing_email(client, student
         },
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 404
 
 
 def test_public_registration_is_disabled_for_case_variant_email(client, student):
@@ -115,7 +115,7 @@ def test_public_registration_is_disabled_for_case_variant_email(client, student)
         },
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 404
 
 def test_password_change(client, student):
     """A student can change their password using the current password."""

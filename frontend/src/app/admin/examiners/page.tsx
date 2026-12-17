@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import Link from "next/link";
+import ActionProgressBar from "@/components/ActionProgressBar";
 import AdminSectionNavigation from "../components/AdminSectionNavigation";
 import { useRouter } from "next/navigation";
 
@@ -468,6 +469,7 @@ export default function ExaminerManagementPage() {
             </div>
 
             <div className="sm:col-span-2">
+              <ActionProgressBar active={creating} label="Creating examiner account..." />
               <button
                 type="submit"
                 disabled={creating}

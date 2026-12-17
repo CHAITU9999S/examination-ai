@@ -1758,7 +1758,7 @@ export default function StudentExamPage() {
   if (loading) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-950 text-white">
-        <p className="text-slate-400">Loading examination...</p>
+        <ActionProgressBar active={loading} label="Loading examination..." />
       </main>
     );
   }
@@ -2380,6 +2380,7 @@ export default function StudentExamPage() {
               </p>
             )}
             {error && <p role="alert" className="mt-3 rounded-lg bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
+            <ActionProgressBar active={submitting && !finalFaceCaptureBusy} label="Submitting examination..." />
             <div className="mt-5 flex flex-wrap justify-end gap-3">
               {!pendingFinalPhoto && !finalFacePhotoSaved && <button type="button" onClick={() => {
                 const video = captureVideoRef.current;

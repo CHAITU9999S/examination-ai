@@ -41,6 +41,8 @@ export default function QuestionBanksPage() {
   const [error, setError] = useState("");
   const [working, setWorking] = useState(false);
   const [workingBankId, setWorkingBankId] = useState<number | null>(null);
+  const [workingPdfId, setWorkingPdfId] = useState<number | null>(null);
+  const [workingLabel, setWorkingLabel] = useState("Loading...");
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("newest");
   const [dashboardHref, setDashboardHref] = useState("/examiner/dashboard");
@@ -95,6 +97,7 @@ export default function QuestionBanksPage() {
     if (nextDescription === null) return;
     const auth = headers(); if (!auth) return;
     setWorkingBankId(bank.id);
+    setWorkingLabel("Updating question bank...");
     setError("");
     try {
       const response = await fetch(`${API_URL}/question-banks/${bank.id}`, {
@@ -112,7 +115,7 @@ export default function QuestionBanksPage() {
   }
 
   async function createBank(event: FormEvent) {
-    event.preventDefault(); setError(""); setWorking(true);
+    event.preventDefault(); setError(""); setWorkingLabel("Creating question bank..."); setWorking(true);
     try {
       const auth = headers(); if (!auth) return;
       const response = await fetch(`${API_URL}/question-banks`, {
@@ -141,7 +144,7 @@ export default function QuestionBanksPage() {
     const signature = new Uint8Array(await pdfFile.slice(0, 5).arrayBuffer());
     if (new TextDecoder().decode(signature) !== "%PDF-") { setError("The selected file is not a valid PDF."); return; }
     const auth = headers(); if (!auth) return;
-    setWorking(true); setError("");
+    setWorkingLabel("Uploading PDF question bank..."); setWorking(true); setError("");
     try {
       const form = new FormData(); form.append("name", pdfName.trim()); form.append("file", pdfFile);
       await new Promise<void>((resolve, reject) => {
@@ -187,18 +190,23 @@ export default function QuestionBanksPage() {
   async function deletePdf(id: number) {
     if (!window.confirm("Delete this uploaded PDF question bank?")) return;
     const auth = headers(); if (!auth) return;
+    setWorkingPdfId(id);
+    setWorkingLabel("Deleting PDF question bank...");
+    setError("");
     try {
       const response = await fetch(API_URL + "/question-banks/pdf/" + id, { method: "DELETE", headers: auth });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to delete PDF.");
       await loadBanks();
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to delete PDF."); }
+    finally { setWorkingPdfId(null); }
   }
 
   async function deleteBank(id: number) {
     if (!window.confirm("Delete this question bank? Unused questions may also be deleted. Questions used in other banks, examinations, or student records will be kept.")) return;
     const auth = headers(); if (!auth) return;
     setWorkingBankId(id);
+    setWorkingLabel("Deleting question bank...");
     setError("");
     try {
       const response = await fetch(`${API_URL}/question-banks/${id}`, { method: "DELETE", headers: auth });
@@ -221,7 +229,6 @@ export default function QuestionBanksPage() {
     </header>
     <div className="mx-auto max-w-7xl space-y-8 px-6 py-10">
       <div className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-3xl font-bold">Manage Question Banks</h1><p className="mt-2 text-slate-400">Manage only the question banks and PDF files uploaded by your account.</p></div><div className="flex flex-wrap gap-2"><button type="button" onClick={()=>{setShowCreateForm(v=>!v);setShowPdfUpload(false);setActiveSection("banks");}} className="rounded-lg bg-cyan-600 px-4 py-3 text-sm font-semibold hover:bg-cyan-500">{showCreateForm?"Close":"Create Question Bank"}</button><button type="button" onClick={()=>{setShowPdfUpload(v=>!v);setShowCreateForm(false);setActiveSection("pdf");}} className="rounded-lg border border-white/20 px-4 py-3 text-sm font-semibold hover:bg-white/5">{showPdfUpload?"Close":"Upload PDF"}</button></div></div>
-      <ActionProgressBar active={working || workingBankId !== null} label="Creating, editing, or deleting" />
       {error && <p role="alert" className="rounded-lg bg-red-500/10 p-4 text-red-300">{error}</p>}
       {showCreateForm && <form onSubmit={createBank} className="space-y-4 rounded-2xl border border-white/10 bg-slate-900 p-6">
         <h2 className="text-xl font-semibold">Create a Question Bank</h2>
@@ -230,9 +237,10 @@ export default function QuestionBanksPage() {
           <label className="text-sm">Subject (optional)<input maxLength={100} value={subject} onChange={e=>setSubject(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 p-3" /></label>
         </div>
         <label className="block text-sm">Description (optional)<textarea maxLength={500} value={description} onChange={e=>setDescription(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 p-3" rows={2} /></label>
+        <ActionProgressBar active={working && workingLabel === "Creating question bank..."} label={workingLabel} />
         <button disabled={working} className="rounded-lg bg-blue-600 px-5 py-3 font-semibold disabled:opacity-50">{working ? "Creating..." : "Create Bank"}</button>
       </form>}
-      {showPdfUpload && <form onSubmit={uploadPdf} className="space-y-4 rounded-2xl border border-white/10 bg-slate-900 p-6"><div><h2 className="text-xl font-semibold">Upload PDF Question Bank</h2><p className="mt-1 text-sm text-slate-400">Give the PDF a name so you can identify it later. Maximum file size: 15 MB.</p></div><label className="block text-sm">PDF question bank name<input required maxLength={150} value={pdfName} onChange={e=>setPdfName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 p-3" placeholder="Example: Physics Question Paper Set" /></label><label className="block text-sm">Choose PDF file<input id="examiner-pdf-file" required type="file" accept="application/pdf,.pdf" onChange={e=>{const selected=e.target.files?.[0]||null;setPdfFile(selected);setError("");}} className="mt-2 block w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:text-white" /></label>{pdfFile&&<p className={pdfFile.size>15*1024*1024?"text-xs text-red-300":"text-xs text-slate-400"}>Selected: {pdfFile.name} ({(pdfFile.size/1024/1024).toFixed(2)} MB) · Maximum 15 MB</p>}{working && <div className="rounded-lg border border-white/10 bg-slate-950/70 p-4" role="status" aria-live="polite"><div className="mb-2 flex items-center justify-between text-sm"><span className="font-medium text-slate-200">Uploading PDF</span><span className="font-semibold tabular-nums text-cyan-300">{uploadProgress}%</span></div><div className="h-2.5 overflow-hidden rounded-full bg-slate-700"><div className="h-full rounded-full bg-cyan-500 transition-[width] duration-150" style={{width: `${uploadProgress}%`}} /></div><p className="mt-2 text-xs text-slate-400">{uploadProgress === 100 ? "Upload received. Saving your PDF..." : "Please keep this page open until the upload is complete."}</p></div>}<button disabled={working} className="rounded-lg bg-cyan-600 px-5 py-3 font-semibold disabled:opacity-50">{working?"Uploading...":"Upload PDF"}</button></form>}
+      {showPdfUpload && <form onSubmit={uploadPdf} className="space-y-4 rounded-2xl border border-white/10 bg-slate-900 p-6"><div><h2 className="text-xl font-semibold">Upload PDF Question Bank</h2><p className="mt-1 text-sm text-slate-400">Give the PDF a name so you can identify it later. Maximum file size: 15 MB.</p></div><label className="block text-sm">PDF question bank name<input required maxLength={150} value={pdfName} onChange={e=>setPdfName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-800 p-3" placeholder="Example: Physics Question Paper Set" /></label><label className="block text-sm">Choose PDF file<input id="examiner-pdf-file" required type="file" accept="application/pdf,.pdf" onChange={e=>{const selected=e.target.files?.[0]||null;setPdfFile(selected);setError("");}} className="mt-2 block w-full text-sm text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:text-white" /></label>{pdfFile&&<p className={pdfFile.size>15*1024*1024?"text-xs text-red-300":"text-xs text-slate-400"}>Selected: {pdfFile.name} ({(pdfFile.size/1024/1024).toFixed(2)} MB) · Maximum 15 MB</p>}<ActionProgressBar active={working && workingLabel === "Uploading PDF question bank..."} label={workingLabel} progress={uploadProgress} /><button disabled={working} className="rounded-lg bg-cyan-600 px-5 py-3 font-semibold disabled:opacity-50">{working?"Uploading...":"Upload PDF"}</button></form>}
       <div className="flex flex-wrap gap-2 rounded-xl border border-white/10 bg-slate-900 p-2" role="tablist" aria-label="Question bank type">
         <button type="button" role="tab" aria-selected={activeSection === "banks"} onClick={() => setActiveSection("banks")} className={`rounded-lg px-5 py-2.5 text-sm font-semibold transition ${activeSection === "banks" ? "bg-cyan-600 text-white shadow-sm" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}>Question Banks</button>
         <button type="button" role="tab" aria-selected={activeSection === "pdf"} onClick={() => setActiveSection("pdf")} className={`rounded-lg px-5 py-2.5 text-sm font-semibold transition ${activeSection === "pdf" ? "bg-cyan-600 text-white shadow-sm" : "text-slate-400 hover:bg-white/5 hover:text-white"}`}>PDF Files</button>
@@ -264,6 +272,7 @@ export default function QuestionBanksPage() {
                 <div className="mt-2 flex flex-wrap gap-2">{Object.entries(typeLabels).map(([type,label])=><span key={type} className="rounded-md bg-slate-800 px-2.5 py-1.5 text-xs text-slate-300">{label}: {bank.question_types?.[type] || 0}</span>)}</div>
                 <div className="mt-4 border-t border-white/10 pt-3 text-xs text-slate-400"><p><span className="font-medium text-slate-200">By you</span></p><p className="mt-1">Created: {formatDate(bank.created_at)}</p></div>
               </div>
+              <ActionProgressBar active={workingBankId === bank.id} label={workingLabel} />
               <div className="mt-5 flex flex-wrap gap-2">
                 <Link href={`/examiner/question-banks/${bank.id}`} className="rounded-lg bg-cyan-600 px-3 py-2 text-sm font-semibold">View / Manage Questions</Link>
                 <button type="button" onClick={()=>editBank(bank)} disabled={workingBankId !== null} className="rounded-lg border border-white/20 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50">{workingBankId === bank.id ? "Saving..." : "Edit Bank"}</button>
@@ -273,7 +282,7 @@ export default function QuestionBanksPage() {
           </div>
         )}
       </section>}
-      {activeSection === "pdf" && <section className="space-y-4"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-semibold">My PDF Question Banks ({pdfBanks.length})</h2><span className="text-xs text-slate-500">Private to your examiner account</span></div>{pdfBanks.length===0?<p className="rounded-xl border border-white/10 p-6 text-slate-400">You have not uploaded any PDF question banks yet.</p>:<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{pdfBanks.map(item=><article key={item.id} className="rounded-xl border border-white/10 bg-slate-900 p-5"><div className="flex items-start gap-3"><div className="rounded-lg bg-red-500/10 p-3 text-red-300">PDF</div><div className="min-w-0 flex-1"><h3 className="break-words font-semibold">{item.name}</h3><p className="mt-1 break-all text-xs text-slate-400">{item.original_filename}</p><p className="mt-1 text-xs text-slate-400">Uploaded by: <span className="font-medium text-slate-200">You</span></p><p className="mt-2 text-xs text-slate-500">{(item.size_bytes/1024/1024).toFixed(2)} MB · {formatDate(item.created_at)}</p></div></div><div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={()=>downloadPdf(item)} className="rounded-lg bg-cyan-600 px-3 py-2 text-sm font-semibold">Download PDF</button><button type="button" onClick={()=>deletePdf(item.id)} className="rounded-lg border border-red-500/40 px-3 py-2 text-sm text-red-300">Delete</button></div></article>)}</div>}</section>}
+      {activeSection === "pdf" && <section className="space-y-4"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-semibold">My PDF Question Banks ({pdfBanks.length})</h2><span className="text-xs text-slate-500">Private to your examiner account</span></div>{pdfBanks.length===0?<p className="rounded-xl border border-white/10 p-6 text-slate-400">You have not uploaded any PDF question banks yet.</p>:<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{pdfBanks.map(item=><article key={item.id} className="rounded-xl border border-white/10 bg-slate-900 p-5"><div className="flex items-start gap-3"><div className="rounded-lg bg-red-500/10 p-3 text-red-300">PDF</div><div className="min-w-0 flex-1"><h3 className="break-words font-semibold">{item.name}</h3><p className="mt-1 break-all text-xs text-slate-400">{item.original_filename}</p><p className="mt-1 text-xs text-slate-400">Uploaded by: <span className="font-medium text-slate-200">You</span></p><p className="mt-2 text-xs text-slate-500">{(item.size_bytes/1024/1024).toFixed(2)} MB · {formatDate(item.created_at)}</p></div></div><ActionProgressBar active={workingPdfId === item.id} label={workingLabel} /><div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={()=>downloadPdf(item)} className="rounded-lg bg-cyan-600 px-3 py-2 text-sm font-semibold">Download PDF</button><button type="button" onClick={()=>deletePdf(item.id)} disabled={workingPdfId !== null} className="rounded-lg border border-red-500/40 px-3 py-2 text-sm text-red-300 disabled:opacity-50">{workingPdfId === item.id ? "Deleting..." : "Delete"}</button></div></article>)}</div>}</section>}
     </div>
   </main>;
 }

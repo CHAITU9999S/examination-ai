@@ -60,6 +60,7 @@ export default function ManageExamsPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [workingId, setWorkingId] = useState<number | null>(null);
+  const [workingLabel, setWorkingLabel] = useState("Loading...");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
@@ -124,6 +125,7 @@ export default function ManageExamsPage() {
     }), [exams, searchTerm, sortBy]);
 
   async function publishExam(exam: Exam) {
+    setWorkingLabel("Publishing examination...");
     setWorkingId(exam.id);
     setError("");
     setMessage("");
@@ -146,6 +148,7 @@ export default function ManageExamsPage() {
   }
 
   async function unpublishExam(exam: Exam) {
+    setWorkingLabel("Unpublishing examination...");
     setWorkingId(exam.id);
     setError("");
     setMessage("");
@@ -169,6 +172,7 @@ export default function ManageExamsPage() {
 
   async function deleteExam(exam: Exam) {
     if (!window.confirm(`Delete "${exam.title}" and its related examination records? This cannot be undone.`)) return;
+    setWorkingLabel("Deleting examination...");
     setWorkingId(exam.id);
     setError("");
     setMessage("");
@@ -215,7 +219,7 @@ export default function ManageExamsPage() {
               </select>
             </div>
           </div>
-          <ActionProgressBar active={workingId !== null} label="Publishing, unpublishing or deleting examination" />
+          <ActionProgressBar active={workingId !== null} label={workingLabel} />
           {loading ? <p className="py-12 text-center text-slate-400">Loading examinations...</p> : visibleExams.length === 0 ? <p className="py-12 text-center text-slate-400">{exams.length ? "No examinations match your search." : "You have not created any examinations yet."}</p> : (
             <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {visibleExams.map((exam) => (
