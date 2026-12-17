@@ -438,10 +438,11 @@ export default function AdminUsersPage() {
             </p>
           ) : (
             <div className="mt-6 overflow-x-auto">
-              <table className="w-full min-w-[850px] text-left text-sm">
+              <table className="w-full min-w-[1000px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-white/10 text-slate-400">
                     <th className="px-4 py-3 font-medium">User</th>
+                    <th className="px-4 py-3 font-medium">Created By</th>
                     <th className="px-4 py-3 font-medium">Department</th>
                     <th className="px-4 py-3 font-medium">Role</th>
                     <th className="px-4 py-3 font-medium">Status</th>
@@ -460,13 +461,17 @@ export default function AdminUsersPage() {
                         <p className="mt-1 text-xs text-slate-400">
                           {user.email}
                         </p>
-                        <p className="mt-1 text-xs text-slate-500">
+                      </td>
+
+                      <td className="px-4 py-4 text-slate-300">
+                        <p className="font-medium">
                           {user.created_by_user_id === currentUserId
-                            ? "By you"
-                            : user.created_by_name
-                              ? `Created by: ${user.created_by_name} (${user.created_by_role || "User"})`
-                              : "Created during initial setup / creator not recorded"}
+                            ? "You"
+                            : user.created_by_name || "System / Initial Setup"}
                         </p>
+                        {user.created_by_user_id !== currentUserId && user.created_by_role && (
+                          <p className="mt-1 text-xs capitalize text-slate-400">{user.created_by_role}</p>
+                        )}
                       </td>
 
                       <td className="px-4 py-4 text-slate-300">

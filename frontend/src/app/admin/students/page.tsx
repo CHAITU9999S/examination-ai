@@ -13,6 +13,9 @@ interface Student {
   email: string;
   department?: string | null;
   is_active: boolean;
+  created_by_user_id?: number | null;
+  created_by_name?: string | null;
+  created_by_role?: string | null;
 }
 
 export default function StudentManagementPage() {
@@ -150,11 +153,15 @@ export default function StudentManagementPage() {
           </div>
           {loading ? <p className="py-10 text-center text-slate-400">Loading students...</p> : visibleStudents.length === 0 ? <p className="py-10 text-center text-slate-400">No students registered yet.</p> : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[950px] text-left text-sm">
-                <thead><tr className="border-b border-white/10 text-slate-400"><th className="p-3">Name</th><th className="p-3">Email</th><th className="p-3">Department</th><th className="p-3">Status</th><th className="p-3">Student ID</th><th className="p-3">Actions</th></tr></thead>
+              <table className="w-full min-w-[1100px] text-left text-sm">
+                <thead><tr className="border-b border-white/10 text-slate-400"><th className="p-3">Name</th><th className="p-3">Email</th><th className="p-3">Created By</th><th className="p-3">Department</th><th className="p-3">Status</th><th className="p-3">Student ID</th><th className="p-3">Actions</th></tr></thead>
                 <tbody>{visibleStudents.map((student) => <tr key={student.id} className="border-b border-white/5">
                   <td className="p-3 font-medium">{student.full_name}</td>
                   <td className="p-3 text-slate-300">{student.email}</td>
+                  <td className="p-3 text-slate-300">
+                    <p className="font-medium">{student.created_by_name || "System / Initial Setup"}</p>
+                    {student.created_by_role && <p className="mt-1 text-xs capitalize text-slate-400">{student.created_by_role}</p>}
+                  </td>
                   <td className="p-3 text-slate-300">{student.department || "—"}</td>
                   <td className="p-3"><span className={student.is_active ? "text-emerald-300" : "text-amber-300"}>{student.is_active ? "Active" : "Deactivated"}</span></td>
                   <td className="p-3 text-slate-500">{student.id}</td>
