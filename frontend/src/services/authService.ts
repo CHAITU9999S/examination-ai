@@ -18,12 +18,6 @@ export interface LoginCredentials {
   password: string;
 }
 
-export interface StudentRegistrationData {
-  full_name: string;
-  email: string;
-  password: string;
-  department?: string | null;
-}
 
 export interface LoginResponse {
   access_token: string;
@@ -51,20 +45,6 @@ function validateLoginResponse(data: LoginResponse): void {
 }
 
 export const authService = {
-  async registerStudent(
-    registrationData: StudentRegistrationData
-  ): Promise<AuthUser> {
-    return api.post<AuthUser>(
-      "/auth/register",
-      {
-        full_name: registrationData.full_name.trim(),
-        email: registrationData.email.trim(),
-        password: registrationData.password,
-        department: registrationData.department?.trim() || null,
-      },
-      { auth: false }
-    );
-  },
 
   async login(
     credentials: LoginCredentials
