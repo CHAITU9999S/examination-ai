@@ -1,3 +1,4 @@
+# CI refresh: keep the complete validation suite tied to the current production source commit.
 name: Run Tests
 
 on:
