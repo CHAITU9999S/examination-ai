@@ -1,34 +1,17 @@
 from app.models import User
 from app.auth import hash_password
 
-def test_public_registration_is_disabled_for_admin_role(client):
+def test_public_registration_endpoint_is_not_exposed(client):
     response = client.post(
         "/auth/register",
         json={
-            "full_name": "Test Admin",
+            "full_name": "Public Registration",
             "email": "public_registration@test.com",
             "password": "TestPassword123",
-            "role": "admin"
-        }
+        },
     )
 
-    assert response.status_code == 403
-    assert response.json()["detail"] == "Public registration is disabled. Contact an Administrator to create an account."
-
-
-def test_public_registration_is_disabled_for_examiner_role(client):
-    response = client.post(
-        "/auth/register",
-        json={
-            "full_name": "Test Examiner",
-            "email": "public_examiner@test.com",
-            "password": "TestPassword123",
-            "role": "examiner"
-        }
-    )
-
-    assert response.status_code == 403
-    assert response.json()["detail"] == "Public registration is disabled. Contact an Administrator to create an account."
+    assert response.status_code == 404
 
 
 def test_student_cannot_create_examiner(client, db_session):
