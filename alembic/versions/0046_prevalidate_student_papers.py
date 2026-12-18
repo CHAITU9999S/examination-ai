@@ -16,6 +16,7 @@ def upgrade():
     op.add_column("exams", sa.Column("paper_validation_fingerprint", sa.String(length=64), nullable=True))
     op.add_column("exams", sa.Column("paper_validation_at", sa.DateTime(), nullable=True))
     op.add_column("exams", sa.Column("paper_validation_by", sa.Integer(), nullable=True))
+    op.add_column("exam_sessions", sa.Column("question_marks_snapshot", sa.JSON(), nullable=True))
     op.create_foreign_key(
         "fk_exams_paper_validation_by_users",
         "exams",
@@ -27,6 +28,7 @@ def upgrade():
 
 def downgrade():
     op.drop_constraint("fk_exams_paper_validation_by_users", "exams", type_="foreignkey")
+    op.drop_column("exam_sessions", "question_marks_snapshot")
     op.drop_column("exams", "paper_validation_by")
     op.drop_column("exams", "paper_validation_at")
     op.drop_column("exams", "paper_validation_fingerprint")

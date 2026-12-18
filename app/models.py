@@ -496,6 +496,9 @@ class ExamSession(Base):
         nullable=True
     )
 
+    # Hidden per-session mark values are frozen with the generated question paper.
+    question_marks_snapshot = Column(JSON, nullable=True)
+
     student = relationship(
         "User",
         back_populates="exam_sessions"
