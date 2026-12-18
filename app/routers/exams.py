@@ -3125,6 +3125,11 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                         or "identical complete paper" in str(error).casefold()
                     )
                     if not (allow_repeated and is_capacity_exhausted and original_total_marks is not None):
+                        if is_capacity_exhausted:
+                            raise ValueError(
+                                f"Only {len(signatures)} valid distinct paper(s) could be prepared for "
+                                f"{len(student_ids)} assigned student(s). {error}"
+                            ) from error
                         raise
 
                     # Every valid question-ID combination has been used. Reuse
@@ -3170,13 +3175,15 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
 
                     if not repeated:
                         raise ValueError(
-                            "The question pool has no unused question combination, and per-question marks "
-                            "cannot create another distinct paper within the permitted type/difficulty ranges."
+                            f"Only {len(signatures)} valid distinct paper(s) could be prepared for "
+                            f"{len(student_ids)} assigned student(s). The question pool has no unused "
+                            "question combination, and per-question marks cannot create another distinct "
+                            "paper within the permitted type/difficulty ranges."
                         ) from error
                     continue
 
                 generated_papers[assigned_student_id] = list(selected_question_ids)
-                if total_marks_value is None:
+                if total_marks_value is None and original_total_marks is not None:
                     snapshot = make_fallback_snapshot(
                         selected_question_ids,
                         f"{exam.id}:{assigned_student_id}:new",
@@ -3432,6 +3439,7 @@ def validate_exam_question_configuration(
         "distinct_papers_proven": paper_summary["distinct_papers_proven"],
         "paper_capacity_shortfall": max(0, (len(active_student_ids) if exam.randomize_questions is not False else (1 if active_student_ids else 0)) - paper_summary["distinct_papers_proven"]),
         "papers_pre_generated": paper_summary["papers_pre_generated"],
+        "marks_fallback_used": bool(paper_summary.get("marks_fallback_used", False)),
         "message": (
             f"Validated and saved {paper_summary['papers_pre_generated']} student paper(s). "
             f"{paper_summary['assigned_student_count']} active student(s) are assigned; each has a saved paper before publication."

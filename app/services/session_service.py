@@ -739,8 +739,29 @@ def generate_session_question_ids(
         shuffled_optional_ids = list(optional_question_ids)
         tie_breaker.shuffle(shuffled_optional_ids)
 
+        optional_question_by_id = {question.id: question for question in optional_questions}
+
+        def candidate_diversity_score(optional_ids):
+            chosen = list(mandatory_questions) + [
+                optional_question_by_id[question_id] for question_id in optional_ids
+            ]
+            types, difficulties, groups = {}, {}, {}
+            for question in chosen:
+                question_type = _enum_value(question.question_type)
+                difficulty = _enum_value(question.difficulty)
+                types[question_type] = types.get(question_type, 0) + 1
+                difficulties[difficulty] = difficulties.get(difficulty, 0) + 1
+                group = f"{difficulty}|{question_type}"
+                groups[group] = groups.get(group, 0) + 1
+            return (
+                len(types), len(difficulties), len(groups),
+                -max(types.values(), default=0),
+                -max(difficulties.values(), default=0),
+                -max(groups.values(), default=0),
+            )
+
         def effective_mark_cents(question_id):
-            question = next(item for item in optional_questions if item.id == question_id)
+            question = optional_question_by_id[question_id]
             question_type = _enum_value(question.question_type)
             difficulty = _enum_value(question.difficulty)
             group_key = f"{difficulty}|{question_type}"
@@ -886,7 +907,13 @@ def generate_session_question_ids(
                 for count in sorted(projected_histogram, reverse=True)
             )
 
-            score = (-minimum_dissimilarity, position_collisions, exposure_score)
+            diversity_score = candidate_diversity_score(optional_ids)
+            score = (
+                tuple(-value for value in diversity_score),
+                -minimum_dissimilarity,
+                position_collisions,
+                exposure_score,
+            )
             if best_score is None or score < best_score:
                 best_score = score
                 best_candidates = [candidate]
