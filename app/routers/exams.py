@@ -3000,21 +3000,23 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
             continue
 
         snapshot = session_marks_snapshot(student_session, selected_ids)
+        question_set = frozenset(selected_ids)
         signature = _paper_mark_signature(selected_ids, snapshot)
-        if exam.randomize_questions is not False and signature in used_signatures:
+        if exam.randomize_questions is not False and question_set in used_question_sets:
             if session_has_started or published:
                 raise ValueError(
-                    "Two students already have identical question papers with identical marks. "
-                    "A started or published paper cannot be rewritten; unpublish before repairing unstarted papers."
+                    "Two students already have identical question papers. "
+                    "Changing per-question marks cannot make an identical question set a different paper. "
+                    "Unpublish before repairing unstarted papers; started attempts cannot be rewritten."
                 )
-            # Older releases could persist duplicate unstarted papers. Keep the
-            # first valid paper and rebuild only the later duplicate.
+            # Repair legacy duplicate unstarted papers even when their saved
+            # per-question marks differ. Question IDs define paper identity.
             student_session.selected_question_ids = None
             student_session.question_marks_snapshot = None
             continue
 
         used_signatures.add(signature)
-        used_question_sets.add(frozenset(selected_ids))
+        used_question_sets.add(question_set)
         existing_papers.append(list(selected_ids))
         existing_records.append({
             "student_id": student_id,
@@ -3032,7 +3034,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
         return {
             "assigned_student_count": len(student_ids),
             "papers_pre_generated": len(existing_records),
-            "distinct_papers_proven": len(used_signatures),
+            "distinct_papers_proven": len(used_question_sets),
             "marks_fallback_used": any(
                 isinstance(session_by_student.get(student_id).question_marks_snapshot, dict)
                 for student_id in student_ids
@@ -3086,25 +3088,26 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
         finally:
             exam.total_marks = current_total
 
-    def generate_missing_papers(total_marks_value, allow_repeated=False):
+    def generate_missing_papers(
+        total_marks_value,
+        target_student_ids,
+        prior_papers=None,
+        prior_signatures=None,
+        prior_question_sets=None,
+    ):
+        """Generate only new question sets and preserve partial normal allocations."""
         original_total_marks = exam.total_marks
         exam.total_marks = total_marks_value
         try:
             context = prepare_session_question_generation_context(exam, db)
-            # Only preserved papers for active assignees count toward capacity.
-            context["previous_selections"] = list(existing_papers)
+            context["previous_selections"] = list(prior_papers or [])
             generated_papers = {}
             generated_marks = {}
-            paper_records = list(existing_records)
-            signatures = set(used_signatures)
-            local_question_sets = set(used_question_sets)
+            signatures = set(prior_signatures or used_signatures)
+            question_sets = set(prior_question_sets or used_question_sets)
             fallback_used = False
 
-            for assigned_student_id in student_ids:
-                existing_session = session_by_student.get(assigned_student_id)
-                if existing_session is not None and existing_session.selected_question_ids is not None:
-                    continue
-
+            for assigned_student_id in target_student_ids:
                 try:
                     selected_question_ids = generate_session_question_ids(
                         exam=exam,
@@ -3112,137 +3115,137 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                         db=db,
                         generation_context=context,
                     )
-                    if (
-                        exam.randomize_questions is not False
-                        and frozenset(selected_question_ids) in local_question_sets
-                    ):
+                    selected_set = frozenset(selected_question_ids)
+                    if exam.randomize_questions is not False and selected_set in question_sets:
                         raise ValueError(
-                            "The assigned question pool cannot create a different question paper for every student."
+                            "The assigned question pool cannot create a different question paper for every student. "
+                            "Changing marks cannot make an identical question set a different paper."
                         )
-                except ValueError as error:
-                    is_capacity_exhausted = (
-                        "different question paper" in str(error).casefold()
-                        or "identical complete paper" in str(error).casefold()
-                    )
-                    if not (allow_repeated and is_capacity_exhausted and original_total_marks is not None):
-                        if is_capacity_exhausted:
-                            raise ValueError(
-                                f"Only {len(signatures)} valid distinct paper(s) could be prepared for "
-                                f"{len(student_ids)} assigned student(s). {error}"
-                            ) from error
-                        raise
 
-                    # Every valid question-ID combination has been used. Reuse
-                    # one of those combinations only with a new, valid marks
-                    # snapshot. Mandatory questions keep their configured marks.
-                    repeated = False
-                    candidates = sorted(
-                        paper_records,
-                        key=lambda item: (
-                            sum(
-                                1 for record in paper_records
-                                if frozenset(record["question_ids"]) == frozenset(item["question_ids"])
-                            ),
-                            tuple(sorted(item["question_ids"])),
-                        ),
-                    )
-                    for source in candidates:
-                        if not (set(source["question_ids"]) - mandatory_ids):
-                            continue
-                        try:
-                            snapshot = make_fallback_snapshot(
-                                source["question_ids"],
-                                f"{exam.id}:{assigned_student_id}:reused",
-                                excluded_signatures=signatures,
-                            )
-                        except ValueError:
-                            continue
-                        signature = _paper_mark_signature(source["question_ids"], snapshot)
-                        if signature in signatures:
-                            continue
-                        selected_question_ids = list(source["question_ids"])
-                        generated_papers[assigned_student_id] = selected_question_ids
+                    if total_marks_value is None and configured_total_marks is not None:
+                        snapshot = make_fallback_snapshot(
+                            selected_question_ids,
+                            f"{exam.id}:{assigned_student_id}:new",
+                            excluded_signatures=signatures,
+                        )
                         generated_marks[assigned_student_id] = snapshot
-                        paper_records.append({
-                            "student_id": assigned_student_id,
-                            "question_ids": selected_question_ids,
-                            "marks_snapshot": snapshot,
-                        })
-                        signatures.add(signature)
                         fallback_used = True
-                        repeated = True
-                        break
+                    else:
+                        # No configured Total Marks means normal question-bank
+                        # marks apply; it is not a request to invoke fallback.
+                        snapshot = default_marks_snapshot(selected_question_ids)
 
-                    if not repeated:
-                        raise ValueError(
-                            f"Only {len(signatures)} valid distinct paper(s) could be prepared for "
-                            f"{len(student_ids)} assigned student(s). The question pool has no unused "
-                            "question combination, and per-question marks cannot create another distinct "
-                            "paper within the permitted type/difficulty ranges."
-                        ) from error
-                    continue
-
-                generated_papers[assigned_student_id] = list(selected_question_ids)
-                if total_marks_value is None and original_total_marks is not None:
-                    snapshot = make_fallback_snapshot(
-                        selected_question_ids,
-                        f"{exam.id}:{assigned_student_id}:new",
-                        excluded_signatures=signatures,
+                    signature = _paper_mark_signature(selected_question_ids, snapshot)
+                    signatures.add(signature)
+                    question_sets.add(selected_set)
+                    generated_papers[assigned_student_id] = list(selected_question_ids)
+                except ValueError as error:
+                    return (
+                        generated_papers,
+                        signatures,
+                        generated_marks,
+                        fallback_used,
+                        question_sets,
+                        error,
                     )
-                    generated_marks[assigned_student_id] = snapshot
-                    fallback_used = True
-                else:
-                    snapshot = default_marks_snapshot(selected_question_ids)
 
-                signature = _paper_mark_signature(selected_question_ids, snapshot)
-                signatures.add(signature)
-                local_question_sets.add(frozenset(selected_question_ids))
-                paper_records.append({
-                    "student_id": assigned_student_id,
-                    "question_ids": list(selected_question_ids),
-                    "marks_snapshot": snapshot,
-                })
-
-            return generated_papers, signatures, generated_marks, fallback_used
+            return (
+                generated_papers,
+                signatures,
+                generated_marks,
+                fallback_used,
+                question_sets,
+                None,
+            )
         finally:
             exam.total_marks = original_total_marks
 
+    missing_student_ids = [
+        student_id for student_id in student_ids
+        if session_by_student.get(student_id) is None
+        or session_by_student[student_id].selected_question_ids is None
+    ]
+    generated = {}
+    generated_marks = {}
+    final_signatures = set(used_signatures)
+    final_question_sets = set(used_question_sets)
     fallback_marks_used = False
-    try:
-        generated, final_signatures, generated_marks, fallback_marks_used = generate_missing_papers(
+
+    if missing_student_ids:
+        (
+            normal_generated,
+            normal_signatures,
+            normal_marks,
+            _normal_fallback_used,
+            normal_question_sets,
+            normal_error,
+        ) = generate_missing_papers(
             exam.total_marks,
-            allow_repeated=True,
+            missing_student_ids,
+            prior_papers=existing_papers,
+            prior_signatures=used_signatures,
+            prior_question_sets=used_question_sets,
         )
-    except ValueError as error:
-        error_text = str(error).casefold()
-        can_use_marks_fallback = exam.total_marks is not None and any(
-            phrase in error_text for phrase in (
-                "total marks",
-                "maximum marks",
-                "marks must",
-                "cannot create a paper with exactly",
+        generated.update(normal_generated)
+        generated_marks.update(normal_marks)
+        final_signatures = set(normal_signatures)
+        final_question_sets = set(normal_question_sets)
+
+        if normal_error is not None:
+            error_text = str(normal_error).casefold()
+            can_use_marks_fallback = (
+                exam.randomize_questions is not False
+                and configured_total_marks is not None
+                and any(
+                    phrase in error_text for phrase in (
+                        "total marks",
+                        "maximum marks",
+                        "marks must",
+                        "cannot create a paper with exactly",
+                        "cannot supply the required",
+                    )
+                )
             )
-        )
-        if not can_use_marks_fallback:
-            if str(error).startswith("Only "):
-                raise
-            raise ValueError(
-                f"Only {len(used_signatures)} distinct question paper(s) could be prepared for "
-                f"{len(student_ids)} assigned student(s). Add eligible questions or correct the "
-                f"configured question distribution. {error}"
-            ) from error
-        try:
-            generated, final_signatures, generated_marks, fallback_marks_used = generate_missing_papers(
+            if not can_use_marks_fallback:
+                raise ValueError(
+                    f"Only {len(final_question_sets)} distinct question paper(s) could be prepared for "
+                    f"{len(student_ids)} assigned student(s). Add eligible questions or correct the "
+                    f"configured question distribution. {normal_error}"
+                ) from normal_error
+
+            remaining_student_ids = [
+                student_id for student_id in missing_student_ids
+                if student_id not in normal_generated
+            ]
+            normal_prior_papers = existing_papers + [
+                list(question_ids) for question_ids in normal_generated.values()
+            ]
+            (
+                fallback_generated,
+                fallback_signatures,
+                fallback_marks,
+                fallback_used,
+                fallback_question_sets,
+                fallback_error,
+            ) = generate_missing_papers(
                 None,
-                allow_repeated=True,
+                remaining_student_ids,
+                prior_papers=normal_prior_papers,
+                prior_signatures=normal_signatures,
+                prior_question_sets=normal_question_sets,
             )
-            fallback_marks_used = True
-        except ValueError as fallback_error:
-            raise ValueError(
-                f"Only {len(used_signatures)} distinct paper(s) could be prepared even after the "
-                f"per-student marks fallback. Add more eligible questions or adjust the configuration. "
-                f"{fallback_error}"
-            ) from fallback_error
+            generated.update(fallback_generated)
+            generated_marks.update(fallback_marks)
+            final_signatures = set(fallback_signatures)
+            final_question_sets = set(fallback_question_sets)
+            fallback_marks_used = bool(fallback_used)
+
+            if fallback_error is not None:
+                raise ValueError(
+                    f"Only {len(final_question_sets)} distinct question paper(s) could be prepared for "
+                    f"{len(student_ids)} assigned student(s), even after the per-student marks fallback. "
+                    f"Add more eligible questions or adjust the configuration. {fallback_error}"
+                ) from fallback_error
 
     if persist:
         selected_by_student = {}
@@ -3316,7 +3319,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
     return {
         "assigned_student_count": len(student_ids),
         "papers_pre_generated": len(existing_records) + len(generated),
-        "distinct_papers_proven": len(final_signatures),
+        "distinct_papers_proven": len(final_question_sets),
         "marks_fallback_used": fallback_marks_used,
     }
 
