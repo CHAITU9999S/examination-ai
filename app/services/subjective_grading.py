@@ -9,7 +9,7 @@ from datetime import datetime
 from fastapi import HTTPException, status
 from openai import OpenAIError
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models import (
     Answer,
@@ -565,7 +565,9 @@ def auto_generate_ai_suggestions(
 
     from app.models import AIGradingJob
 
-    answers = db.query(Answer).join(
+    answers = db.query(Answer).options(
+        joinedload(Answer.question)
+    ).join(
         QuestionBank,
         QuestionBank.id == Answer.question_id,
     ).filter(
