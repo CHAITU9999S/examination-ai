@@ -2225,6 +2225,47 @@ def update_exam_configuration(
     return {"message": "Examination configuration updated successfully.", "exam_id": exam_id}
 
 
+@router.patch("/{exam_id}/proctoring-settings")
+def update_exam_proctoring_settings(
+    exam_id: int,
+    data: dict = Body(...),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    """Update only proctoring controls before publication and scheduled start."""
+    exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
+    if exam is None:
+        raise HTTPException(status_code=404, detail="Examination not found.")
+    if exam.created_by != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the examination creator can edit proctoring settings.")
+    if exam.published_at is not None:
+        raise HTTPException(status_code=409, detail="Proctoring settings are locked after the examination is published.")
+    scheduled_start = normalize_to_naive_utc(exam.start_time)
+    if scheduled_start is not None and datetime.now(timezone.utc).replace(tzinfo=None) >= scheduled_start:
+        raise HTTPException(status_code=409, detail="Proctoring settings are locked because the scheduled examination start time has been reached.")
+    allowed = {"face_not_detected","multiple_faces","gaze_away","suspicious_movement","tab_switch","window_blur","webcam_error","fullscreen_exit","context_menu_attempt","copy_attempt","cut_attempt","paste_attempt","text_selection_attempt"}
+    limits, enabled = data.get("suspicious_activity_limits", {}), data.get("suspicious_activity_enabled", {})
+    if not isinstance(limits, dict) or set(limits) - allowed or any(isinstance(v,bool) or not isinstance(v,int) or v < 0 or v > 100 for v in limits.values()):
+        raise HTTPException(status_code=422, detail="Suspicious-activity limits must use supported activities and whole numbers from 0 to 100.")
+    if not isinstance(enabled, dict) or set(enabled) - allowed or any(not isinstance(v,bool) for v in enabled.values()):
+        raise HTTPException(status_code=422, detail="Each suspicious-activity setting must be true or false.")
+    active = data.get("proctoring_enabled", exam.proctoring_enabled)
+    sensitivity = data.get("gaze_tracking_sensitivity", exam.gaze_tracking_sensitivity or 0.5)
+    if not isinstance(active,bool) or isinstance(sensitivity,bool) or not isinstance(sensitivity,(int,float)) or not 0 <= float(sensitivity) <= 1:
+        raise HTTPException(status_code=422, detail="Invalid proctoring enabled or gaze sensitivity value.")
+    tab_limit = limits.get("tab_switch", data.get("max_tab_switch_warnings", exam.max_tab_switch_warnings or 3))
+    if isinstance(tab_limit,bool) or not isinstance(tab_limit,int) or tab_limit < 0:
+        raise HTTPException(status_code=422, detail="Maximum tab warnings must be a non-negative whole number.")
+    exam.proctoring_enabled = active
+    exam.gaze_tracking_sensitivity = float(sensitivity)
+    exam.max_tab_switch_warnings = tab_limit
+    exam.suspicious_activity_limits = limits
+    exam.suspicious_activity_enabled = enabled
+    _audit_exam_action(db, current_user.id, "exam_proctoring_settings_updated", {"exam_id": exam_id})
+    db.commit()
+    return {"message": "Proctoring settings updated successfully.", "exam_id": exam_id}
+
+
 @router.get("/{exam_id}/eligible-students")
 def list_eligible_students_for_exam(
     exam_id: int,
