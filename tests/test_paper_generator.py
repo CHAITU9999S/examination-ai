@@ -233,3 +233,17 @@ def test_different_exams_can_have_different_papers():
 
     assert first != second
     
+
+
+def test_papers_for_the_same_exam_keep_the_configured_question_count_equal():
+    question_pool = list(range(1, 81))
+    configured_count = 30
+
+    papers = [
+        generate_paper(question_pool, student_id, 42, configured_count)
+        for student_id in range(100, 120)
+    ]
+
+    assert {len(paper) for paper in papers} == {configured_count}
+    assert all(len(paper) == len(set(paper)) for paper in papers)
+    assert all(set(paper).issubset(set(question_pool)) for paper in papers)
