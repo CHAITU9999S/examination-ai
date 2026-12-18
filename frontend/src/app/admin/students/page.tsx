@@ -85,7 +85,9 @@ export default function StudentManagementPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to update student status.");
       setMessage(`${student.full_name}'s account has been ${nextStatus ? "activated" : "deactivated"}.`);
-      await loadStudents();
+      setStudents((current) => current.map((item) =>
+        item.id === student.id ? { ...item, is_active: nextStatus } : item
+      ));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update student status.");
     } finally {
@@ -111,7 +113,7 @@ export default function StudentManagementPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to delete student.");
       setMessage(data.message || `${student.full_name}'s account was deleted.`);
-      await loadStudents();
+      setStudents((current) => current.filter((item) => item.id !== student.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to delete student.");
     } finally {

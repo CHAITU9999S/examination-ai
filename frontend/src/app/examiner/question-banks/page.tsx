@@ -106,7 +106,12 @@ export default function QuestionBanksPage() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to update question bank.");
-      await loadBanks();
+      setBanks((current) => current.map((item) => item.id === bank.id ? {
+        ...item,
+        name: nextName.trim(),
+        subject: nextSubject.trim() || null,
+        description: nextDescription.trim() || null,
+      } : item));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to update question bank.");
     } finally {
@@ -125,7 +130,6 @@ export default function QuestionBanksPage() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to create question bank.");
       setName(""); setSubject(""); setDescription("");
-      await loadBanks();
       router.push(`/examiner/question-banks/${data.bank_id}`);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to create question bank."); }
     finally { setWorking(false); }
@@ -172,7 +176,10 @@ export default function QuestionBanksPage() {
       });
       setPdfName(""); setPdfFile(null); setShowPdfUpload(false); setUploadProgress(0);
       const fileInput = document.getElementById("examiner-pdf-file") as HTMLInputElement | null; if (fileInput) fileInput.value = "";
-      await loadBanks();
+      const pdfResponse = await fetch(`${API_URL}/question-banks/pdf`, { headers: auth, cache: "no-store" });
+      const pdfData = await pdfResponse.json().catch(() => []);
+      if (!pdfResponse.ok) throw new Error("PDF uploaded, but the refreshed PDF list could not be loaded.");
+      setPdfBanks(Array.isArray(pdfData) ? pdfData : []);
     } catch (e) { setUploadProgress(0); setError(e instanceof Error ? e.message : "Unable to upload PDF."); }
     finally { setWorking(false); }
   }
@@ -197,7 +204,7 @@ export default function QuestionBanksPage() {
       const response = await fetch(API_URL + "/question-banks/pdf/" + id, { method: "DELETE", headers: auth });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to delete PDF.");
-      await loadBanks();
+      setPdfBanks((current) => current.filter((item) => item.id !== id));
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to delete PDF."); }
     finally { setWorkingPdfId(null); }
   }
@@ -212,7 +219,7 @@ export default function QuestionBanksPage() {
       const response = await fetch(`${API_URL}/question-banks/${id}`, { method: "DELETE", headers: auth });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Unable to delete question bank.");
-      await loadBanks();
+      setBanks((current) => current.filter((item) => item.id !== id));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to delete question bank.");
     } finally {

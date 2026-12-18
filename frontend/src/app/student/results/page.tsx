@@ -1,7 +1,7 @@
 "use client";
 import { formatISTDateTime } from "@/lib/utils";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -34,10 +34,18 @@ export default function StudentResultsPage() {
   const [activeCategory, setActiveCategory] = useState<"published" | "pending" | "expired">("published");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const refreshingRef = useRef(false);
   const loadResults = useCallback(async (quiet = false) => {
-    if (!quiet) setLoading(true); setError("");
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
+    if (!quiet) setLoading(true);
+    setError("");
     const token = localStorage.getItem("examguard_access_token");
-    if (!token) { router.replace("/login"); return; }
+    if (!token) {
+      refreshingRef.current = false;
+      router.replace("/login");
+      return;
+    }
     try {
       const headers = { Authorization: "Bearer " + token };
       const [overviewResponse, publishedResponse] = await Promise.all([
@@ -93,7 +101,10 @@ export default function StudentResultsPage() {
         new Date(a.published_at || a.end_time || a.submitted_at || 0).getTime()
       ));
     } catch (err) { setError(err instanceof Error ? err.message : "Unable to load results."); }
-    finally { if (!quiet) setLoading(false); }
+    finally {
+      refreshingRef.current = false;
+      if (!quiet) setLoading(false);
+    }
   }, [router]);
   useEffect(() => { loadResults(); }, [loadResults]);
   useEffect(() => {

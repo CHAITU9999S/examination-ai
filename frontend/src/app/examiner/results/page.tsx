@@ -1,7 +1,7 @@
 "use client";
 import { formatISTDateTime } from "@/lib/utils";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -189,30 +189,48 @@ export default function ExaminerResultsPage() {
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [loadSessions]);
 
+  const facePhotoUrlsRef = useRef<Record<number, string>>({});
   useEffect(() => {
     let cancelled = false;
-    const createdUrls: string[] = [];
     const token = localStorage.getItem("examguard_access_token");
-    if (!token || sessions.length === 0) { setFacePhotoUrls({}); return; }
-    Promise.all(sessions.filter((session) => session.face_photo_url).map(async (session) => {
+    if (!token || sessions.length === 0) {
+      setFacePhotoUrls(facePhotoUrlsRef.current);
+      return;
+    }
+    const missingPhotos = sessions.filter(
+      (session) => session.face_photo_url && !facePhotoUrlsRef.current[session.session_id]
+    );
+    if (missingPhotos.length === 0) {
+      setFacePhotoUrls(facePhotoUrlsRef.current);
+      return;
+    }
+    Promise.all(missingPhotos.map(async (session) => {
       try {
         const response = await fetch(API_URL + session.face_photo_url, {
           headers: { Authorization: "Bearer " + token }, cache: "no-store",
         });
         if (!response.ok) return null;
         const blob = await response.blob();
-        const url = URL.createObjectURL(blob);
-        createdUrls.push(url);
-        return [session.session_id, url] as const;
+        return [session.session_id, URL.createObjectURL(blob)] as const;
       } catch { return null; }
     })).then((items) => {
-      if (cancelled) return;
-      const next: Record<number, string> = {};
-      for (const item of items) if (item) next[item[0]] = item[1];
+      const created = items.filter((item): item is readonly [number, string] => item !== null);
+      if (cancelled) {
+        created.forEach(([, url]) => URL.revokeObjectURL(url));
+        return;
+      }
+      const next = { ...facePhotoUrlsRef.current };
+      for (const [sessionId, url] of created) next[sessionId] = url;
+      facePhotoUrlsRef.current = next;
       setFacePhotoUrls(next);
     });
-    return () => { cancelled = true; createdUrls.forEach((url) => URL.revokeObjectURL(url)); };
+    return () => { cancelled = true; };
   }, [sessions]);
+
+  useEffect(() => () => {
+    Object.values(facePhotoUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+    facePhotoUrlsRef.current = {};
+  }, []);
 
   async function publishResult(sessionId: number) {
     if (!window.confirm("Check the examination-wide publication conditions? All eligible student results will be released together when the conditions are satisfied.")) {
