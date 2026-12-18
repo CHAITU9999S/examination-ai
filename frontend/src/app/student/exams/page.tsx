@@ -137,20 +137,22 @@ export default function StudentExamsPage() {
       }
 
       setExams(examList);
-      const blockResults = await Promise.all(examList.map(async (exam: Exam) => {
-        try {
-          const response = await fetch(API_URL + "/unblock-requests/student/" + exam.id, {
-            headers,
-            cache: "no-store",
-          });
-          if (!response.ok) return null;
-          const block = await response.json();
-          return block.blocked ? [exam.id, block] as const : null;
-        } catch {
-          return null;
-        }
-      }));
-      setBlockedExams(Object.fromEntries(blockResults.filter((entry): entry is readonly [number, StudentBlockDetails] => entry !== null)));
+      const blockParams = new URLSearchParams();
+      examList.forEach((exam: Exam) => blockParams.append("exam_ids", String(exam.id)));
+      const blockResponse = await fetch(
+        API_URL + "/unblock-requests/student?" + blockParams.toString(),
+        { headers, cache: "no-store" },
+      );
+      if (blockResponse.ok) {
+        const blockData = await blockResponse.json().catch(() => ({}));
+        const statuses = blockData.statuses && typeof blockData.statuses === "object" ? blockData.statuses : {};
+        setBlockedExams(Object.fromEntries(
+          Object.entries(statuses).filter(([, value]) => Boolean((value as StudentBlockDetails).blocked))
+            .map(([id, value]) => [Number(id), value as StudentBlockDetails]),
+        ));
+      } else {
+        setBlockedExams({});
+      }
     } catch (err) {
       setError(
         err instanceof Error

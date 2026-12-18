@@ -5,7 +5,7 @@ import os
 
 from openai import OpenAI, OpenAIError
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -44,6 +44,61 @@ def _student_block_payload(request: ExamBlockRequest, exam: Exam, creator: User)
         "unblock_grants_used": None,
         "maximum_unblock_grants": 3,
     }
+
+
+@router.get("/student")
+def get_student_block_statuses(
+    exam_ids: list[int] = Query(default=[]),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return block status for multiple student examinations in a single request."""
+    if current_user.role != "student":
+        raise HTTPException(status_code=403, detail="Only students can check their examination block status.")
+    unique_exam_ids = list(dict.fromkeys(exam_ids))
+    if len(unique_exam_ids) > 500:
+        raise HTTPException(status_code=422, detail="Check no more than 500 examinations at a time.")
+    statuses = {str(exam_id): {"blocked": False, "exam_id": exam_id} for exam_id in unique_exam_ids}
+    if not unique_exam_ids:
+        return {"statuses": statuses}
+
+    rows = db.query(
+        ExamBlockRequest,
+        Exam,
+        User,
+    ).join(
+        Exam,
+        Exam.id == ExamBlockRequest.exam_id,
+    ).join(
+        User,
+        User.id == Exam.created_by,
+    ).filter(
+        ExamBlockRequest.exam_id.in_(unique_exam_ids),
+        ExamBlockRequest.student_id == current_user.id,
+        ExamBlockRequest.status.in_(("pending", "access_denied", "exam_expired")),
+    ).order_by(
+        ExamBlockRequest.created_at.desc(),
+        ExamBlockRequest.id.desc(),
+    ).all()
+    latest_by_exam = {}
+    for request, exam, creator in rows:
+        latest_by_exam.setdefault(exam.id, (request, exam, creator))
+
+    grant_rows = db.query(
+        ExamBlockRequest.exam_id,
+        func.count(ExamBlockRequest.id),
+    ).filter(
+        ExamBlockRequest.exam_id.in_(unique_exam_ids),
+        ExamBlockRequest.student_id == current_user.id,
+        ExamBlockRequest.status == "access_given",
+    ).group_by(ExamBlockRequest.exam_id).all()
+    grants_by_exam = {exam_id: int(count) for exam_id, count in grant_rows}
+
+    for exam_id, (request, exam, creator) in latest_by_exam.items():
+        payload = _student_block_payload(request, exam, creator)
+        payload["unblock_grants_used"] = grants_by_exam.get(exam_id, 0)
+        statuses[str(exam_id)] = payload
+    return {"statuses": statuses}
 
 
 @router.get("/student/{exam_id}")
