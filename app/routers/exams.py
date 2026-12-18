@@ -2950,6 +2950,8 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
         try:
             context = prepare_session_question_generation_context(exam, db)
             context["previous_selections"] = list(prior_papers)
+            if total_marks_value is None and original_total_marks is not None:
+                context["fallback_total_marks"] = float(original_total_marks)
             generated_papers = {}
             generated_keys = set(prior_keys)
             for assigned_student_id in target_student_ids:

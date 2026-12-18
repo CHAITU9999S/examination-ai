@@ -11,7 +11,7 @@ from app.models import (
     QuestionBank,
 )
 from app.services.paper_generator import generate_paper
-from app.services.exam_marks import get_question_maximum_marks
+from app.services.exam_marks import get_question_maximum_marks, get_fallback_question_mark_bounds
 
 
 # ==========================================
@@ -633,6 +633,27 @@ def generate_session_question_ids(
                     mask |= 1 << optional_index[question_id]
             previous_optional_masks.append(mask)
 
+    # In fallback mode, candidate question sets must be capable of carrying
+    # the configured paper total within the allowed type/difficulty mark bands.
+    fallback_total_marks = (
+        generation_context.get("fallback_total_marks")
+        if generation_context is not None else None
+    )
+
+    def fallback_marks_fit(candidate_ids):
+        if fallback_total_marks is None:
+            return True
+        minimum_total = 0.0
+        maximum_total = 0.0
+        for question_id in candidate_ids:
+            question = next((item for item in questions if item.id == question_id), None)
+            if question is None:
+                return False
+            minimum, maximum = get_fallback_question_mark_bounds(question)
+            minimum_total += minimum
+            maximum_total += maximum
+        return minimum_total <= float(fallback_total_marks) <= maximum_total
+
     # With no explicit type/difficulty counts, select the configured total
     # from the complete eligible question pool. Do not invent a balanced
     # distribution: the creator did not request one.
@@ -753,6 +774,8 @@ def generate_session_question_ids(
         for seed_salt in range(attempt_limit if candidate_limit else 0):
             candidate = build_candidate(seed_salt)
             candidate_key = frozenset(candidate)
+            if not fallback_marks_fit(candidate):
+                continue
             if candidate_key in used_papers or candidate_key in sampled_papers:
                 continue
             sampled_papers.add(candidate_key)
@@ -871,6 +894,8 @@ def generate_session_question_ids(
                 continue
             candidate_ids = [question.id for question in mandatory_questions]
             candidate_ids.extend(question.id for question in optional_combination)
+            if not fallback_marks_fit(candidate_ids):
+                continue
             if frozenset(candidate_ids) in used_papers:
                 continue
             random.Random(f"{exam.id}-{student_id}-exhaustive-order").shuffle(candidate_ids)
