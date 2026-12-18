@@ -3063,6 +3063,17 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                         f"Started student attempt {student_id} has no complete saved marks snapshot. "
                         "Its paper was not modified; support review is required before publication."
                     )
+                if any(
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                    or value <= 0
+                    for value in saved_snapshot.values()
+                ):
+                    raise ValueError(
+                        f"Started student attempt {student_id} has an invalid saved marks snapshot. "
+                        "Its paper and marks were preserved."
+                    )
                 if exam.total_marks is not None and not math.isclose(
                     sum(float(value) for value in saved_snapshot.values()),
                     float(exam.total_marks),
@@ -3208,6 +3219,7 @@ def validate_exam_question_configuration(
         "distinct_papers_proven": paper_summary["distinct_papers_proven"],
         "paper_capacity_shortfall": max(0, (len(active_student_ids) if exam.randomize_questions is not False else (1 if active_student_ids else 0)) - paper_summary["distinct_papers_proven"]),
         "papers_pre_generated": paper_summary["papers_pre_generated"],
+        "marks_fallback_used": paper_summary.get("marks_fallback_used", False),
         "message": (
             f"Validated and saved {paper_summary['papers_pre_generated']} student paper(s). "
             f"{paper_summary['assigned_student_count']} active student(s) are assigned; each has a saved paper before publication."
