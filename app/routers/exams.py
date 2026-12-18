@@ -2283,16 +2283,15 @@ def list_eligible_students_for_exam(
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     scheduled_end = normalize_to_naive_utc(exam.end_time)
     assignment_closed = bool(scheduled_end is not None and now >= scheduled_end)
-    assigned_ids = {
-        row[0] for row in db.query(ExamAssignment.student_id).filter(
-            ExamAssignment.exam_id == exam_id,
-            ExamAssignment.is_active.is_(True),
-        ).all()
-    }
     students = db.query(User).filter(
         User.role == UserRole.STUDENT.value,
         User.is_active.is_(True),
         User.is_deleted.is_(False),
+        ~db.query(ExamAssignment.id).filter(
+            ExamAssignment.exam_id == exam_id,
+            ExamAssignment.student_id == User.id,
+            ExamAssignment.is_active.is_(True),
+        ).exists(),
     ).order_by(User.full_name.asc()).all()
     return {
         "assignment_closed": assignment_closed,
@@ -2300,7 +2299,6 @@ def list_eligible_students_for_exam(
         "students": [
             {"id": student.id, "full_name": student.full_name, "email": student.email, "department": student.department}
             for student in students
-            if student.id not in assigned_ids
         ]
     }
 

@@ -174,8 +174,17 @@ export default function ExaminerResultsPage() {
   }, [loadSessions]);
 
   useEffect(() => {
-    const refresh = () => { if (document.visibilityState === "visible") void loadSessions(true); };
-    const timer = window.setInterval(refresh, 5000);
+    let refreshing = false;
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || refreshing) return;
+      refreshing = true;
+      try {
+        await loadSessions(true);
+      } finally {
+        refreshing = false;
+      }
+    };
+    const timer = window.setInterval(() => { void refresh(); }, 15000);
     window.addEventListener("focus", refresh);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [loadSessions]);

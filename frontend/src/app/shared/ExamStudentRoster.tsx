@@ -87,7 +87,13 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
   if(assignmentClosed||(exam?.end_time&&Date.now()>=new Date(exam.end_time).getTime())){setAssignmentClosed(true);setAssignmentMessage("Exam has ended. New students cannot be assigned.");return;}
   if(selectedIds.length===0){setAssignmentMessage("Select at least one student.");return;}
   setSavingLabel("Assigning students...");setSavingStudentId(null);setSaving(true);setAssignmentMessage("");setError("");
-  try{const h=getHeaders();if(!h)return;const response=await fetch(`${API_URL}/exams/${examId}/assignments`,{method:"POST",headers:h,body:JSON.stringify({student_ids:selectedIds})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||"Unable to assign students.");setAssignmentMessage("Selected students were assigned successfully.");setSelectedIds([]);setShowAssign(false);await load();}
+  try{const h=getHeaders();if(!h)return;const response=await fetch(`${API_URL}/exams/${examId}/assignments`,{method:"POST",headers:h,body:JSON.stringify({student_ids:selectedIds})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||"Unable to assign students.");setAssignmentMessage("Selected students were assigned successfully.");
+   const newlyAssigned=eligible.filter(student=>selectedIds.includes(student.id));
+   setStudents(current=>[...current,...newlyAssigned.filter(student=>!current.some(existing=>existing.student_id===student.id)).map(student=>({
+    student_id:student.id,full_name:student.full_name,email:student.email,department:student.department,is_active:true,session_id:null,session_status:null,student_exam_status:exam?.start_time&&Date.now()<Date.parse(exam.start_time)?"schedule_not_started":"not_taken"
+   }))]);
+   setEligible(current=>current.filter(student=>!selectedIds.includes(student.id)));
+   setSelectedIds([]);setShowAssign(false);}
   catch(err){setAssignmentMessage(err instanceof Error?err.message:"Unable to assign students.");}
   finally{setSaving(false);setSavingLabel("Loading...");setSavingStudentId(null);}
  }
@@ -95,7 +101,9 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
   if(exam?.start_time&&Date.now()>=Date.parse(exam.start_time)){setAssignmentMessage("Student access can only be revoked before the scheduled start time.");return;}
   if(!window.confirm(`Revoke ${student.full_name}'s access to this examination? Their attempt history will be kept.`))return;
   setSavingLabel("Revoking student access...");setSavingStudentId(student.student_id);setSaving(true);setAssignmentMessage("");setError("");
-  try{const h=getHeaders();if(!h)return;const response=await fetch(`${API_URL}/exams/${examId}/assignments/${student.student_id}`,{method:"DELETE",headers:h});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||"Unable to revoke student access.");setAssignmentMessage(data.message||"Student access revoked.");await load();}
+  try{const h=getHeaders();if(!h)return;const response=await fetch(`${API_URL}/exams/${examId}/assignments/${student.student_id}`,{method:"DELETE",headers:h});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||"Unable to revoke student access.");setAssignmentMessage(data.message||"Student access revoked.");
+   setStudents(current=>current.map(item=>item.student_id===student.student_id?{...item,is_active:false}:item));
+   setEligible(current=>current.some(item=>item.id===student.student_id)?current:[...current,{id:student.student_id,full_name:student.full_name,email:student.email,department:student.department}].sort((a,b)=>a.full_name.localeCompare(b.full_name)));}
   catch(err){setAssignmentMessage(err instanceof Error?err.message:"Unable to revoke student access.");}
   finally{setSaving(false);setSavingLabel("Loading...");setSavingStudentId(null);}
  }
