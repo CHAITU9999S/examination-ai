@@ -227,14 +227,14 @@ def browse_all_pdf_question_banks(
         ExaminerPDFQuestionBank.id.desc(),
     ).all()
     return [{
-        "id": row.id,
-        "name": row.name,
-        "original_filename": row.original_filename,
-        "created_at": row.created_at,
+        "id": bank_id,
+        "name": bank_name,
+        "original_filename": original_filename,
+        "created_at": created_at,
         "size_bytes": int(size_bytes or 0),
         "created_by": created_by,
         "created_by_name": owner.full_name if owner else "Deleted account",
-    } for row, name, filename, created_at, size_bytes, created_by, owner in rows]
+    } for bank_id, bank_name, original_filename, created_at, size_bytes, created_by, owner in rows]
 
 
 @router.get("/pdf/{pdf_bank_id}/view")
