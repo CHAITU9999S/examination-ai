@@ -297,12 +297,12 @@ async def generate_questions_from_exam_pdfs(
         created_ids = []
         for item in generated:
             if not isinstance(item, dict):
-                raise HTTPException(status_code=502, detail="AI returned an invalid question.")
+                continue
             q_type = str(item.get("question_type") or "")
             difficulty = str(item.get("difficulty") or "").lower()
             normalized_question_text = " ".join(str(item.get("question_text") or "").casefold().split())
             if not normalized_question_text:
-                raise HTTPException(status_code=502, detail="AI returned an empty question.")
+                continue
             if normalized_question_text in existing_question_texts or normalized_question_text in seen_generated_texts:
                 continue
             seen_generated_texts.add(normalized_question_text)

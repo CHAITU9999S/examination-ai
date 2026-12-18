@@ -553,12 +553,11 @@ def generate_session_question_ids(
         ExamSession.selected_question_ids.isnot(None),
     ).all()
 
-    used_papers = {
-        frozenset(selection[0])
-        for selection in previous_selections
-        if isinstance(selection[0], list)
-        and len(selection[0]) == question_count
-    }
+    previous_paper_lists = [
+        selection[0] for selection in previous_selections
+        if isinstance(selection[0], list) and len(selection[0]) == question_count
+    ]
+    used_papers = {frozenset(paper) for paper in previous_paper_lists}
 
     # With no explicit type/difficulty counts, select the configured total
     # from the complete eligible question pool. Do not invent a balanced
@@ -613,7 +612,26 @@ def generate_session_question_ids(
         combined = [question.id for question in mandatory_questions] + optional_ids
         if exam.randomize_questions is not False:
             import random
-            random.Random(f"{exam.id}-{student_id}-{seed_salt}-order").shuffle(combined)
+            best_order = None
+            best_collisions = None
+            # Try permutations of the complete paper. Prefer an ordering where
+            # shared questions occupy different positions from every earlier
+            # student's paper, including common mandatory questions.
+            for order_seed in range(64):
+                ordered = list(combined)
+                random.Random(f"{exam.id}-{student_id}-{seed_salt}-order-{order_seed}").shuffle(ordered)
+                collisions = sum(
+                    1
+                    for previous in previous_paper_lists
+                    for index, question_id in enumerate(ordered)
+                    if index < len(previous) and previous[index] == question_id
+                )
+                if best_collisions is None or collisions < best_collisions:
+                    best_order = ordered
+                    best_collisions = collisions
+                if collisions == 0:
+                    break
+            combined = best_order or combined
         return combined
 
     selected_ids = None
@@ -647,10 +665,6 @@ def generate_session_question_ids(
         # finite set of possible papers during validation or student start.
         attempt_limit = min(10000, max(64, candidate_limit * 20))
         sampled_papers = set()
-        previous_paper_lists = [
-            selection[0] for selection in previous_selections
-            if isinstance(selection[0], list) and len(selection[0]) == question_count
-        ]
         previous_optional_sets = [
             set(paper) - mandatory_ids for paper in previous_paper_lists
         ]

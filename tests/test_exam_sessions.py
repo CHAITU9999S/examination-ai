@@ -1402,6 +1402,7 @@ def test_mandatory_questions_are_common_to_all_randomized_student_papers(db_sess
 
     assert questions[1].id in papers[0] and questions[1].id in papers[1]
     assert set(papers[0]) != set(papers[1])
+    assert papers[0].index(questions[1].id) != papers[1].index(questions[1].id)
 
 
 def test_randomized_papers_balance_question_reuse_without_position_bias(db_session):

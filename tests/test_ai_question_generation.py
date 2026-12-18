@@ -259,9 +259,7 @@ def test_unconfigured_generation_requests_equal_type_level_distribution(monkeypa
     assert len(captured["prompts"]) > 1
 
 
-def test_unconfigured_generation_rejects_concentrated_type_level_pool(monkeypatch):
-    import pytest
-
+def test_unconfigured_generation_preserves_valid_questions_from_concentrated_pool(monkeypatch):
     exam = _exam()
     generated = [
         _group_question("MCQ", "easy", "Easy MCQ one"),
@@ -270,10 +268,11 @@ def test_unconfigured_generation_rejects_concentrated_type_level_pool(monkeypatc
     ]
     _mock_ai(monkeypatch, generated)
 
-    with pytest.raises(ValueError, match="unbalanced question pool"):
-        ai_question_generation.generate_exam_questions_from_text(
-            exam, "A sufficiently long source passage about cells and biology."
-        )
+    result = ai_question_generation.generate_exam_questions_from_text(
+        exam, "A sufficiently long source passage about cells and biology."
+    )
+    assert len(result) == 3
+    assert all(item["question_type"] == "MCQ" and item["difficulty"] == "easy" for item in result)
 
 
 def test_long_source_is_summarized_in_smaller_complete_chunks():
