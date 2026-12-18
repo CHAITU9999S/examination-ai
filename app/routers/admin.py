@@ -630,6 +630,73 @@ def _delete_exam_and_history(db: Session, exam_id: int) -> None:
                 db.delete(question)
 
 
+def _delete_exams_and_history(db: Session, exam_ids: list[int]) -> None:
+    """Delete several unretained examinations and their history in one batch."""
+    unique_exam_ids = list(set(exam_ids))
+    if not unique_exam_ids:
+        return
+    question_ids = {
+        row[0] for row in db.query(ExamQuestion.question_id).filter(
+            ExamQuestion.exam_id.in_(unique_exam_ids)
+        ).distinct().all()
+    }
+    session_ids = [
+        row[0] for row in db.query(ExamSession.id).filter(
+            ExamSession.exam_id.in_(unique_exam_ids)
+        ).all()
+    ]
+    _delete_session_history(db, session_ids)
+    db.query(ExamAssignment).filter(
+        ExamAssignment.exam_id.in_(unique_exam_ids)
+    ).delete(synchronize_session=False)
+    db.query(ExamConfigurationRevision).filter(
+        ExamConfigurationRevision.exam_id.in_(unique_exam_ids)
+    ).delete(synchronize_session=False)
+    db.query(ExamQuestionMarksRevision).filter(
+        ExamQuestionMarksRevision.exam_id.in_(unique_exam_ids)
+    ).delete(synchronize_session=False)
+    db.query(ExamQuestion).filter(
+        ExamQuestion.exam_id.in_(unique_exam_ids)
+    ).delete(synchronize_session=False)
+    db.query(Exam).filter(
+        Exam.id.in_(unique_exam_ids)
+    ).delete(synchronize_session=False)
+
+    candidate_questions = db.query(QuestionBank).filter(
+        QuestionBank.id.in_(question_ids or {-1}),
+        QuestionBank.created_by.is_(None),
+    ).all()
+    candidate_ids = {question.id for question in candidate_questions}
+    still_assigned_ids = {
+        row[0] for row in db.query(ExamQuestion.question_id).filter(
+            ExamQuestion.question_id.in_(candidate_ids or {-1})
+        ).distinct().all()
+    }
+    answered_ids = {
+        row[0] for row in db.query(Answer.question_id).filter(
+            Answer.question_id.in_(candidate_ids or {-1})
+        ).distinct().all()
+    }
+    collection_ids = {
+        row[0] for row in db.query(QuestionCollectionItem.question_id).filter(
+            QuestionCollectionItem.question_id.in_(candidate_ids or {-1})
+        ).distinct().all()
+    }
+    source_ids = {
+        row[0] for row in db.query(QuestionBank.source_question_id).filter(
+            QuestionBank.source_question_id.in_(candidate_ids or {-1})
+        ).distinct().all()
+    }
+    removable_ids = candidate_ids - still_assigned_ids - answered_ids - collection_ids - source_ids
+    if removable_ids:
+        db.query(Option).filter(
+            Option.question_id.in_(removable_ids)
+        ).delete(synchronize_session=False)
+        for question in candidate_questions:
+            if question.id in removable_ids:
+                db.delete(question)
+
+
 def _anonymize_deleted_account(user: User) -> None:
     user.full_name = f"Deleted {user.role.title()} #{user.id}"
     user.email = f"deleted-user-{user.id}@deleted.invalid"
@@ -729,7 +796,9 @@ def _delete_account_preserving_history(
                     retained_exam_ids.append(exam_id)
                 else:
                     deleted_exam_ids.append(exam_id)
-                    _delete_exam_and_history(db, exam_id)
+
+            if deleted_exam_ids:
+                _delete_exams_and_history(db, deleted_exam_ids)
 
             # The retained examinations are now historical, not scheduled.
             if retained_exam_ids:
