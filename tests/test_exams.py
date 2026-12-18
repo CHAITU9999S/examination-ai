@@ -3850,3 +3850,102 @@ def test_random_papers_reuse_question_ids_only_after_capacity_is_exhausted_and_v
         assert sum(session.question_marks_snapshot.values()) == 6
         assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
 
+
+
+def test_all_distinct_question_combinations_are_used_before_reusing_a_paper_with_new_marks(client, db_session):
+    creator = create_user(db_session, "examiner", "paper_all_combos_before_marks_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"paper_all_combos_before_marks_student_{index}@test.com")
+        for index in range(4)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Use Every Question Combination First",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=3,
+        total_marks=8,
+        randomize_questions=True,
+        selection_rules={
+            "mandatory_questions_enabled": True,
+            "mandatory_question_count": 1,
+            "marks_mode": "total",
+        },
+        start_time=start.replace(tzinfo=None),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    mandatory = QuestionBank(
+        question_text="Mandatory common question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="medium",
+        marks=2,
+        created_by=creator.id,
+    )
+    optional_questions = [
+        QuestionBank(
+            question_text=f"Optional question {index}",
+            question_type="short_answer",
+            subject="Science",
+            difficulty="medium",
+            marks=4,
+            created_by=creator.id,
+        )
+        for index in range(3)
+    ]
+    db_session.add_all([exam, mandatory, *optional_questions])
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=mandatory.id,
+        question_order=1,
+        is_mandatory=True,
+    ))
+    for index, question in enumerate(optional_questions, start=2):
+        db_session.add(ExamQuestion(
+            exam_id=exam.id,
+            question_id=question.id,
+            question_order=index,
+            is_mandatory=False,
+        ))
+    for student in students:
+        db_session.add(ExamAssignment(
+            exam_id=exam.id,
+            student_id=student.id,
+            assigned_by=creator.id,
+            is_active=True,
+        ))
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+
+    assert validation.status_code == 200, validation.json()
+    payload = validation.json()
+    assert payload["valid"] is True, payload
+    assert payload["papers_pre_generated"] == 4
+    assert payload["distinct_papers_proven"] == 4
+    assert payload["marks_fallback_used"] is True
+
+    sessions = db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id
+    ).order_by(ExamSession.student_id.asc()).all()
+    assert len(sessions) == 4
+    paper_sets = [frozenset(session.selected_question_ids) for session in sessions]
+    assert len(set(paper_sets)) == 3
+    for session in sessions:
+        snapshot = session.question_marks_snapshot
+        assert snapshot[str(mandatory.id)] == 2
+        assert sum(snapshot.values()) == 8
+        assert all(2 <= snapshot[str(question.id)] <= 4 for question in optional_questions if str(question.id) in snapshot)
+
+    repeated_set = next(paper_set for paper_set in set(paper_sets) if paper_sets.count(paper_set) == 2)
+    repeated_sessions = [
+        session for session in sessions
+        if frozenset(session.selected_question_ids) == repeated_set
+    ]
+    assert repeated_sessions[0].question_marks_snapshot != repeated_sessions[1].question_marks_snapshot
+
