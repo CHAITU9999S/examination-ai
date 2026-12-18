@@ -3442,7 +3442,6 @@ def validate_exam_question_configuration(
         "distinct_papers_proven": paper_summary["distinct_papers_proven"],
         "paper_capacity_shortfall": max(0, (len(active_student_ids) if exam.randomize_questions is not False else (1 if active_student_ids else 0)) - paper_summary["distinct_papers_proven"]),
         "papers_pre_generated": paper_summary["papers_pre_generated"],
-        "marks_fallback_used": bool(paper_summary.get("marks_fallback_used", False)),
         "message": (
             f"Validated and saved {paper_summary['papers_pre_generated']} student paper(s). "
             f"{paper_summary['assigned_student_count']} active student(s) are assigned; each has a saved paper before publication."
