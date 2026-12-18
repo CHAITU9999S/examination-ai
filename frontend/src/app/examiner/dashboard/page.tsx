@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authService } from "@/services/authService";
+import WelcomeGreeting from "@/components/WelcomeGreeting";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -201,7 +202,7 @@ export default function ExaminerDashboardPage() {
         </section>
 
         <section className="mb-10 rounded-xl border border-white/10 bg-slate-900/60 px-5 py-4">
-          <p className="text-sm font-semibold text-slate-200">Signed in as {examiner?.full_name || "Examiner"}</p>
+          <WelcomeGreeting role="Examiner" name={examiner?.full_name || "Examiner"} />
           {examiner?.department && (
             <p className="eg-workspace-subtitle">Department: {examiner.department}</p>
           )}

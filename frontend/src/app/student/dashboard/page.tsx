@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatISTDateTime } from "@/lib/utils";
 import { authService } from "@/services/authService";
+import WelcomeGreeting from "@/components/WelcomeGreeting";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TWELVE_HOURS = 12 * 60 * 60 * 1000;
@@ -208,7 +209,7 @@ export default function StudentDashboardPage() {
           <section className="eg-workspace-hero">
             <p className="eg-role-kicker">CANDIDATE WORKSPACE</p>
             <h1 className="eg-workspace-title">Examination desk</h1>
-            <p className="eg-workspace-subtitle">Welcome, {student?.full_name || "Candidate"}. Review your examination schedule, enter available assessments, and track published outcomes.</p>
+            <WelcomeGreeting role="Student" name={student?.full_name || "Candidate"} />
             {student && <div className="mt-5 rounded-xl border border-white/10 bg-slate-900/65 p-5"><p className="font-semibold">{student.full_name}</p><p className="mt-1 text-sm text-slate-400">{student.email}</p><p className="mt-1 text-xs capitalize text-blue-400">{student.role}</p></div>}
           </section>
           {error && <div role="alert" className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-4 text-sm text-red-300">{error}</div>}

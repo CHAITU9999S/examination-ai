@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { authService } from "@/services/authService";
+import WelcomeGreeting from "@/components/WelcomeGreeting";
 
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -242,7 +243,7 @@ export default function AdminDashboardPage() {
         <section className="eg-workspace-hero mb-10">
           <p className="eg-role-kicker">INSTITUTIONAL ADMINISTRATION</p>
           <h1 className="eg-workspace-title">Platform oversight</h1>
-          <p className="eg-workspace-subtitle">Welcome, {user?.full_name || "Administrator"}. Oversee institutional accounts, examination operations, security controls, and platform-wide activity.</p>
+          <WelcomeGreeting role="Admin" name={user?.full_name || "Administrator"} />
         </section>
 
         {error && (

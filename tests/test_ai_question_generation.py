@@ -287,3 +287,46 @@ def test_long_source_is_summarized_in_smaller_complete_chunks():
     assert len(calls) >= 2
     assert all(len(call) <= 30050 for call in calls)
     assert "Preserved source section." in summary
+
+
+
+def test_semantic_duplicate_review_removes_same_meaning_but_keeps_related_topic_questions():
+    questions = [
+        {"question_text": "What is the purpose of a primary key?", "expected_answer": "Uniquely identifies each row.", "question_type": "MCQ"},
+        {"question_text": "Why is a primary key used in a relational database?", "expected_answer": "Uniquely identifies each row.", "question_type": "short_answer"},
+        {"question_text": "What is a foreign key used for?", "expected_answer": "It references a key in another table.", "question_type": "MCQ"},
+    ]
+    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({"duplicate_generated_indices": [1]})))])
+    class Completions:
+        @staticmethod
+        def create(**kwargs):
+            return response
+    client = SimpleNamespace(chat=SimpleNamespace(completions=Completions()))
+
+    result = ai_question_generation._remove_semantic_duplicates(client, "test-model", questions)
+
+    assert [item["question_text"] for item in result] == [
+        "What is the purpose of a primary key?",
+        "What is a foreign key used for?",
+    ]
+
+
+def test_semantic_duplicate_review_compares_generated_questions_with_existing_pool():
+    questions = [
+        {"question_text": "Why do we use a primary key?", "expected_answer": "Uniquely identifies each row.", "question_type": "MCQ"},
+        {"question_text": "What is a foreign key?", "expected_answer": "References a key in another table.", "question_type": "MCQ"},
+    ]
+    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({"duplicate_generated_indices": [0]})))])
+    class Completions:
+        @staticmethod
+        def create(**kwargs):
+            assert "What is the purpose of a primary key?" in kwargs["messages"][-1]["content"]
+            return response
+    client = SimpleNamespace(chat=SimpleNamespace(completions=Completions()))
+
+    result = ai_question_generation._remove_semantic_duplicates(
+        client, "test-model", questions,
+        [{"question_text": "What is the purpose of a primary key?", "expected_answer": "Uniquely identifies each row."}],
+    )
+
+    assert [item["question_text"] for item in result] == ["What is a foreign key?"]

@@ -175,7 +175,78 @@ PDF SOURCE:
     return accepted
 
 
-def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_selected: int = 0) -> list[dict]:
+def _remove_semantic_duplicates(client, model: str, questions: list[dict], existing_questions: list[dict] | None = None) -> list[dict]:
+    """Remove only questions that test the same thing and expect the same answer."""
+    if not questions:
+        return questions
+
+    existing = []
+    for item in (existing_questions or [])[:300]:
+        if not isinstance(item, dict):
+            continue
+        question_text = str(item.get("question_text") or "").strip()
+        if question_text:
+            existing.append({
+                "question": question_text[:500],
+                "expected_answer": str(item.get("expected_answer") or item.get("model_answer_text") or "")[:400],
+                "type": str(item.get("question_type") or ""),
+            })
+
+    generated = [{
+        "index": index,
+        "question": str(item.get("question_text") or "")[:500],
+        "expected_answer": str(item.get("expected_answer") or item.get("model_answer_text") or "")[:400],
+        "type": str(item.get("question_type") or ""),
+    } for index, item in enumerate(questions)]
+
+    prompt = f"""
+Identify only true semantic duplicates among the generated examination questions, including duplicates of existing questions.
+A generated question is a duplicate ONLY when it asks essentially the same question / requires the same central response as another generated or existing question, even if the wording is paraphrased or rearranged. Use both question meaning and expected answer.
+- Same subject, chapter, concept, keyword, or topic is NOT enough to call something a duplicate.
+- Accept questions about the same topic when they ask for different information, use a different task, test a different skill, or require a materially different answer.
+- Reject paraphrases that ask the same thing and expect essentially the same answer.
+- Do not reject merely because two questions share words or answer facts.
+- When uncertain, keep both questions rather than deleting a valid question.
+- If two generated questions duplicate each other, keep the earlier index and mark only the later one as duplicate.
+- Return JSON only: {{"duplicate_generated_indices": [integer, ...]}}. Indexes refer only to the generated list.
+
+EXISTING QUESTIONS:
+{json.dumps(existing, ensure_ascii=False)}
+
+GENERATED QUESTIONS:
+{json.dumps(generated, ensure_ascii=False)}
+"""
+    try:
+        response = client.chat.completions.create(
+            model=model,
+            temperature=0,
+            max_tokens=3000,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": "You are a conservative semantic duplicate reviewer for examination questions. Preserve valid questions; remove only questions with the same underlying task and expected answer."},
+                {"role": "user", "content": prompt},
+            ],
+        )
+        result = json.loads(response.choices[0].message.content or "{}")
+        duplicate_indices = result.get("duplicate_generated_indices", [])
+        if not isinstance(duplicate_indices, list):
+            return questions
+        duplicates = {
+            index for index in duplicate_indices
+            if isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(questions)
+        }
+        return [item for index, item in enumerate(questions) if index not in duplicates]
+    except Exception:
+        # A review outage must not discard otherwise valid generated content.
+        return questions
+
+
+def generate_exam_questions_from_text(
+    exam,
+    source_text: str,
+    mandatory_already_selected: int = 0,
+    existing_questions: list[dict] | None = None,
+) -> list[dict]:
     if not get_ai_api_key(allow_openai_fallback=True):
         raise RuntimeError("AI question generation is not configured. Add MENTORS_API_KEY or OPENAI_API_KEY to the backend environment.")
 
@@ -320,7 +391,7 @@ For MCQ, provide 4 options and one correct_option_index.
 For multi_select, provide 4 or more options and a non-empty correct_option_indices array.
 For short_answer and long_answer, provide expected_answer and model_answer_text; options may be an empty array.
 For image_upload, describe the image/task the student must submit in question_text and provide an expected_answer description.
-Do not create questions requiring facts absent from the PDF. Do not repeat questions. Keep wording clear and unambiguous.
+Do not create questions requiring facts absent from the PDF. Do not create semantic duplicates: a paraphrase that asks the same thing and expects essentially the same answer is a duplicate even when wording differs. Questions about the same topic are allowed when they ask different things or require materially different answers. Compare meaning and expected answer, not just shared topic or keywords. Keep wording clear and unambiguous.
 All answer keys must be supported by the PDF. Do not include explanations outside the JSON.
 If the source genuinely does not support a question in a requested group, do not invent facts or unrelated questions; return only source-supported questions and leave the group shortfall visible.
 PDF TEXT:
@@ -396,6 +467,7 @@ PDF TEXT:
         accepted_texts.add(normalized_text)
         filtered_questions.append(item)
     questions = filtered_questions
+    questions = _remove_semantic_duplicates(client, model, questions, existing_questions)
 
     # For an explicit mandatory count, the application—not the model—enforces
     # the exact requested number. For an automatic count, retain the model's

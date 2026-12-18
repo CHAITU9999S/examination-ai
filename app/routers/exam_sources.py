@@ -252,12 +252,24 @@ async def generate_questions_from_exam_pdfs(
         )
         existing = db.query(ExamQuestion).filter(ExamQuestion.exam_id == exam_id).all()
         existing_ids = {row.question_id for row in existing}
+        existing_question_rows = db.query(QuestionBank).filter(
+            QuestionBank.id.in_(list(existing_ids) or [-1])
+        ).all()
+        existing_semantic_questions = [
+            {
+                "question_text": row.question_text,
+                "question_type": row.question_type,
+                "expected_answer": row.expected_answer,
+                "model_answer_text": row.model_answer_text,
+            }
+            for row in existing_question_rows
+        ]
         manual_mandatory_rows = [row for row in existing if row.is_mandatory]
         manual_mandatory_count = len(manual_mandatory_rows)
         selection_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
         try:
             generated = await asyncio.to_thread(
-                generate_exam_questions_from_text, exam, combined_text, manual_mandatory_count
+                generate_exam_questions_from_text, exam, combined_text, manual_mandatory_count, existing_semantic_questions
             )
         except RuntimeError as error:
             raise HTTPException(status_code=503, detail=str(error))
@@ -289,9 +301,7 @@ async def generate_questions_from_exam_pdfs(
         )
         existing_question_texts = {
             " ".join((row.question_text or "").casefold().split())
-            for row in db.query(QuestionBank.question_text).filter(
-                QuestionBank.id.in_(list(existing_ids) or [-1])
-            ).all()
+            for row in existing_question_rows
         }
         seen_generated_texts = set()
         created_ids = []
