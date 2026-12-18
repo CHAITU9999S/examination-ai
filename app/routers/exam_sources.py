@@ -304,45 +304,42 @@ async def generate_questions_from_exam_pdfs(
             if not normalized_question_text:
                 raise HTTPException(status_code=502, detail="AI returned an empty question.")
             if normalized_question_text in existing_question_texts or normalized_question_text in seen_generated_texts:
-                raise HTTPException(
-                    status_code=422,
-                    detail="AI generated a duplicate question. No questions were saved; retry generation with a different PDF source.",
-                )
+                continue
             seen_generated_texts.add(normalized_question_text)
             if q_type not in ALLOWED_TYPES or difficulty not in ALLOWED_DIFFICULTIES:
-                raise HTTPException(status_code=502, detail="AI returned an unsupported question type or difficulty.")
+                continue
             group_key = f"{difficulty}|{q_type}"
             if allowed_groups is not None and group_key not in allowed_groups:
-                raise HTTPException(status_code=502, detail="AI returned a question outside the examination's configured type/difficulty groups.")
+                continue
             if allowed_difficulty and difficulty != allowed_difficulty:
-                raise HTTPException(status_code=502, detail="AI returned a question outside the configured difficulty.")
+                continue
             if isinstance(rules.get("difficulty_counts"), dict) and difficulty not in rules["difficulty_counts"]:
-                raise HTTPException(status_code=502, detail="AI returned a question outside the configured difficulty distribution.")
+                continue
             if isinstance(rules.get("question_type_counts"), dict) and q_type not in rules["question_type_counts"]:
-                raise HTTPException(status_code=502, detail="AI returned a question outside the configured question-type distribution.")
+                continue
             if rules.get("marks_mode") == "question_groups" and group_key not in (rules.get("marks_by_group") or {}):
-                raise HTTPException(status_code=502, detail="AI returned a question without configured marks for its type/difficulty group.")
+                continue
             raw_options = item.get("options") if isinstance(item.get("options"), list) else []
             if any(not isinstance(option, str) or not option.strip() for option in raw_options):
-                raise HTTPException(status_code=502, detail="AI returned invalid answer options.")
+                continue
             options = [option.strip() for option in raw_options]
             marks_by_group = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
             try:
                 marks = float(marks_by_group.get(group_key, item.get("marks", 1)))
             except (TypeError, ValueError):
-                raise HTTPException(status_code=502, detail="AI returned invalid question marks.")
+                continue
             # Preserve type/difficulty-based marks. A flat total-mark override
             # would erase the difference between simple and complex questions.
             ai_marked_mandatory = bool(item.get("is_mandatory"))
             if q_type in {"short_answer", "long_answer", "image_upload"} and not str(item.get("expected_answer") or item.get("model_answer_text") or "").strip():
-                raise HTTPException(status_code=502, detail="AI did not provide an expected answer for a generated subjective question.")
+                continue
             try:
                 validate_question(
                     q_type, item.get("question_text"), marks, options,
                     0.0, item.get("correct_option_index"), item.get("correct_option_indices"),
                 )
-            except ValueError as error:
-                raise HTTPException(status_code=502, detail=f"AI generated an invalid question: {error}")
+            except ValueError:
+                continue
             question = QuestionBank(
                 question_text=str(item.get("question_text") or "").strip(),
                 question_type=q_type,
@@ -365,8 +362,9 @@ async def generate_questions_from_exam_pdfs(
             is_mandatory = mandatory_enabled and ai_marked_mandatory
             if is_mandatory:
                 if mandatory_requested is not None and mandatory_created >= mandatory_remaining:
-                    raise HTTPException(status_code=502, detail="AI marked more mandatory questions than the remaining required count.")
-                mandatory_created += 1
+                    is_mandatory = False
+                else:
+                    mandatory_created += 1
             db.add(ExamQuestion(
                 exam_id=exam.id,
                 question_id=question.id,

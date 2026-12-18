@@ -107,6 +107,74 @@ def _group_targets_from_margins(difficulty_counts: dict, type_counts: dict) -> d
     return targets
 
 
+
+def _retry_missing_group_questions(client, model: str, source_text: str, targets: dict[str, int], initial: list[dict], marks_instruction: str) -> list[dict]:
+    """Keep valid generated questions and retry only missing type/difficulty quotas."""
+    accepted = []
+    counts = {key: 0 for key in targets}
+    seen_texts = set()
+
+    def add_if_needed(item):
+        if not isinstance(item, dict):
+            return False
+        question_type = str(item.get("question_type") or "").strip()
+        difficulty = str(item.get("difficulty") or "").strip().lower()
+        group_key = f"{difficulty}|{question_type}"
+        question_text = " ".join(str(item.get("question_text") or "").casefold().split())
+        if group_key not in targets or counts[group_key] >= int(targets[group_key]) or not question_text:
+            return False
+        if question_text in seen_texts:
+            return False
+        item["is_mandatory"] = item.get("is_mandatory") if isinstance(item.get("is_mandatory"), bool) else False
+        accepted.append(item)
+        counts[group_key] += 1
+        seen_texts.add(question_text)
+        return True
+
+    for item in initial:
+        add_if_needed(item)
+
+    # Retry only the short groups. Keep earlier valid questions even if later
+    # model responses are incomplete, malformed, duplicated, or misclassified.
+    for _ in range(3):
+        missing = {key: int(target) - counts[key] for key, target in targets.items() if counts[key] < int(target)}
+        if not missing:
+            break
+        missing_total = sum(missing.values())
+        prompt = f"""
+Generate ONLY the missing examination questions listed below from the supplied PDF source.
+Generate exactly these remaining counts by type and difficulty: {json.dumps(missing)}.
+Do not substitute a different type or difficulty. Each question must be distinct, relevant to the examination subject, and factually supported by the source.
+{marks_instruction}
+Return one JSON object containing a "questions" array. Each question must contain:
+question_text, question_type, difficulty, marks, expected_answer, model_answer_text, tags, options, correct_option_index, correct_option_indices, is_mandatory.
+For MCQ use four options and one correct_option_index. For multi_select use at least four options and a non-empty correct_option_indices array. For subjective questions include an expected answer and use an empty options array.
+Do not repeat any question. Do not invent facts. Return only JSON.
+Missing question count: {missing_total}.
+PDF SOURCE:
+{source_text}
+"""
+        try:
+            response = client.chat.completions.create(
+                model=model,
+                temperature=0.2,
+                max_tokens=16000,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": "You are an expert examination question setter. Follow every requested group count exactly and never invent facts."},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+            payload = json.loads(response.choices[0].message.content or "{}")
+        except (TypeError, json.JSONDecodeError, Exception):
+            continue
+        batch = payload.get("questions") if isinstance(payload, dict) else None
+        if isinstance(batch, list):
+            for item in batch:
+                add_if_needed(item)
+    return accepted
+
+
 def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_selected: int = 0) -> list[dict]:
     if not get_ai_api_key(allow_openai_fallback=True):
         raise RuntimeError("AI question generation is not configured. Add MENTORS_API_KEY or OPENAI_API_KEY to the backend environment.")
@@ -270,20 +338,19 @@ PDF TEXT:
         content = response.choices[0].message.content or "{}"
         try:
             payload = json.loads(content)
-        except (TypeError, json.JSONDecodeError) as error:
-            raise ValueError(
-                f"AI question generation batch {batch_index + 1} returned incomplete or invalid JSON. "
-                "Try again with a smaller source PDF or fewer questions per batch."
-            ) from error
-        batch_questions = payload.get("questions")
-        if not isinstance(batch_questions, list):
-            raise ValueError("The AI returned an invalid question list. Upload another PDF or add questions manually.")
-        generated_questions.extend(batch_questions[:batch_count])
+        except (TypeError, json.JSONDecodeError):
+            payload = {}
+        batch_questions = payload.get("questions") if isinstance(payload, dict) else None
+        if isinstance(batch_questions, list):
+            generated_questions.extend(batch_questions[:batch_count])
 
-    questions = generated_questions
+    generated_questions = _retry_missing_group_questions(
+        client, model, source_text, generation_group_targets, generated_questions, marks_instruction
+    )
+    questions = [item for item in generated_questions if isinstance(item, dict)]
     for item in questions:
-        if not isinstance(item, dict) or not isinstance(item.get("is_mandatory"), bool):
-            raise ValueError("AI returned an invalid mandatory-question selection. Please generate the questions again.")
+        if not isinstance(item.get("is_mandatory"), bool):
+            item["is_mandatory"] = False
         question_type = str(item.get("question_type") or "").strip()
         if question_type == "MCQ":
             item.pop("correct_option_indices", None)
@@ -306,75 +373,42 @@ PDF TEXT:
         elif question_type in AI_QUESTION_MARKS and difficulty in AI_QUESTION_MARKS[question_type]:
             item["marks"] = float(AI_QUESTION_MARKS[question_type][difficulty])
 
-    if target_groups is not None:
-        actual_groups = {}
-        for item in questions:
-            key = f'{str(item.get("difficulty") or "").lower()}|{str(item.get("question_type") or "")}'
-            actual_groups[key] = actual_groups.get(key, 0) + 1
-        mismatches = {
-            key: {"required": count, "generated": actual_groups.get(key, 0)}
-            for key, count in target_groups.items()
-            if actual_groups.get(key, 0) != count
-        }
-        unexpected = {key: count for key, count in actual_groups.items() if key not in target_groups and count}
-        if mismatches or unexpected or len(questions) != pool_count:
-            raise ValueError(
-                "AI did not generate the exact question type and difficulty counts configured for this examination. "
-                "Please generate again or add the missing eligible questions from the Question Bank."
-            )
-    elif target_difficulty_counts is not None and target_type_counts is not None:
-        actual_difficulties = {key: 0 for key in target_difficulty_counts}
-        actual_types = {key: 0 for key in target_type_counts}
-        for item in questions:
-            difficulty = str(item.get("difficulty") or "").lower()
-            question_type = str(item.get("question_type") or "")
-            if difficulty in actual_difficulties:
-                actual_difficulties[difficulty] += 1
-            if question_type in actual_types:
-                actual_types[question_type] += 1
-        if actual_difficulties != target_difficulty_counts or actual_types != target_type_counts or len(questions) != pool_count:
-            raise ValueError(
-                "AI did not generate the exact question-type and difficulty distributions configured for this examination. "
-                "Please generate again or add the missing eligible questions from the Question Bank."
-            )
-    else:
-        if questions:
-            selected_difficulty = str(rules["difficulty"]).lower() if rules.get("difficulty") else None
-            if marks_mode == "question_groups" and marks_by_group:
-                eligible_groups = [
-                    key for key, value in marks_by_group.items()
-                    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
-                ]
-            else:
-                eligible_groups = [
-                    f"{difficulty}|{question_type}"
-                    for difficulty in difficulty_names
-                    if selected_difficulty is None or difficulty == selected_difficulty
-                    for question_type in type_names
-                ]
-            actual_groups = {key: 0 for key in eligible_groups}
-            for item in questions:
-                difficulty = str(item.get("difficulty") or "").lower()
-                question_type = str(item.get("question_type") or "")
-                key = f"{difficulty}|{question_type}"
-                if key not in actual_groups:
-                    raise ValueError("AI generated a question outside the examination's eligible type/difficulty combinations.")
-                actual_groups[key] += 1
-            if max(actual_groups.values()) - min(actual_groups.values()) > 1:
-                raise ValueError(
-                    "AI generated an unbalanced question pool. Please generate again so eligible "
-                    "question type and difficulty combinations have equal or approximately equal counts."
-                )
+    # Keep only eligible, non-duplicate questions and never exceed a group's target.
+    filtered_questions = []
+    accepted_counts = {key: 0 for key in generation_group_targets}
+    accepted_texts = set()
+    for item in questions:
+        question_type = str(item.get("question_type") or "").strip()
+        difficulty = str(item.get("difficulty") or "").strip().lower()
+        group_key = f"{difficulty}|{question_type}"
+        normalized_text = " ".join(str(item.get("question_text") or "").casefold().split())
+        if group_key not in generation_group_targets or not normalized_text:
+            continue
+        if accepted_counts[group_key] >= int(generation_group_targets[group_key]):
+            continue
+        if normalized_text in accepted_texts:
+            continue
+        accepted_counts[group_key] += 1
+        accepted_texts.add(normalized_text)
+        filtered_questions.append(item)
+    questions = filtered_questions
 
-    generated_mandatory_count = sum(1 for item in questions if item["is_mandatory"])
-    if mandatory_enabled:
-        if mandatory_requested is not None and generated_mandatory_count > mandatory_remaining:
-            raise ValueError("AI selected more mandatory questions than the examiner requested.")
-        if mandatory_requested is None:
-            remaining_capacity = max(0, int(exam.total_questions or 0) - int(mandatory_already_selected or 0))
-            if generated_mandatory_count > remaining_capacity:
-                raise ValueError("AI selected more mandatory questions than the remaining paper capacity.")
-    else:
+    # For an explicit mandatory count, the application—not the model—enforces
+    # the exact requested number. For an automatic count, retain the model's
+    # choices but never exceed the remaining paper capacity.
+    if not mandatory_enabled:
         for item in questions:
             item["is_mandatory"] = False
+    elif mandatory_requested is not None:
+        for index, item in enumerate(questions):
+            item["is_mandatory"] = index < int(mandatory_remaining or 0)
+    else:
+        mandatory_left = max(0, int(exam.total_questions or 0) - int(mandatory_already_selected or 0))
+        mandatory_seen = 0
+        for item in questions:
+            requested_flag = bool(item.get("is_mandatory"))
+            item["is_mandatory"] = requested_flag and mandatory_seen < mandatory_left
+            if item["is_mandatory"]:
+                mandatory_seen += 1
+
     return questions

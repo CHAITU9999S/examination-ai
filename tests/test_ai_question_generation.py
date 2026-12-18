@@ -152,8 +152,7 @@ def test_generation_requires_exact_configured_type_difficulty_group_counts(monke
     assert sum(item["question_type"] == "short_answer" and item["difficulty"] == "hard" for item in result) == 2
 
 
-def test_generation_rejects_wrong_type_difficulty_group_counts(monkeypatch):
-    import pytest
+def test_wrong_group_questions_are_ignored_and_valid_partial_output_is_preserved(monkeypatch):
     exam = _exam()
     exam.total_questions = 2
     exam.selection_rules = {"group_counts": {"easy|MCQ": 1, "hard|short_answer": 1}}
@@ -164,8 +163,10 @@ def test_generation_rejects_wrong_type_difficulty_group_counts(monkeypatch):
         _group_question("short_answer", "medium", "Wrong level two"),
     ]
     _mock_ai(monkeypatch, generated)
-    with pytest.raises(ValueError, match="exact question type and difficulty counts"):
-        ai_question_generation.generate_exam_questions_from_text(exam, "A sufficiently long source passage about cells and biology.")
+    result = ai_question_generation.generate_exam_questions_from_text(exam, "A sufficiently long source passage about cells and biology.")
+    assert len(result) == 1
+    assert result[0]["question_type"] == "MCQ"
+    assert result[0]["difficulty"] == "easy"
 
 
 def test_generation_enforces_legacy_type_and_difficulty_distributions(monkeypatch):

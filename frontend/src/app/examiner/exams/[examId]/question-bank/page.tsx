@@ -162,6 +162,12 @@ export default function ExamQuestionBankPage() {
       const requestedView = new URLSearchParams(window.location.search).get("view");
       const validViews = ["questions", "create-question", "assignments"];
       setActiveView(validViews.includes(requestedView || "") ? requestedView as "questions" | "create-question" | "assignments" : "edit");
+      const remaining = Number(new URLSearchParams(window.location.search).get("manualAddRemaining") || 0);
+      setManualAddRemaining(Number.isInteger(remaining) && remaining > 0 ? remaining : 0);
+      const requestedType = new URLSearchParams(window.location.search).get("questionType");
+      const requestedDifficulty = new URLSearchParams(window.location.search).get("difficulty");
+      if (configQuestionTypes.includes(requestedType as QuestionType)) setQuestionType(requestedType as QuestionType);
+      if (configDifficulties.includes(requestedDifficulty as Difficulty)) setDifficulty(requestedDifficulty as Difficulty);
     };
     syncView();
     window.addEventListener("popstate", syncView);
@@ -172,16 +178,39 @@ export default function ExamQuestionBankPage() {
     const url = new URL(window.location.href);
     if (view === "edit") url.searchParams.delete("view");
     else url.searchParams.set("view", view);
+    if (view !== "create-question") {
+      url.searchParams.delete("manualAddRemaining");
+      url.searchParams.delete("questionType");
+      url.searchParams.delete("difficulty");
+      setManualAddRemaining(0);
+    }
     const nextUrl = url.pathname + url.search + url.hash;
     if (view === "edit") window.history.replaceState({ examEditView: view }, "", nextUrl);
     else window.history.pushState({ examEditView: view }, "", nextUrl);
+  }
+
+  function navigateToManualAdd(suggestion: { missing_count: number; question_type?: string | null; difficulty?: string | null }) {
+    const count = Math.max(1, Number(suggestion.missing_count) || 1);
+    setManualAddRemaining(count);
+    if (configQuestionTypes.includes(suggestion.question_type as QuestionType)) setQuestionType(suggestion.question_type as QuestionType);
+    if (configDifficulties.includes(suggestion.difficulty as Difficulty)) setDifficulty(suggestion.difficulty as Difficulty);
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", "create-question");
+    url.searchParams.set("manualAddRemaining", String(count));
+    if (suggestion.question_type) url.searchParams.set("questionType", suggestion.question_type);
+    else url.searchParams.delete("questionType");
+    if (suggestion.difficulty) url.searchParams.set("difficulty", suggestion.difficulty);
+    else url.searchParams.delete("difficulty");
+    window.history.pushState({ examEditView: "create-question" }, "", url.pathname + url.search + url.hash);
+    setActiveView("create-question");
   }
   const [error, setError] = useState("");
   const [sectionFeedback, setSectionFeedback] = useState<Record<string, { error?: string; message?: string }>>({});
   const setSectionError = (section: string, error: string) => setSectionFeedback((current) => ({ ...current, [section]: { error } }));
   const setSectionMessage = (section: string, message: string) => setSectionFeedback((current) => ({ ...current, [section]: { message } }));
   const clearSectionFeedback = (section: string) => setSectionFeedback((current) => ({ ...current, [section]: {} }));
-  const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[]; solutionIssueIndexes: number[] } | null>(null);
+  const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[]; solutionIssueIndexes: number[]; manualAddSuggestions: { missing_count: number; question_type?: string | null; difficulty?: string | null; label: string }[] } | null>(null);
+  const [manualAddRemaining, setManualAddRemaining] = useState(0);
   const [configurationSolution, setConfigurationSolution] = useState<{ issueIndex: number; explanation: string; aiReview: { analysis: string; checks: string[]; available?: boolean } | null; changes: string[]; totalQuestions: number; totalMarks: number | null; selectionRules: Record<string, unknown> } | null>(null);
 
   const getHeaders = useCallback(() => {
@@ -398,9 +427,19 @@ export default function ExamQuestionBankPage() {
       setTags("");
       setOptions(["", "", "", ""]);
       setPromptImage(null);
-      setSectionMessage("question", "Question added to this examination bank.");
       await loadAll();
-      navigateToView("questions");
+      if (manualAddRemaining > 1) {
+        const remaining = manualAddRemaining - 1;
+        setManualAddRemaining(remaining);
+        const url = new URL(window.location.href);
+        url.searchParams.set("manualAddRemaining", String(remaining));
+        window.history.replaceState({ examEditView: "create-question" }, "", url.pathname + url.search + url.hash);
+        setSectionMessage("question", `Question added. Please add ${remaining} more question(s) to complete this suggested correction.`);
+      } else {
+        setManualAddRemaining(0);
+        setSectionMessage("question", "Question added to this examination bank.");
+        navigateToView("questions");
+      }
     } catch (err) {
       setSectionError("question", err instanceof Error ? err.message : "Unable to add question.");
     } finally {
@@ -740,8 +779,19 @@ export default function ExamQuestionBankPage() {
       });
       setConfigurationSolution(null);
       setValidationResult(null);
-      setSectionMessage("validation", "The approved solution was applied. Validate the paper again to confirm the updated configuration.");
       await loadAll();
+      const validation = await request(`/exams/${examId}/validate-configuration`);
+      setValidationResult({
+        valid: Boolean(validation.valid),
+        message: validation.message || "Paper validation completed.",
+        issues: Array.isArray(validation.issues) ? validation.issues : [],
+        suggestions: Array.isArray(validation.suggestions) ? validation.suggestions : [],
+        solutionIssueIndexes: Array.isArray(validation.solution_issue_indexes) ? validation.solution_issue_indexes : [],
+        manualAddSuggestions: Array.isArray(validation.manual_add_suggestions) ? validation.manual_add_suggestions : [],
+      });
+      setSectionMessage("validation", validation.valid
+        ? "The solution was applied and the examination paper now passes validation."
+        : "The solution was applied. Additional corrections are still required.");
     } catch (err) {
       setSectionError("validation", err instanceof Error ? err.message : "Unable to apply the configuration solution.");
     } finally {
@@ -760,6 +810,7 @@ export default function ExamQuestionBankPage() {
         issues: Array.isArray(data.issues) ? data.issues : [],
         suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
         solutionIssueIndexes: Array.isArray(data.solution_issue_indexes) ? data.solution_issue_indexes : [],
+        manualAddSuggestions: Array.isArray(data.manual_add_suggestions) ? data.manual_add_suggestions : [],
       });
     } catch (err) {
       setSectionError("validation", err instanceof Error ? err.message : "Unable to validate the question paper.");
@@ -1067,6 +1118,7 @@ export default function ExamQuestionBankPage() {
         <section className={cardClass}>
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Add a New Question</h2><button type="button" onClick={() => navigateToView("edit")} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/5">← Back to Examination Form</button></div>
           <ActionProgressBar active={working && workingSection === "question"} label="Saving new question" />
+          {manualAddRemaining > 0 && <div className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-3 text-sm text-cyan-100">Suggested correction: add {manualAddRemaining} more question(s) to complete the validation requirement. The selected type and difficulty are prefilled when specified.</div>}
           <form onSubmit={addQuestion} className="mt-3 space-y-3">
             <textarea required value={questionText} onChange={(e) => setQuestionText(e.target.value)} placeholder="Write the question..." rows={2} className={fieldClass} />
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1221,13 +1273,24 @@ export default function ExamQuestionBankPage() {
                 <ul className="mt-2 space-y-2">{validationResult.issues.map((issue, index) => (
                   <li key={index} className="rounded-lg border border-white/10 bg-slate-800/50 p-3">
                     <p>{issue}</p>
-                    {validationResult.solutionIssueIndexes.includes(index) && <button type="button" onClick={() => void generateConfigurationSolution(index)} disabled={working} className="mt-2 rounded-lg border border-cyan-500/40 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50">Generate solution for this issue</button>}
+                    {validationResult.solutionIssueIndexes.includes(index) && <button type="button" onClick={() => void generateConfigurationSolution(index)} disabled={working} className="mt-2 rounded-lg border border-cyan-500/40 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50">Generate Solution</button>}
                   </li>
                 ))}</ul>
               </div>}
               {validationResult.suggestions.length > 0 && <div className="mt-3">
                 <h3 className="font-semibold">Suggested improvements</h3>
                 <ul className="mt-2 list-disc space-y-1 pl-5">{validationResult.suggestions.map((suggestion, index) => <li key={index}>{suggestion}</li>)}</ul>
+              </div>}
+              {validationResult.manualAddSuggestions.length > 0 && <div className="mt-3 rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-3">
+                <h3 className="font-semibold text-cyan-200">Quick manual correction</h3>
+                <p className="mt-1 text-xs text-slate-400">Add the missing questions directly. The question form will guide you through the required number.</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {validationResult.manualAddSuggestions.map((suggestion, index) => (
+                    <button key={index} type="button" onClick={() => navigateToManualAdd(suggestion)} disabled={working || !examConfig?.can_edit} className="rounded-lg border border-cyan-500/40 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/10 disabled:opacity-50">
+                      {suggestion.label || `Add ${suggestion.missing_count} question(s)`}
+                    </button>
+                  ))}
+                </div>
               </div>}
               {!validationResult.valid && <p className="mt-3 text-xs text-amber-200/80">Generating a solution does not change your examination. Review the proposed changes and choose Apply Solution to save them.</p>}
             </div>

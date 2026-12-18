@@ -640,29 +640,59 @@ def generate_session_question_ids(
         tie_breaker = random.Random(f"{exam.id}-{student_id}-balanced-paper")
         best_score = None
         best_candidates = []
-        attempts = 10000
+        best_minimum_dissimilarity = -1.0
         available_unique_papers = max(0, total_combinations - len(used_papers))
         candidate_limit = min(256, available_unique_papers)
+        # Avoid spending thousands of attempts trying to rediscover a small
+        # finite set of possible papers during validation or student start.
+        attempt_limit = min(10000, max(64, candidate_limit * 20))
         sampled_papers = set()
+        previous_paper_lists = [
+            selection[0] for selection in previous_selections
+            if isinstance(selection[0], list) and len(selection[0]) == question_count
+        ]
+        previous_optional_sets = [
+            set(paper) - mandatory_ids for paper in previous_paper_lists
+        ]
 
-        for seed_salt in range(attempts if candidate_limit else 0):
+        for seed_salt in range(attempt_limit if candidate_limit else 0):
             candidate = build_candidate(seed_salt)
             candidate_key = frozenset(candidate)
             if candidate_key in used_papers or candidate_key in sampled_papers:
                 continue
             sampled_papers.add(candidate_key)
 
-            candidate_optional_ids = [
-                question_id for question_id in candidate
-                if question_id in usage_counts
-            ]
+            candidate_optional_set = set(candidate) - mandatory_ids
+            if previous_optional_sets and remaining_count:
+                minimum_dissimilarity = min(
+                    1.0 - (len(candidate_optional_set.intersection(previous_set)) / remaining_count)
+                    for previous_set in previous_optional_sets
+                )
+            else:
+                minimum_dissimilarity = 1.0
+
+            # Shared questions should not occupy the same position in another
+            # student's paper. This includes mandatory questions, whose
+            # presence is fixed but whose order can still vary.
+            position_collisions = sum(
+                1
+                for previous in previous_paper_lists
+                for index, question_id in enumerate(candidate)
+                if index < len(previous) and previous[index] == question_id
+            )
+
+            candidate_optional_ids = [question_id for question_id in candidate if question_id in usage_counts]
             projected_counts = dict(usage_counts)
             for question_id in candidate_optional_ids:
                 projected_counts[question_id] += 1
+            exposure_score = tuple(sorted(projected_counts.values(), reverse=True))
 
-            score = tuple(sorted(projected_counts.values(), reverse=True))
+            # Maximise the minimum dissimilarity against every previous paper
+            # first, then vary positions, then balance question exposure.
+            score = (-minimum_dissimilarity, position_collisions, exposure_score)
             if best_score is None or score < best_score:
                 best_score = score
+                best_minimum_dissimilarity = minimum_dissimilarity
                 best_candidates = [candidate]
             elif score == best_score:
                 best_candidates.append(candidate)
@@ -670,7 +700,7 @@ def generate_session_question_ids(
             if len(sampled_papers) >= candidate_limit:
                 break
 
-        if best_candidates:
+        if best_candidates and best_minimum_dissimilarity >= 0.5:
             selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
 
     if selected_ids is None:
