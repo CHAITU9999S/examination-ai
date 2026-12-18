@@ -1348,6 +1348,9 @@ def list_exam_questions(
     assignments = db.query(
         ExamQuestion,
         QuestionBank,
+        (QuestionBank.question_image_data.isnot(None) | QuestionBank.question_image_path.isnot(None)).label("question_image_available"),
+    ).options(
+        defer(QuestionBank.question_image_data)
     ).join(
         QuestionBank,
         QuestionBank.id == ExamQuestion.question_id,
@@ -1357,6 +1360,13 @@ def list_exam_questions(
         ExamQuestion.question_order.asc(),
         ExamQuestion.id.asc(),
     ).all()
+    question_ids = [question.id for assignment, question, image_available in assignments]
+    option_rows = db.query(Option).filter(
+        Option.question_id.in_(question_ids or [-1])
+    ).order_by(Option.question_id.asc(), Option.id.asc()).all()
+    options_by_question = {}
+    for option in option_rows:
+        options_by_question.setdefault(option.question_id, []).append(option)
     creator = db.query(User).filter(User.id == exam.created_by).first()
 
     return {
@@ -1391,13 +1401,11 @@ def list_exam_questions(
                         "option_text": option.option_text,
                         "is_correct": bool(option.is_correct),
                     }
-                    for option in question.options
+                    for option in options_by_question.get(question.id, [])
                 ],
-                "question_image_available": bool(
-                    question.question_image_path or question.question_image_data
-                ),
+                "question_image_available": bool(question_image_available),
             }
-            for assignment, question in assignments
+            for assignment, question, question_image_available in assignments
         ],
     }
 
