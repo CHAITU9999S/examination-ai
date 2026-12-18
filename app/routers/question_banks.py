@@ -422,9 +422,17 @@ def list_bank_questions(
         QuestionCollectionItem.id
     ).all()
 
+    question_ids = [question.id for _, question in rows]
+    option_rows = db.query(Option).filter(
+        Option.question_id.in_(question_ids or [-1])
+    ).order_by(Option.question_id.asc(), Option.id.asc()).all()
+    options_by_question = {}
+    for option in option_rows:
+        options_by_question.setdefault(option.question_id, []).append(option)
+
     result = []
     for item, question in rows:
-        options = db.query(Option).filter(Option.question_id == question.id).order_by(Option.id).all()
+        options = options_by_question.get(question.id, [])
         result.append({
             "id": question.id,
             "source_question_id": question.source_question_id,

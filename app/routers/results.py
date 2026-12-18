@@ -483,12 +483,17 @@ def get_my_ended_exam_paper(
     )
     creator = db.query(User).filter(User.id == exam.created_by).first()
     assigner = db.query(User).filter(User.id == assignment.assigned_by).first()
+    option_rows = db.query(Option).filter(
+        Option.question_id.in_(selected_ids or [-1])
+    ).order_by(Option.question_id.asc(), Option.id.asc()).all()
+    options_by_question = {}
+    for option in option_rows:
+        options_by_question.setdefault(option.question_id, []).append(option)
+
     paper = []
     for question_id in selected_ids:
         question = question_map[question_id]
-        options = db.query(Option).filter(
-            Option.question_id == question_id
-        ).order_by(Option.id).all()
+        options = options_by_question.get(question_id, [])
         answer = answer_map.get(question_id)
         selected_option_texts = []
         if answer is not None and getattr(question.question_type, "value", question.question_type) in {"MCQ", "multi_select"}:
@@ -632,12 +637,17 @@ def get_admin_student_assigned_paper(
     ).order_by(ProctorEvent.created_at.asc(), ProctorEvent.id.asc()).all()
     pause_report = build_pause_report(session, pause_events)
 
+    option_rows = db.query(Option).filter(
+        Option.question_id.in_(selected_ids or [-1])
+    ).order_by(Option.question_id.asc(), Option.id.asc()).all()
+    options_by_question = {}
+    for option in option_rows:
+        options_by_question.setdefault(option.question_id, []).append(option)
+
     paper = []
     for order, question_id in enumerate(selected_ids, start=1):
         question = question_map[question_id]
-        options = db.query(Option).filter(
-            Option.question_id == question_id,
-        ).order_by(Option.id).all()
+        options = options_by_question.get(question_id, [])
         answer = answer_map.get(question_id)
         selected_option_texts = []
         if answer is not None and getattr(question.question_type, "value", question.question_type) in {"MCQ", "multi_select"}:

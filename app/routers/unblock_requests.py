@@ -8,7 +8,7 @@ from openai import OpenAI, OpenAIError
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.database import get_db
 from app.dependencies import get_current_user
@@ -137,23 +137,58 @@ def list_unblock_requests(
 ):
     if current_user.role not in ("admin", "examiner"):
         raise HTTPException(status_code=403, detail="Only Admins and Examiners can review unblock requests.")
-    query = db.query(ExamBlockRequest).join(Exam, Exam.id == ExamBlockRequest.exam_id)
+    creator_account = aliased(User)
+    query = db.query(
+        ExamBlockRequest, Exam, User, creator_account
+    ).join(
+        Exam, Exam.id == ExamBlockRequest.exam_id
+    ).join(
+        User, User.id == ExamBlockRequest.student_id
+    ).outerjoin(
+        creator_account, creator_account.id == Exam.created_by
+    )
     if current_user.role == "examiner":
         query = query.filter(Exam.created_by == current_user.id)
-    requests = query.order_by(ExamBlockRequest.created_at.desc(), ExamBlockRequest.id.desc()).all()
-    response = []
-    for item in requests:
-        exam = item.exam
-        student = item.student
-        creator = exam.examiner
-        grants = db.query(func.count(ExamBlockRequest.id)).filter(
-            ExamBlockRequest.exam_id == item.exam_id,
-            ExamBlockRequest.student_id == item.student_id,
+    requests = query.order_by(
+        ExamBlockRequest.created_at.desc(), ExamBlockRequest.id.desc()
+    ).all()
+
+    request_pairs = {(item.exam_id, item.student_id) for item, _, _, _ in requests}
+    grants_by_pair = {}
+    if request_pairs:
+        grant_rows = db.query(
+            ExamBlockRequest.exam_id,
+            ExamBlockRequest.student_id,
+            func.count(ExamBlockRequest.id),
+        ).filter(
             ExamBlockRequest.status == "access_given",
-        ).scalar() or 0
-        events = db.query(ProctorEvent).filter(
-            ProctorEvent.session_id == item.session_id,
-        ).order_by(ProctorEvent.created_at.asc(), ProctorEvent.id.asc()).all()
+            ExamBlockRequest.exam_id.in_({exam_id for exam_id, _ in request_pairs}),
+            ExamBlockRequest.student_id.in_({student_id for _, student_id in request_pairs}),
+        ).group_by(
+            ExamBlockRequest.exam_id, ExamBlockRequest.student_id
+        ).all()
+        grants_by_pair = {
+            (exam_id, student_id): int(count)
+            for exam_id, student_id, count in grant_rows
+        }
+
+    session_ids = {item.session_id for item, _, _, _ in requests if item.session_id is not None}
+    events_by_session = {}
+    if session_ids:
+        event_rows = db.query(ProctorEvent).filter(
+            ProctorEvent.session_id.in_(session_ids)
+        ).order_by(
+            ProctorEvent.session_id.asc(),
+            ProctorEvent.created_at.asc(),
+            ProctorEvent.id.asc(),
+        ).all()
+        for event in event_rows:
+            events_by_session.setdefault(event.session_id, []).append(event)
+
+    response = []
+    for item, exam, student, creator in requests:
+        grants = grants_by_pair.get((item.exam_id, item.student_id), 0)
+        events = events_by_session.get(item.session_id, [])
         response.append({
             "id": item.id,
             "exam_id": exam.id,
