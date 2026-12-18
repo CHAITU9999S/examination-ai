@@ -1404,6 +1404,51 @@ def test_randomized_exam_rejects_an_identical_paper_when_all_combinations_are_us
         raise AssertionError("The system must not assign an identical complete paper to another student.")
 
 
+
+def test_randomized_exam_with_only_mandatory_questions_cannot_duplicate_identical_papers(db_session):
+    exam = Exam(
+        title="Only Mandatory Paper",
+        subject="General Knowledge",
+        duration_minutes=30,
+        total_questions=1,
+        randomize_questions=True,
+        selection_rules={"mandatory_questions_enabled": True, "mandatory_question_count": 1},
+        created_by=None,
+    )
+    db_session.add(exam)
+    db_session.flush()
+    question = QuestionBank(
+        question_text="The only mandatory question",
+        question_type="MCQ",
+        subject="General Knowledge",
+        difficulty="easy",
+        marks=1,
+        negative_marks=0,
+    )
+    db_session.add(question)
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=question.id,
+        question_order=1,
+        is_mandatory=True,
+    ))
+    db_session.commit()
+
+    first_student = create_student(db_session, email="mandatory-only-first@test.com")
+    first_session = create_active_session(db_session, exam, first_student)
+    first_paper = get_or_create_session_question_ids(first_session, exam, db_session)
+    assert first_paper == [question.id]
+
+    second_student = create_student(db_session, email="mandatory-only-second@test.com")
+    second_session = create_active_session(db_session, exam, second_student)
+    try:
+        get_or_create_session_question_ids(second_session, exam, db_session)
+    except ValueError as error:
+        assert "non-mandatory question" in str(error)
+    else:
+        raise AssertionError("An identical all-mandatory paper must not be assigned to another student.")
+
 def test_mandatory_questions_are_common_to_all_randomized_student_papers(db_session):
     exam = Exam(
         title="Common Mandatory Question",

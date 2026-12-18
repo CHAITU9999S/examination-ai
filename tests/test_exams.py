@@ -2110,6 +2110,17 @@ def test_marks_fallback_is_used_only_for_papers_without_a_normal_marks_combinati
         db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
     for student in students:
         db_session.add(ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True))
+    # A started paper must remain untouched while unstarted students use the
+    # remaining normal-mark combinations and then the per-paper fallback.
+    db_session.add(ExamSession(
+        exam_id=exam.id,
+        student_id=students[0].id,
+        started_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        status="submitted",
+        selected_question_ids=[questions[0].id, questions[2].id],
+        question_marks_snapshot={str(questions[0].id): 1.0, str(questions[2].id): 9.0},
+        visited_question_ids=[],
+    ))
     db_session.commit()
 
     validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
@@ -2131,6 +2142,11 @@ def test_marks_fallback_is_used_only_for_papers_without_a_normal_marks_combinati
             fallback_mark_papers.append(session)
     assert len(normal_mark_papers) == 2
     assert len(fallback_mark_papers) == 1
+    started_session = next(session for session in sessions if session.student_id == students[0].id)
+    assert started_session.question_marks_snapshot == {
+        str(questions[0].id): 1.0,
+        str(questions[2].id): 9.0,
+    }
 
 def test_validation_blocks_publication_when_distinct_papers_are_insufficient(client, db_session):
     creator = create_user(db_session, "examiner", "paper_capacity_creator@test.com")
