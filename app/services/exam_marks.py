@@ -51,12 +51,16 @@ def get_fallback_question_mark_bounds(question):
     return bounds
 
 
-def allocate_fallback_question_marks(exam, questions, proposed_marks=None):
-    """Allocate exact per-paper marks within type/level bounds.
+def allocate_fallback_question_marks(
+    exam,
+    questions,
+    proposed_marks=None,
+    variation_seed=None,
+    fixed_marks=None,
+):
+    """Allocate exact per-paper marks within type/level bounds, optionally varying the allocation."""
+    import random
 
-    A validated AI proposal may be used. If it is unavailable or invalid, a
-    deterministic weighted allocation guarantees the configured total.
-    """
     if exam.total_marks is None:
         raise ValueError("A configured Total Marks value is required for fallback allocation.")
     target = float(exam.total_marks)
@@ -64,24 +68,55 @@ def allocate_fallback_question_marks(exam, questions, proposed_marks=None):
     if target_cents <= 0 or not math.isclose(target_cents / 100, target, rel_tol=0, abs_tol=0.0001):
         raise ValueError("Total Marks must be positive and have at most two decimal places.")
 
+    fixed_marks = fixed_marks if isinstance(fixed_marks, dict) else {}
     allocations = {}
     capacities = {}
     weights = {}
     bounds_by_key = {}
+    rng = random.Random(str(variation_seed)) if variation_seed is not None else None
+
     for question in questions:
         q_type = getattr(question.question_type, "value", question.question_type)
         difficulty = getattr(question.difficulty, "value", question.difficulty)
         minimum, maximum = get_fallback_question_mark_bounds(question)
         key = str(question.id)
         bounds_by_key[key] = (minimum, maximum)
-        allocations[key] = int(minimum * 100)
-        capacities[key] = int((maximum - minimum) * 100)
-        type_weight = {"MCQ": 1.0, "multi_select": 1.3, "short_answer": 1.6, "long_answer": 2.2, "image_upload": 1.8}.get(q_type, 1.0)
-        difficulty_weight = {"easy": 1.0, "medium": 1.5, "hard": 2.0}.get(difficulty, 1.0)
-        weights[key] = type_weight * difficulty_weight
+        if key in fixed_marks:
+            fixed_value = fixed_marks[key]
+            if (
+                isinstance(fixed_value, bool)
+                or not isinstance(fixed_value, (int, float))
+                or not math.isfinite(fixed_value)
+            ):
+                raise ValueError(f"Fixed maximum marks for question {question.id} are invalid.")
+            fixed_cents = round(float(fixed_value) * 100)
+            if (
+                not math.isclose(fixed_cents / 100, float(fixed_value), rel_tol=0, abs_tol=0.0001)
+                or fixed_cents < minimum * 100
+                or fixed_cents > maximum * 100
+            ):
+                raise ValueError(
+                    f"Mandatory question {question.id} has marks outside the permitted range for its type and difficulty."
+                )
+            allocations[key] = fixed_cents
+            capacities[key] = 0
+        else:
+            allocations[key] = int(minimum * 100)
+            capacities[key] = int((maximum - minimum) * 100)
 
-    # AI suggestions are accepted only after strict key, range, precision,
-    # and exact-total checks. Invalid output is ignored safely.
+        type_weight = {
+            "MCQ": 1.0,
+            "multi_select": 1.3,
+            "short_answer": 1.6,
+            "long_answer": 2.2,
+            "image_upload": 1.8,
+        }.get(q_type, 1.0)
+        difficulty_weight = {"easy": 1.0, "medium": 1.5, "hard": 2.0}.get(difficulty, 1.0)
+        jitter = rng.uniform(0.55, 1.75) if rng is not None and key not in fixed_marks else 1.0
+        weights[key] = type_weight * difficulty_weight * jitter
+
+    # AI proposals remain optional. They are accepted only if every key, range,
+    # fixed mandatory mark, precision, and the exact paper total are correct.
     if isinstance(proposed_marks, dict) and set(proposed_marks) == set(allocations):
         normalized = {}
         valid = True
@@ -91,7 +126,14 @@ def allocate_fallback_question_marks(exam, questions, proposed_marks=None):
                 valid = False
                 break
             cents = round(float(value) * 100)
-            if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001) or cents < minimum * 100 or cents > maximum * 100:
+            if (
+                not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001)
+                or cents < minimum * 100
+                or cents > maximum * 100
+            ):
+                valid = False
+                break
+            if key in fixed_marks and not math.isclose(float(value), float(fixed_marks[key]), rel_tol=0, abs_tol=0.0001):
                 valid = False
                 break
             normalized[key] = round(cents / 100, 2)
@@ -105,15 +147,20 @@ def allocate_fallback_question_marks(exam, questions, proposed_marks=None):
         maximum_total = (sum(allocations.values()) + maximum_capacity) / 100
         raise ValueError(
             f"The configured Total Marks ({target:g}) cannot be allocated within the fallback question ranges. "
-            f"For this paper the supported range is {minimum_total:g} to {maximum_total:g}. Add or change eligible questions, or adjust Total Marks."
+            f"For this paper the supported range is {minimum_total:g} to {maximum_total:g}. "
+            "Add or change eligible questions, or adjust Total Marks."
         )
 
-    # Deterministic weighted water-filling when AI is unavailable or invalid.
-    active = set(allocations)
+    # Seeded weighted water-filling creates reproducible but distinct mark
+    # distributions for repeated question sets. The overall maximum never changes.
+    active = {key for key in allocations if capacities[key] > 0}
     while remaining > 0 and active:
         total_weight = sum(weights[key] for key in active)
         progressed = False
-        for key in sorted(active, key=lambda item: (-weights[item], int(item))):
+        order = sorted(active, key=lambda key: (-weights[key], int(key)))
+        if rng is not None:
+            rng.shuffle(order)
+        for key in order:
             if remaining <= 0:
                 break
             share = max(1, int(remaining * weights[key] / total_weight))
