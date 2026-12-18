@@ -1,10 +1,12 @@
+from sqlalchemy import tuple_
+from sqlalchemy.orm import selectinload
 
 from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.database import SessionLocal
-from app.models import ExamSession, ExamBlockRequest, ProctorEvent
+from app.models import Answer, ExamSession, ExamBlockRequest, ProctorEvent
 from app.services.exam_config import normalize_to_naive_utc
 from app.services.evaluation_service import evaluate_exam_session
 from app.services.ai_grading_queue import process_ai_grading_jobs
@@ -37,10 +39,29 @@ def submit_expired_exam_sessions():
         # 30-second heartbeat lease is the server's detection time, not an
         # assertion of the exact moment the student's network failed.
         heartbeat_cutoff = now - timedelta(seconds=30)
-        stale_sessions = db.query(ExamSession).filter(
+        stale_sessions = db.query(ExamSession).options(
+            selectinload(ExamSession.exam)
+        ).filter(
             ExamSession.status == "in_progress",
             ExamSession.is_paused.is_(False),
         ).with_for_update(skip_locked=True).all()
+        active_answer_pairs = []
+        for candidate in stale_sessions:
+            selected_ids = candidate.selected_question_ids or []
+            question_index = int(candidate.current_question_index or 0)
+            if 0 <= question_index < len(selected_ids):
+                active_answer_pairs.append((candidate.id, selected_ids[question_index]))
+        active_answers_by_pair = {}
+        for offset in range(0, len(active_answer_pairs), 500):
+            pair_batch = active_answer_pairs[offset:offset + 500]
+            answer_rows = db.query(Answer).filter(
+                tuple_(Answer.session_id, Answer.question_id).in_(pair_batch)
+            ).with_for_update().all()
+            active_answers_by_pair.update({
+                (answer.session_id, answer.question_id): answer
+                for answer in answer_rows
+            })
+
         for session in stale_sessions:
             # Exams without proctoring do not open a heartbeat socket, so
             # their missing heartbeat must never be treated as a disconnect.
@@ -67,11 +88,9 @@ def submit_expired_exam_sessions():
             selected_ids = session.selected_question_ids or []
             question_index = int(session.current_question_index or 0)
             if 0 <= question_index < len(selected_ids):
-                from app.models import Answer
-                active_answer = db.query(Answer).filter(
-                    Answer.session_id == session.id,
-                    Answer.question_id == selected_ids[question_index],
-                ).with_for_update().first()
+                active_answer = active_answers_by_pair.get(
+                    (session.id, selected_ids[question_index])
+                )
                 if active_answer is not None and active_answer.question_started_at is not None:
                     question_started_at = normalize_to_naive_utc(active_answer.question_started_at)
                     elapsed = max(0, int((pause_detected_at - question_started_at).total_seconds()))
@@ -99,18 +118,28 @@ def submit_expired_exam_sessions():
 
         # Active attempts retain their individual duration. Paused attempts
         # follow the configured rule that they must resume before availability ends.
-        paused_sessions = db.query(ExamSession).filter(
+        paused_sessions = db.query(ExamSession).options(
+            selectinload(ExamSession.exam)
+        ).filter(
             ExamSession.status == "in_progress",
             ExamSession.is_paused.is_(True),
         ).with_for_update(skip_locked=True).all()
-        paused_auto_submitted_ids = []
-        for session in paused_sessions:
-            latest_block_request = db.query(ExamBlockRequest).filter(
-                ExamBlockRequest.session_id == session.id,
+        paused_session_ids = [session.id for session in paused_sessions]
+        latest_block_by_session = {}
+        if paused_session_ids:
+            block_rows = db.query(ExamBlockRequest).filter(
+                ExamBlockRequest.session_id.in_(paused_session_ids)
             ).order_by(
+                ExamBlockRequest.session_id.asc(),
                 ExamBlockRequest.created_at.desc(),
                 ExamBlockRequest.id.desc(),
-            ).first()
+            ).all()
+            for block in block_rows:
+                latest_block_by_session.setdefault(block.session_id, block)
+
+        paused_auto_submitted_ids = []
+        for session in paused_sessions:
+            latest_block_request = latest_block_by_session.get(session.id)
             if latest_block_request is not None and (
                 latest_block_request.status in {"pending", "access_denied", "exam_expired"}
                 or (
