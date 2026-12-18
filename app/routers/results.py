@@ -510,10 +510,21 @@ def get_my_ended_exam_paper(
         selected_ids = list(session.selected_question_ids)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error))
-    questions = db.query(QuestionBank).filter(
+    question_rows = db.query(
+        QuestionBank,
+        QuestionBank.question_image_data.isnot(None).label("question_image_available"),
+        QuestionBank.expected_answer_image_data.isnot(None).label("expected_answer_image_available"),
+    ).options(
+        defer(QuestionBank.question_image_data),
+        defer(QuestionBank.expected_answer_image_data),
+    ).filter(
         QuestionBank.id.in_(selected_ids or [-1]),
     ).all()
-    question_map = {question.id: question for question in questions}
+    question_map = {question.id: question for question, _, _ in question_rows}
+    image_flags_by_question = {
+        question.id: (bool(question_image_available), bool(expected_answer_image_available))
+        for question, question_image_available, expected_answer_image_available in question_rows
+    }
     if len(question_map) != len(selected_ids):
         raise HTTPException(status_code=409, detail="One or more assigned questions are no longer available.")
 
@@ -571,10 +582,10 @@ def get_my_ended_exam_paper(
             "correct_answer": question.expected_answer or question.model_answer_text,
             "correct_options": [option.option_text for option in options if option.is_correct],
             "options": [option.option_text for option in options],
-            "question_image_available": bool(question.question_image_data),
-            "question_image_url": f"/results/exams/{exam.id}/paper/{question.id}/image/question" if question.question_image_data else None,
-            "expected_answer_image_available": bool(question.expected_answer_image_data),
-            "expected_answer_image_url": f"/results/exams/{exam.id}/paper/{question.id}/image/expected" if question.expected_answer_image_data else None,
+            "question_image_available": image_flags_by_question.get(question.id, (False, False))[0],
+            "question_image_url": f"/results/exams/{exam.id}/paper/{question.id}/image/question" if image_flags_by_question.get(question.id, (False, False))[0] else None,
+            "expected_answer_image_available": image_flags_by_question.get(question.id, (False, False))[1],
+            "expected_answer_image_url": f"/results/exams/{exam.id}/paper/{question.id}/image/expected" if image_flags_by_question.get(question.id, (False, False))[1] else None,
             "student_answer_image_url": f"/results/exams/{exam.id}/paper/{question.id}/image/student" if answer and answer.image_data else None,
         })
 
@@ -661,10 +672,21 @@ def get_admin_student_assigned_paper(
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error))
 
-    questions = db.query(QuestionBank).filter(
+    question_rows = db.query(
+        QuestionBank,
+        QuestionBank.question_image_data.isnot(None).label("question_image_available"),
+        QuestionBank.expected_answer_image_data.isnot(None).label("expected_answer_image_available"),
+    ).options(
+        defer(QuestionBank.question_image_data),
+        defer(QuestionBank.expected_answer_image_data),
+    ).filter(
         QuestionBank.id.in_(selected_ids or [-1]),
     ).all()
-    question_map = {question.id: question for question in questions}
+    question_map = {question.id: question for question, _, _ in question_rows}
+    image_flags_by_question = {
+        question.id: (bool(question_image_available), bool(expected_answer_image_available))
+        for question, question_image_available, expected_answer_image_available in question_rows
+    }
     if len(question_map) != len(selected_ids):
         raise HTTPException(status_code=409, detail="One or more questions in the assigned paper are no longer available.")
 
@@ -734,10 +756,10 @@ def get_admin_student_assigned_paper(
             "correct_answer": question.expected_answer or question.model_answer_text,
             "correct_options": [option.option_text for option in options if option.is_correct],
             "options": [option.option_text for option in options],
-            "question_image_available": bool(question.question_image_data),
-            "question_image_url": f"/results/exams/{exam.id}/students/{student_id}/paper/{question.id}/image/question" if question.question_image_data else None,
-            "expected_answer_image_available": bool(question.expected_answer_image_data),
-            "expected_answer_image_url": f"/results/exams/{exam.id}/students/{student_id}/paper/{question.id}/image/expected" if question.expected_answer_image_data else None,
+            "question_image_available": image_flags_by_question.get(question.id, (False, False))[0],
+            "question_image_url": f"/results/exams/{exam.id}/students/{student_id}/paper/{question.id}/image/question" if image_flags_by_question.get(question.id, (False, False))[0] else None,
+            "expected_answer_image_available": image_flags_by_question.get(question.id, (False, False))[1],
+            "expected_answer_image_url": f"/results/exams/{exam.id}/students/{student_id}/paper/{question.id}/image/expected" if image_flags_by_question.get(question.id, (False, False))[1] else None,
             "student_answer_image_available": bool(answer and answer.image_data),
             "student_answer_image_url": f"/results/exams/{exam.id}/students/{student_id}/paper/{question.id}/image/student" if answer and answer.image_data else None,
         })
@@ -881,10 +903,21 @@ def get_my_result_details(
         for item in (result.question_scores or [])
         if isinstance(item, dict) and item.get("question_id") is not None
     ]
-    questions = db.query(QuestionBank).filter(
+    question_rows = db.query(
+        QuestionBank,
+        QuestionBank.question_image_data.isnot(None).label("question_image_available"),
+        QuestionBank.expected_answer_image_data.isnot(None).label("expected_answer_image_available"),
+    ).options(
+        defer(QuestionBank.question_image_data),
+        defer(QuestionBank.expected_answer_image_data),
+    ).filter(
         QuestionBank.id.in_(question_ids or [-1]),
     ).all()
-    question_map = {question.id: question for question in questions}
+    question_map = {question.id: question for question, _, _ in question_rows}
+    image_flags_by_question = {
+        question.id: (bool(question_image_available), bool(expected_answer_image_available))
+        for question, question_image_available, expected_answer_image_available in question_rows
+    }
     option_rows_by_question = {}
     if question_ids:
         option_rows = db.query(
@@ -958,8 +991,8 @@ def get_my_result_details(
                 if question else None
             ),
             "correct_options": correct_options,
-            "question_image_url": f"/results/sessions/{session.id}/questions/{question.id}/image/question" if question and question.question_image_data else None,
-            "expected_answer_image_url": f"/results/sessions/{session.id}/questions/{question.id}/image/expected" if question and question.expected_answer_image_data else None,
+            "question_image_url": f"/results/sessions/{session.id}/questions/{question.id}/image/question" if question and image_flags_by_question.get(question.id, (False, False))[0] else None,
+            "expected_answer_image_url": f"/results/sessions/{session.id}/questions/{question.id}/image/expected" if question and image_flags_by_question.get(question.id, (False, False))[1] else None,
             "student_answer_image_url": f"/results/sessions/{session.id}/questions/{question.id}/image/student" if answer and answer.image_data else None,
             "outcome": outcome,
             "examiner_feedback": (
