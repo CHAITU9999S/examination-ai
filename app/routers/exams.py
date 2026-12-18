@@ -19,7 +19,10 @@ from app.models import (
 from app.schemas import ExamCreate, ExamScheduleUpdate, QuestionCreate, UserRole
 from app.services.question_validation import validate_question
 from app.dependencies import require_role
-from app.services.session_service import generate_session_question_ids
+from app.services.session_service import (
+    generate_session_question_ids,
+    prepare_session_question_generation_context,
+)
 from app.services.exam_marks import get_question_maximum_marks, get_question_negative_marks
 from app.services.evaluation_service import evaluate_exam_session
 from app.services.exam_config import (
@@ -1844,16 +1847,32 @@ def assign_exam_to_students(
             not uses_type_difficulty_configuration and exam.total_marks is not None
         )
 
-        for student in students:
-            assignment = db.query(ExamAssignment).filter(
-                ExamAssignment.exam_id == exam_id,
-                ExamAssignment.student_id == student.id,
-            ).first()
+        student_ids = [student.id for student in students]
+        existing_assignments = db.query(ExamAssignment).filter(
+            ExamAssignment.exam_id == exam_id,
+            ExamAssignment.student_id.in_(student_ids or [-1]),
+        ).order_by(ExamAssignment.id.asc()).all()
+        assignment_by_student = {}
+        for assignment in existing_assignments:
+            assignment_by_student.setdefault(assignment.student_id, assignment)
 
-            student_session = db.query(ExamSession).filter(
-                ExamSession.exam_id == exam_id,
-                ExamSession.student_id == student.id,
-            ).first()
+        existing_sessions = db.query(ExamSession).filter(
+            ExamSession.exam_id == exam_id,
+            ExamSession.student_id.in_(student_ids or [-1]),
+        ).order_by(ExamSession.id.asc()).all()
+        session_by_student = {}
+        for student_session in existing_sessions:
+            session_by_student.setdefault(student_session.student_id, student_session)
+
+        generation_context = (
+            prepare_session_question_generation_context(exam, db)
+            if freeze_paper_on_assignment and students
+            else None
+        )
+
+        for student in students:
+            assignment = assignment_by_student.get(student.id)
+            student_session = session_by_student.get(student.id)
 
             student_has_started_session = bool(
                 student_session is not None
@@ -1877,7 +1896,6 @@ def assign_exam_to_students(
                     assigned_by=current_user.id,
                     is_active=True,
                 ))
-                db.flush()
             else:
                 assignment.is_active = True
                 assignment.assigned_by = current_user.id
@@ -1888,11 +1906,12 @@ def assign_exam_to_students(
                         exam=exam,
                         student_id=student.id,
                         db=db,
+                        generation_context=generation_context,
                     )
                 except ValueError as error:
                     raise HTTPException(status_code=400, detail=str(error))
 
-                db.add(ExamSession(
+                new_session = ExamSession(
                     exam_id=exam_id,
                     student_id=student.id,
                     started_at=None,
@@ -1902,8 +1921,9 @@ def assign_exam_to_students(
                     prestart_expires_at=None,
                     selected_question_ids=selected_question_ids,
                     visited_question_ids=[],
-                ))
-                db.flush()
+                )
+                db.add(new_session)
+                session_by_student[student.id] = new_session
 
         _audit_exam_action(db, current_user.id, "exam_assigned_to_students", {
             "exam_id": exam_id,

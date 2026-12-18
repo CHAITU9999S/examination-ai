@@ -393,6 +393,7 @@ def generate_session_question_ids(
     exam: Exam,
     student_id: int,
     db: Session,
+    generation_context: dict | None = None,
 ):
     """
     Generate a deterministic question paper for one student.
@@ -408,13 +409,13 @@ def generate_session_question_ids(
         raise ValueError("Student ID must be positive.")
 
     # Serialize allocation per exam so simultaneous starts cannot choose the same
-    # previously-unused paper from the same assigned question pool.
-    db.query(Exam.id).filter(Exam.id == exam.id).with_for_update().first()
-
-    questions = _get_assigned_questions(
-        exam,
-        db,
-    )
+    # previously-unused paper from the same assigned question pool. Bulk assignment
+    # prepares this context once and reuses it for each selected student.
+    if generation_context is None:
+        db.query(Exam.id).filter(Exam.id == exam.id).with_for_update().first()
+        questions = _get_assigned_questions(exam, db)
+    else:
+        questions = generation_context["questions"]
 
     rules = exam.selection_rules or {}
 
@@ -434,12 +435,18 @@ def generate_session_question_ids(
     )
 
     mandatory_feature_enabled = bool(rules.get("mandatory_questions_enabled")) and bool(exam.randomize_questions)
-    mandatory_ids = {
-        row[0] for row in db.query(ExamQuestion.question_id).filter(
-            ExamQuestion.exam_id == exam.id,
-            ExamQuestion.is_mandatory.is_(True),
-        ).all()
-    } if mandatory_feature_enabled else set()
+    if mandatory_feature_enabled:
+        if generation_context is None:
+            mandatory_ids = {
+                row[0] for row in db.query(ExamQuestion.question_id).filter(
+                    ExamQuestion.exam_id == exam.id,
+                    ExamQuestion.is_mandatory.is_(True),
+                ).all()
+            }
+        else:
+            mandatory_ids = generation_context["mandatory_ids"]
+    else:
+        mandatory_ids = set()
     mandatory_questions = [question for question in questions if question.id in mandatory_ids]
     configured_mandatory_count = rules.get("mandatory_question_count") if mandatory_feature_enabled else None
     if configured_mandatory_count not in (None, ""):
@@ -546,17 +553,23 @@ def generate_session_question_ids(
     # Give each student a different question set whenever the pool allows it.
     # When question-order randomization is disabled, retain the exam's configured
     # order within each student's unique selection.
-    previous_selections = db.query(
-        ExamSession.selected_question_ids,
-    ).filter(
-        ExamSession.exam_id == exam.id,
-        ExamSession.selected_question_ids.isnot(None),
-    ).all()
-
-    previous_paper_lists = [
-        selection[0] for selection in previous_selections
-        if isinstance(selection[0], list) and len(selection[0]) == question_count
-    ]
+    if generation_context is None:
+        previous_selections = db.query(
+            ExamSession.selected_question_ids,
+        ).filter(
+            ExamSession.exam_id == exam.id,
+            ExamSession.selected_question_ids.isnot(None),
+        ).all()
+        previous_paper_lists = [
+            selection[0] for selection in previous_selections
+            if isinstance(selection[0], list) and len(selection[0]) == question_count
+        ]
+    else:
+        previous_paper_lists = [
+            selection for selection in generation_context["previous_selections"]
+            if isinstance(selection, list) and len(selection) == question_count
+        ]
+        previous_selections = [(selection,) for selection in generation_context["previous_selections"]]
     used_papers = {frozenset(paper) for paper in previous_paper_lists}
 
     # With no explicit type/difficulty counts, select the configured total
@@ -754,14 +767,18 @@ def generate_session_question_ids(
     # When both timer modes are enabled, the individual limits for the
     # generated paper must fit inside its overall examination duration.
     if exam.duration_minutes is not None:
-        assignment_timers = dict(
-            db.query(
-                ExamQuestion.question_id,
-                ExamQuestion.question_time_limit_seconds,
-            ).filter(
-                ExamQuestion.exam_id == exam.id,
-                ExamQuestion.question_id.in_(selected_ids),
-            ).all()
+        assignment_timers = (
+            generation_context["assignment_timers"]
+            if generation_context is not None
+            else dict(
+                db.query(
+                    ExamQuestion.question_id,
+                    ExamQuestion.question_time_limit_seconds,
+                ).filter(
+                    ExamQuestion.exam_id == exam.id,
+                    ExamQuestion.question_id.in_(selected_ids),
+                ).all()
+            )
         )
         total_question_time_seconds = 0
         for question_id in selected_ids:
@@ -797,7 +814,48 @@ def generate_session_question_ids(
             "Generated question count does not match the examination configuration."
         )
 
+    if generation_context is not None:
+        generation_context["previous_selections"].append(list(selected_ids))
+
     return selected_ids
+
+
+def prepare_session_question_generation_context(exam: Exam, db: Session) -> dict:
+    """Load shared exam question data once for a batch of student paper allocations."""
+    db.query(Exam.id).filter(Exam.id == exam.id).with_for_update().first()
+    questions = _get_selection_question_pool(exam, _get_assigned_questions(exam, db))
+    rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+    mandatory_feature_enabled = bool(rules.get("mandatory_questions_enabled")) and bool(exam.randomize_questions)
+    mandatory_ids = set()
+    if mandatory_feature_enabled:
+        mandatory_ids = {
+            row[0] for row in db.query(ExamQuestion.question_id).filter(
+                ExamQuestion.exam_id == exam.id,
+                ExamQuestion.is_mandatory.is_(True),
+            ).all()
+        }
+    previous_selections = [
+        row[0] for row in db.query(ExamSession.selected_question_ids).filter(
+            ExamSession.exam_id == exam.id,
+            ExamSession.selected_question_ids.isnot(None),
+        ).all()
+    ]
+    assignment_timers = {}
+    if exam.duration_minutes is not None:
+        assignment_timers = dict(
+            db.query(
+                ExamQuestion.question_id,
+                ExamQuestion.question_time_limit_seconds,
+            ).filter(
+                ExamQuestion.exam_id == exam.id
+            ).all()
+        )
+    return {
+        "questions": questions,
+        "mandatory_ids": mandatory_ids,
+        "previous_selections": previous_selections,
+        "assignment_timers": assignment_timers,
+    }
 
 
 # ==========================================
