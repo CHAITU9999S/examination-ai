@@ -2959,13 +2959,11 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
             selected_questions = [questions_by_id[question_id] for question_id in selected_ids]
             if fallback_marks_used:
                 marks_snapshot = allocate_fallback_question_marks(exam, selected_questions)
-            elif not isinstance(student_session.question_marks_snapshot, dict):
+            else:
                 marks_snapshot = {
                     str(question.id): get_question_maximum_marks(exam, question)
                     for question in selected_questions
                 }
-            else:
-                marks_snapshot = student_session.question_marks_snapshot
             if not isinstance(marks_snapshot, dict) or set(marks_snapshot) != {str(question_id) for question_id in selected_ids}:
                 raise ValueError(f"The saved mark allocation for student {student_id} does not match their question paper.")
             student_session.question_marks_snapshot = marks_snapshot
