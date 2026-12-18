@@ -207,12 +207,12 @@ def test_ai_marks_are_different_for_question_type_and_difficulty(monkeypatch):
 
 def test_examiner_group_marks_override_ai_default_rubric(monkeypatch):
     exam = _exam()
-    exam.selection_rules = {"marks_mode": "question_groups", "marks_by_group": {"hard|long_answer": 7.5}}
+    exam.selection_rules = {"marks_mode": "question_groups", "marks_by_group": {"hard|long_answer": 8.5}}
     _mock_ai(monkeypatch, [_group_question("long_answer", "hard", "Analyze the concept.")])
     result = ai_question_generation.generate_exam_questions_from_text(
         exam, "A sufficiently long source passage about cells and biology."
     )
-    assert result[0]["marks"] == 7.5
+    assert result[0]["marks"] == 8.5
 
 
 def test_unconfigured_generation_requests_a_larger_pdf_question_pool(monkeypatch):
@@ -330,3 +330,18 @@ def test_semantic_duplicate_review_compares_generated_questions_with_existing_po
     )
 
     assert [item["question_text"] for item in result] == ["What is a foreign key?"]
+
+
+def test_ai_generated_question_rejects_group_marks_outside_type_level_rubric(monkeypatch):
+    exam = _exam()
+    exam.selection_rules = {
+        "marks_mode": "question_groups",
+        "marks_by_group": {"hard|long_answer": 7.5},
+    }
+    _mock_ai(monkeypatch, [_group_question("long_answer", "hard", "Analyze the concept.")])
+
+    result = ai_question_generation.generate_exam_questions_from_text(
+        exam, "A sufficiently long source passage about cells and biology."
+    )
+
+    assert result == []

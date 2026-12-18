@@ -2904,7 +2904,6 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
             "assigned_student_count": 0,
             "papers_pre_generated": 0,
             "distinct_papers_proven": 0,
-            "marks_fallback_used": False,
         }
 
     published = exam.published_at is not None
@@ -3033,18 +3032,6 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
             "assigned_student_count": len(student_ids),
             "papers_pre_generated": len(existing_records),
             "distinct_papers_proven": len(used_signatures),
-            "marks_fallback_used": any(
-                isinstance(session_by_student.get(student_id).question_marks_snapshot, dict)
-                for student_id in student_ids
-                if session_by_student.get(student_id) is not None
-            ) and any(
-                len({
-                    _paper_mark_signature(record["question_ids"], record["marks_snapshot"])
-                    for record in existing_records
-                    if frozenset(record["question_ids"]) == frozenset(candidate["question_ids"])
-                }) > 1
-                for candidate in existing_records
-            ),
         }
 
     configured_total_marks = exam.total_marks
@@ -3310,7 +3297,6 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
         "assigned_student_count": len(student_ids),
         "papers_pre_generated": len(existing_records) + len(generated),
         "distinct_papers_proven": len(final_signatures),
-        "marks_fallback_used": fallback_marks_used,
     }
 
 
@@ -3432,7 +3418,6 @@ def validate_exam_question_configuration(
         "distinct_papers_proven": paper_summary["distinct_papers_proven"],
         "paper_capacity_shortfall": max(0, (len(active_student_ids) if exam.randomize_questions is not False else (1 if active_student_ids else 0)) - paper_summary["distinct_papers_proven"]),
         "papers_pre_generated": paper_summary["papers_pre_generated"],
-        "marks_fallback_used": bool(paper_summary.get("marks_fallback_used", False)),
         "message": (
             f"Validated and saved {paper_summary['papers_pre_generated']} student paper(s). "
             f"{paper_summary['assigned_student_count']} active student(s) are assigned; each has a saved paper before publication."
