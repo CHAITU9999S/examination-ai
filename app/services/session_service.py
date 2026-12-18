@@ -813,6 +813,7 @@ def generate_session_question_ids(
         scan_limit = min(int(raw_capacity), 100000) if raw_capacity is not None else 100000
         combinations_search_exhausted = int(raw_capacity) <= scan_limit
         valid_candidates_seen = 0
+        distribution_candidates_seen = 0
         scanned_candidates = 0
         best_score = None
         best_candidates = []
@@ -849,6 +850,7 @@ def generate_session_question_ids(
             ):
                 continue
 
+            distribution_candidates_seen += 1
             if target_optional_marks is not None:
                 candidate_mark_values = [effective_mark_cents(question_id) for question_id in optional_ids]
                 if any(value is None for value in candidate_mark_values):
@@ -935,7 +937,7 @@ def generate_session_question_ids(
                 "that all valid distinct papers have been used. Add eligible questions or reduce the paper size; "
                 "marks fallback is not allowed without proving a marks-related shortage."
             )
-        elif target_optional_marks is not None and valid_candidates_seen == 0:
+        elif target_optional_marks is not None and valid_candidates_seen == 0 and distribution_candidates_seen > 0:
             raise ValueError(
                 f"The assigned question bank cannot create a paper with exactly "
                 f"{question_count} questions and {float(exam.total_marks):g} total marks. "
