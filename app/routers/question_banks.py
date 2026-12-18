@@ -475,13 +475,22 @@ def list_bank_questions(
     # Examiners may preview questions from any bank for read-only examination selection.
     # Editing and deletion routes continue to enforce bank ownership.
     bank = _get_bank(db, bank_id)
-    rows = db.query(QuestionCollectionItem, Question).join(
+    rows = db.query(
+        QuestionCollectionItem,
+        Question,
+        (Question.question_image_data.isnot(None) | Question.question_image_path.isnot(None)).label("question_image_available"),
+        Question.expected_answer_image_data.isnot(None).label("expected_answer_image_available"),
+    ).options(
+        selectinload(Question.options),
+        defer(Question.question_image_data),
+        defer(Question.expected_answer_image_data),
+    ).join(
         Question, Question.id == QuestionCollectionItem.question_id
     ).filter(QuestionCollectionItem.collection_id == bank.id).order_by(
         QuestionCollectionItem.id
     ).all()
 
-    question_ids = [question.id for _, question in rows]
+    question_ids = [question.id for _, question, _, _ in rows]
     option_rows = db.query(Option).filter(
         Option.question_id.in_(question_ids or [-1])
     ).order_by(Option.question_id.asc(), Option.id.asc()).all()
@@ -490,7 +499,7 @@ def list_bank_questions(
         options_by_question.setdefault(option.question_id, []).append(option)
 
     result = []
-    for item, question in rows:
+    for item, question, question_image_available, expected_answer_image_available in rows:
         options = options_by_question.get(question.id, [])
         result.append({
             "id": question.id,
@@ -504,8 +513,8 @@ def list_bank_questions(
             "marks": question.marks,
             "negative_marks": question.negative_marks,
             "tags": question.tags or [],
-            "question_image_available": bool(question.question_image_data or question.question_image_path),
-            "expected_answer_image_available": bool(question.expected_answer_image_data),
+            "question_image_available": bool(question_image_available),
+            "expected_answer_image_available": bool(expected_answer_image_available),
             "options": [
                 {"id": option.id, "option_text": option.option_text, "is_correct": option.is_correct}
                 for option in options
