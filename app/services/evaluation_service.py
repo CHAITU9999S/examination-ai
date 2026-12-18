@@ -154,6 +154,8 @@ def evaluate_objective_answer(
     db: Session,
     question: QuestionBank,
     answer: Answer | None,
+    exam: Exam | None = None,
+    options: list[Option] | None = None,
 ):
     """
     Automatically evaluate one MCQ or multi-select answer.
@@ -174,17 +176,14 @@ def evaluate_objective_answer(
     if answer is None or not (answer.answer_text and answer.answer_text.strip()):
         return 0.0
 
-    session = db.query(ExamSession).filter(
-        ExamSession.id == answer.session_id,
-    ).first()
-
-    exam = (
-        db.query(Exam).filter(
-            Exam.id == session.exam_id,
+    if exam is None:
+        session = db.query(ExamSession).filter(
+            ExamSession.id == answer.session_id,
         ).first()
-        if session is not None
-        else None
-    )
+        exam = (
+            db.query(Exam).filter(Exam.id == session.exam_id).first()
+            if session is not None else None
+        )
 
     negative_marks = get_question_negative_marks(exam, question)
 
@@ -195,9 +194,10 @@ def evaluate_objective_answer(
     if selected_ids is None:
         return -negative_marks
 
-    options = db.query(Option).filter(
-        Option.question_id == question.id,
-    ).all()
+    if options is None:
+        options = db.query(Option).filter(
+            Option.question_id == question.id,
+        ).all()
 
     if not options:
         raise ValueError(
@@ -294,6 +294,17 @@ def evaluate_objective_answers(
         answer.question_id: answer
         for answer in answers
     }
+    exam = db.query(Exam).filter(Exam.id == session.exam_id).first()
+    objective_question_ids = [
+        question_id for question_id in question_ids
+        if _value(question_map[question_id].question_type) in OBJECTIVE_QUESTION_TYPES
+    ]
+    option_rows = db.query(Option).filter(
+        Option.question_id.in_(objective_question_ids or {-1})
+    ).all()
+    options_by_question = {}
+    for option in option_rows:
+        options_by_question.setdefault(option.question_id, []).append(option)
 
     evaluated_count = 0
 
@@ -307,9 +318,23 @@ def evaluate_objective_answers(
             answer = answer_map.get(question_id)
 
             awarded_marks = evaluate_objective_answer(
+
+
                 db,
+
+
                 question,
+
+
                 answer,
+
+
+                exam=exam,
+
+
+                options=options_by_question.get(question_id, []),
+
+
             )
 
             if answer is not None:
@@ -387,6 +412,19 @@ def calculate_session_result(
         answer.question_id: answer
         for answer in answers
     }
+    exam = db.query(Exam).filter(Exam.id == session.exam_id).first()
+    if exam is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Examination not found.")
+    objective_question_ids = [
+        question_id for question_id in question_ids
+        if _value(question_map[question_id].question_type) in OBJECTIVE_QUESTION_TYPES
+    ]
+    option_rows = db.query(Option).filter(
+        Option.question_id.in_(objective_question_ids or {-1})
+    ).all()
+    options_by_question = {}
+    for option in option_rows:
+        options_by_question.setdefault(option.question_id, []).append(option)
 
     # Persist zero-mark rows for questions the student left unanswered.
     # Every question then has a finalized mark and can appear consistently
@@ -413,9 +451,23 @@ def calculate_session_result(
                 answer = answer_map.get(question_id)
 
                 awarded_marks = evaluate_objective_answer(
+
+
                     db,
+
+
                     question,
+
+
                     answer,
+
+
+                    exam=exam,
+
+
+                    options=options_by_question.get(question_id, []),
+
+
                 )
 
                 if answer is not None:
@@ -459,10 +511,6 @@ def calculate_session_result(
                     "Some subjective answers still require grading."
                 ),
             }
-
-        exam = db.query(Exam).filter(Exam.id == session.exam_id).first()
-        if exam is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Examination not found.")
 
         # Total marks include the configured maximum for every selected question.
         total_marks = sum(

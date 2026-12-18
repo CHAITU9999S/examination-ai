@@ -583,6 +583,14 @@ def auto_generate_ai_suggestions(
         ),
     ).order_by(Answer.id.asc()).all()
 
+    answer_ids = [answer.id for answer in answers]
+    existing_jobs = {
+        job.answer_id: job
+        for job in db.query(AIGradingJob).filter(
+            AIGradingJob.answer_id.in_(answer_ids or [-1])
+        ).all()
+    }
+
     queued = 0
     now = datetime.utcnow()
     for answer in answers:
@@ -595,9 +603,7 @@ def auto_generate_ai_suggestions(
             or question.expected_answer_image_data
         ):
             continue
-        job = db.query(AIGradingJob).filter(
-            AIGradingJob.answer_id == answer.id,
-        ).first()
+        job = existing_jobs.get(answer.id)
         if job is None:
             db.add(AIGradingJob(
                 answer_id=answer.id,
