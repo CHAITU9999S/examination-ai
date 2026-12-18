@@ -270,8 +270,8 @@ def test_unconfigured_generation_preserves_valid_questions_from_concentrated_poo
     result = ai_question_generation.generate_exam_questions_from_text(
         exam, "A sufficiently long source passage about cells and biology."
     )
-    assert len(result) == 3
-    assert all(item["question_type"] == "MCQ" and item["difficulty"] == "easy" for item in result)
+    assert len(result) == 1
+    assert result[0]["question_type"] == "MCQ" and result[0]["difficulty"] == "easy"
 
 
 def test_long_source_is_summarized_in_smaller_complete_chunks():

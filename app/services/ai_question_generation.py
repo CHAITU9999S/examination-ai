@@ -166,7 +166,7 @@ PDF SOURCE:
                 ],
             )
             payload = json.loads(response.choices[0].message.content or "{}")
-        except (TypeError, json.JSONDecodeError, Exception):
+        except Exception:
             continue
         batch = payload.get("questions") if isinstance(payload, dict) else None
         if isinstance(batch, list):
@@ -216,8 +216,6 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
         generation_group_targets = _group_targets_from_margins(target_difficulty_counts, target_type_counts)
     else:
         paper_count = int(exam.total_questions or 0)
-        # Generate a reusable pool with no arbitrary application-level cap.
-        pool_count = max(paper_count * 3, paper_count + 10)
         marks_mode = rules.get("marks_mode")
         marks_by_group = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
         if marks_mode == "question_groups":
@@ -237,6 +235,10 @@ def generate_exam_questions_from_text(exam, source_text: str, mandatory_already_
                 if selected_difficulty is None or difficulty == selected_difficulty
                 for question_type in type_names
             ]
+        # Even small examinations need at least one question for every eligible
+        # type/difficulty combination; otherwise early combinations consume the
+        # entire pool and later combinations are silently excluded.
+        pool_count = max(paper_count * 3, paper_count + 10, len(eligible_groups))
         base_count, remainder = divmod(pool_count, len(eligible_groups))
         generation_group_targets = {
             key: base_count + (1 if index < remainder else 0)
