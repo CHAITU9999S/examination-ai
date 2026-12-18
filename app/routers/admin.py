@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
@@ -1371,43 +1371,49 @@ def _build_student_performance(current_user: User, db: Session, include_all_assi
     # The attempts attached to each student remain restricted by the assignment
     # query above to examinations created by the signed-in examiner.
 
-    flat_performance = []
+    # Resolve the latest session for every assigned exam/student pair in batches.
+    # This replaces one session lookup per assignment with a bounded set of queries.
+    assignment_pairs = list({
+        (exam.id, student.id)
+        for _, exam, student, _, _ in assignment_rows
+    })
+    session_by_pair = {}
+    for offset in range(0, len(assignment_pairs), 500):
+        pair_batch = assignment_pairs[offset:offset + 500]
+        session_rows = db.query(ExamSession).filter(
+            tuple_(ExamSession.exam_id, ExamSession.student_id).in_(pair_batch)
+        ).order_by(ExamSession.id.desc()).all()
+        for session_row in session_rows:
+            session_by_pair.setdefault(
+                (session_row.exam_id, session_row.student_id), session_row
+            )
+
+    # Resolve/backfill the exact paper IDs first. Paper generation remains the
+    # same student-specific service; only the surrounding reads are batched.
+    prepared_rows = []
     backfilled_sessions = False
     now = datetime.utcnow()
     for assignment, exam, student, creator, assigner in assignment_rows:
-        session = db.query(ExamSession).filter(
-            ExamSession.exam_id == exam.id,
-            ExamSession.student_id == student.id,
-        ).order_by(ExamSession.id.desc()).first()
-
+        session = session_by_pair.get((exam.id, student.id))
         selection_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
         uses_type_difficulty_configuration = any(
             key in selection_rules
             for key in ("group_counts", "difficulty", "difficulty_counts", "question_type_counts")
         )
         schedule_has_expired = bool(exam.end_time is not None and now >= exam.end_time)
-        needs_expired_report_paper = bool(
-            schedule_has_expired
-            and (
-                session is None
-                or (
-                    session.status == "not_started"
-                    and not session.selected_question_ids
-                    and session.prestart_stage is None
-                )
+        needs_empty_paper = bool(
+            session is None
+            or (
+                session.status == "not_started"
+                and not session.selected_question_ids
+                and session.prestart_stage is None
             )
         )
-        needs_legacy_marks_paper = bool(
+        needs_expired_report_paper = schedule_has_expired and needs_empty_paper
+        needs_legacy_marks_paper = (
             not uses_type_difficulty_configuration
             and exam.total_marks is not None
-            and (
-                session is None
-                or (
-                    session.status == "not_started"
-                    and not session.selected_question_ids
-                    and session.prestart_stage is None
-                )
-            )
+            and needs_empty_paper
         )
         if needs_expired_report_paper or needs_legacy_marks_paper:
             try:
@@ -1429,23 +1435,17 @@ def _build_student_performance(current_user: User, db: Session, include_all_assi
                         visited_question_ids=[],
                     )
                     db.add(session)
+                    session_by_pair[(exam.id, student.id)] = session
                 else:
                     session.selected_question_ids = selected_ids
-                db.flush()
                 backfilled_sessions = True
             except ValueError:
                 pass
 
-        result = (
-            db.query(Result).filter(Result.session_id == session.id).first()
-            if session is not None else None
-        )
-
         question_ids = list(session.selected_question_ids or []) if session else []
         if not question_ids:
             try:
-                # Calculate the same configured paper that this student would
-                # receive, rather than counting the entire reusable question pool.
+                # Keep the same configured, student-specific paper calculation.
                 question_ids = generate_session_question_ids(
                     exam=exam,
                     student_id=student.id,
@@ -1453,10 +1453,59 @@ def _build_student_performance(current_user: User, db: Session, include_all_assi
                 )
             except ValueError:
                 question_ids = []
+        prepared_rows.append((
+            assignment, exam, student, creator, assigner, session,
+            question_ids, uses_type_difficulty_configuration,
+        ))
 
-        question_rows = db.query(QuestionBank).filter(
-            QuestionBank.id.in_(question_ids or [-1])
+    if backfilled_sessions:
+        db.flush()
+
+    # Load results and answers for all relevant sessions in batches.
+    session_ids = list({
+        session.id for *_, session, _, _ in prepared_rows
+        if session is not None and session.id is not None
+    })
+    results_by_session = {}
+    answers_by_session = {}
+    for offset in range(0, len(session_ids), 5000):
+        session_batch = session_ids[offset:offset + 5000]
+        result_rows = db.query(Result).filter(
+            Result.session_id.in_(session_batch)
+        ).order_by(Result.id.asc()).all()
+        for result_row in result_rows:
+            results_by_session.setdefault(result_row.session_id, result_row)
+        answer_rows = db.query(Answer).filter(
+            Answer.session_id.in_(session_batch)
         ).all()
+        for answer_row in answer_rows:
+            answers_by_session.setdefault(answer_row.session_id, []).append(answer_row)
+
+    # Fetch every selected question once, even when it appears in multiple papers.
+    all_question_ids = list({
+        question_id
+        for *_, question_ids, _ in prepared_rows
+        for question_id in question_ids
+    })
+    questions_by_id = {}
+    for offset in range(0, len(all_question_ids), 5000):
+        question_batch = all_question_ids[offset:offset + 5000]
+        question_rows = db.query(QuestionBank).filter(
+            QuestionBank.id.in_(question_batch)
+        ).all()
+        questions_by_id.update({question.id: question for question in question_rows})
+
+    flat_performance = []
+    for (
+        assignment, exam, student, creator, assigner, session,
+        question_ids, uses_type_difficulty_configuration,
+    ) in prepared_rows:
+        result = results_by_session.get(session.id) if session is not None else None
+        question_rows = [
+            questions_by_id[question_id]
+            for question_id in question_ids
+            if question_id in questions_by_id
+        ]
         question_marks = {
             question.id: get_question_maximum_marks(exam, question)
             for question in question_rows
@@ -1476,10 +1525,7 @@ def _build_student_performance(current_user: User, db: Session, include_all_assi
             else None
         )
 
-        answers = (
-            db.query(Answer).filter(Answer.session_id == session.id).all()
-            if session is not None else []
-        )
+        answers = answers_by_session.get(session.id, []) if session is not None else []
         evaluated_answers = [
             answer for answer in answers if answer.awarded_marks is not None
         ]
