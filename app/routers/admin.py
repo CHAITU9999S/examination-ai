@@ -26,7 +26,10 @@ from app.services.admin_service import (
     get_dashboard_statistics,
     record_admin_activity,
 )
-from app.services.session_service import generate_session_question_ids
+from app.services.session_service import (
+    generate_session_question_ids,
+    prepare_session_question_generation_context,
+)
 from app.services.exam_marks import get_question_maximum_marks
 
 
@@ -1561,6 +1564,7 @@ def _build_student_performance(current_user: User, db: Session, include_all_assi
     # same student-specific service; only the surrounding reads are batched.
     prepared_rows = []
     backfilled_sessions = False
+    generation_context_by_exam = {}
     now = datetime.utcnow()
     for assignment, exam, student, creator, assigner in assignment_rows:
         session = session_by_pair.get((exam.id, student.id))
@@ -1586,10 +1590,15 @@ def _build_student_performance(current_user: User, db: Session, include_all_assi
         )
         if needs_expired_report_paper or needs_legacy_marks_paper:
             try:
+                generation_context = generation_context_by_exam.get(exam.id)
+                if generation_context is None:
+                    generation_context = prepare_session_question_generation_context(exam, db)
+                    generation_context_by_exam[exam.id] = generation_context
                 selected_ids = generate_session_question_ids(
                     exam=exam,
                     student_id=student.id,
                     db=db,
+                    generation_context=generation_context,
                 )
                 if session is None:
                     session = ExamSession(
