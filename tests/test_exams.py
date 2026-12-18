@@ -1968,7 +1968,7 @@ def test_revalidation_repairs_duplicate_papers_in_existing_unstarted_sessions(cl
         db_session.add(ExamSession(
             exam_id=exam.id,
             student_id=student.id,
-            status="not_started",
+            status=None if student.id == students[0].id else "not_started",
             selected_question_ids=[questions[0].id],
             question_marks_snapshot={str(questions[0].id): 1},
             visited_question_ids=[],

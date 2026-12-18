@@ -1908,7 +1908,7 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
                     student_session.started_at is not None
                     or student_session.prestart_stage is not None
                     or student_session.prestart_expires_at is not None
-                    or student_session.status != "not_started"
+                    or student_session.status not in (None, "not_started")
                 )
             )
             if assignment is not None and not assignment.is_active and student_has_started_session:
