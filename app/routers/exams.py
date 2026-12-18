@@ -3050,6 +3050,41 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                     str(question.id): get_question_maximum_marks(exam, question)
                     for question in selected_questions
                 }
+            session_has_started = (
+                student_session.started_at is not None
+                or student_session.status not in (None, "not_started")
+            )
+            if session_has_started:
+                # A started attempt is immutable. Its saved marks are part of
+                # the delivered paper and must never be recalculated here.
+                saved_snapshot = student_session.question_marks_snapshot
+                if not isinstance(saved_snapshot, dict) or set(saved_snapshot) != {str(question_id) for question_id in selected_ids}:
+                    raise ValueError(
+                        f"Started student attempt {student_id} has no complete saved marks snapshot. "
+                        "Its paper was not modified; support review is required before publication."
+                    )
+                if any(
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                    or value <= 0
+                    for value in saved_snapshot.values()
+                ):
+                    raise ValueError(
+                        f"Started student attempt {student_id} has an invalid saved marks snapshot. "
+                        "Its paper and marks were preserved."
+                    )
+                if exam.total_marks is not None and not math.isclose(
+                    sum(float(value) for value in saved_snapshot.values()),
+                    float(exam.total_marks),
+                    rel_tol=0,
+                    abs_tol=0.0001,
+                ):
+                    raise ValueError(
+                        f"Started student attempt {student_id} has a saved paper total that differs from the configured examination total. "
+                        "Its paper and marks were preserved."
+                    )
+                continue
             if not isinstance(marks_snapshot, dict) or set(marks_snapshot) != {str(question_id) for question_id in selected_ids}:
                 raise ValueError(f"The saved mark allocation for student {student_id} does not match their question paper.")
             if any(
@@ -3184,6 +3219,7 @@ def validate_exam_question_configuration(
         "distinct_papers_proven": paper_summary["distinct_papers_proven"],
         "paper_capacity_shortfall": max(0, (len(active_student_ids) if exam.randomize_questions is not False else (1 if active_student_ids else 0)) - paper_summary["distinct_papers_proven"]),
         "papers_pre_generated": paper_summary["papers_pre_generated"],
+        "marks_fallback_used": paper_summary.get("marks_fallback_used", False),
         "message": (
             f"Validated and saved {paper_summary['papers_pre_generated']} student paper(s). "
             f"{paper_summary['assigned_student_count']} active student(s) are assigned; each has a saved paper before publication."
