@@ -1855,6 +1855,8 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
             raise HTTPException(status_code=404, detail="Exam not found.")
         if current_user.role != UserRole.ADMIN.value and exam.created_by != current_user.id:
             raise HTTPException(status_code=403, detail="Only the exam creator can assign students.")
+        if exam.published_at is not None:
+            raise HTTPException(status_code=409, detail="Unpublish the examination before changing its student assignments.")
         scheduled_end = normalize_to_naive_utc(exam.end_time)
         now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
         if scheduled_end is not None and now_utc >= scheduled_end:
@@ -2103,6 +2105,8 @@ def revoke_exam_assignment(
             status_code=403,
             detail="Only the examination creator can remove student access.",
         )
+    if exam.published_at is not None:
+        raise HTTPException(status_code=409, detail="Unpublish the examination before changing its student assignments.")
 
     assignment = db.query(ExamAssignment).filter(
         ExamAssignment.exam_id == exam_id,
@@ -2428,6 +2432,8 @@ def remove_exam_assignment(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can manage assignments.")
+    if exam.published_at is not None:
+        raise HTTPException(status_code=409, detail="Unpublish the examination before changing its student assignments.")
     assignment = db.query(ExamAssignment).filter(
         ExamAssignment.exam_id == exam_id,
         ExamAssignment.student_id == student_id,
@@ -3597,6 +3603,8 @@ def update_exam_schedule(
         raise HTTPException(status_code=404, detail="Exam not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the examination creator can schedule this exam.")
+    if exam.published_at is not None:
+        raise HTTPException(status_code=409, detail="Unpublish the examination before changing its schedule.")
 
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     minimum_schedule_time = now_utc + timedelta(seconds=1)
@@ -3687,6 +3695,8 @@ def delete_exam(
             status_code=403,
             detail="Only the examination creator can delete this examination.",
         )
+    if exam.published_at is not None:
+        raise HTTPException(status_code=409, detail="Unpublish the examination before deleting it.")
 
     session_ids = [
         row[0] for row in db.query(ExamSession.id)

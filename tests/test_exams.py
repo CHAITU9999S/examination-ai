@@ -3744,3 +3744,41 @@ def test_exam_summary_uses_the_saved_per_student_fallback_marks(db_session):
         item["positive_marks_per_question"] == 3
         for item in summary["marking_scheme"]
     )
+
+
+def test_published_exam_blocks_assignment_and_schedule_edits(client, db_session):
+    creator = create_user(db_session, "examiner", "published_assignment_lock_creator@test.com")
+    student = create_user(db_session, "student", "published_assignment_lock_student@test.com")
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Published Assignment Lock",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        randomize_questions=True,
+        start_time=start.replace(tzinfo=None),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        published_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    db_session.add(exam)
+    db_session.commit()
+
+    assignment = client.post(
+        f"/exams/{exam.id}/assignments",
+        json={"student_ids": [student.id]},
+        headers=get_auth_headers(creator),
+    )
+    schedule = client.patch(
+        f"/exams/{exam.id}/schedule",
+        json={
+            "start_time": (start + timedelta(hours=1)).isoformat(),
+            "end_time": (start + timedelta(hours=2)).isoformat(),
+        },
+        headers=get_auth_headers(creator),
+    )
+
+    assert assignment.status_code == 409
+    assert "unpublish" in assignment.json()["detail"].casefold()
+    assert schedule.status_code == 409
+    assert "unpublish" in schedule.json()["detail"].casefold()
