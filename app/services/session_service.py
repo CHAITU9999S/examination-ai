@@ -769,10 +769,10 @@ def generate_session_question_ids(
             grouped = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
             value = individual.get(str(question_id), grouped.get(group_key, question.marks or 0))
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-                raise ValueError(f"Maximum marks must be positive for question {question_id}.")
+                return None
             cents = round(float(value) * 100)
             if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001):
-                raise ValueError("Question marks must have at most two decimal places.")
+                return None
             return cents
 
         if remaining_group_counts is not None:
@@ -811,6 +811,7 @@ def generate_session_question_ids(
         # randomized question ordering keeps the bounded search representative;
         # the common limited-pool cases are always enumerated completely.
         scan_limit = min(int(raw_capacity), 100000) if raw_capacity is not None else 100000
+        combinations_search_exhausted = int(raw_capacity) <= scan_limit
         valid_candidates_seen = 0
         scanned_candidates = 0
         best_score = None
@@ -849,7 +850,10 @@ def generate_session_question_ids(
                 continue
 
             if target_optional_marks is not None:
-                candidate_marks = sum(effective_mark_cents(question_id) for question_id in optional_ids)
+                candidate_mark_values = [effective_mark_cents(question_id) for question_id in optional_ids]
+                if any(value is None for value in candidate_mark_values):
+                    continue
+                candidate_marks = sum(candidate_mark_values)
                 if candidate_marks != target_optional_marks:
                     continue
 
@@ -925,30 +929,40 @@ def generate_session_question_ids(
 
         if best_candidates:
             selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
+        elif not combinations_search_exhausted:
+            raise ValueError(
+                "The question pool exceeds the exhaustive-search safety limit, so the system cannot prove "
+                "that all valid distinct papers have been used. Add eligible questions or reduce the paper size; "
+                "marks fallback is not allowed without proving a marks-related shortage."
+            )
         elif target_optional_marks is not None and valid_candidates_seen == 0:
             raise ValueError(
                 f"The assigned question bank cannot create a paper with exactly "
                 f"{question_count} questions and {float(exam.total_marks):g} total marks. "
-                "The available question combinations do not satisfy the configured maximum marks."
+                "Unused question combinations exist, but none satisfy the configured maximum marks."
             )
         elif valid_candidates_seen == 0:
             raise ValueError(
                 "The assigned questions cannot satisfy the configured question-type and difficulty distribution."
             )
-        # Otherwise every mathematically valid question-ID combination was
-        # already used by another student. The caller may then use the
-        # explicitly permitted per-question marks fallback.
 
     if selected_ids is None:
-        # Reusing individual questions across students is acceptable, but
-        # assigning an identical complete paper is not. All-mandatory papers
-        # are the sole exception because every position is intentionally fixed.
-        if exam.randomize_questions is not False and remaining_count > 0:
+        if exam.randomize_questions is not False:
+            if remaining_count == 0:
+                raise ValueError(
+                    "Every question in this paper is mandatory, so a second student cannot receive a different question-ID set. "
+                    "At least one non-mandatory question is required for each additional distinct paper."
+                )
             raise ValueError(
                 "The assigned question pool cannot create a different question paper for every student. "
                 "Add more non-mandatory questions so students do not receive identical papers."
             )
         selected_ids = build_candidate(10000)
+    elif exam.randomize_questions is not False and frozenset(selected_ids) in used_papers:
+        raise ValueError(
+            "The assigned question pool cannot create a different question paper for every student. "
+            "At least one non-mandatory question must differ between student papers."
+        )
 
     if exam.randomize_questions is False:
         question_order = {question_id: index for index, question_id in enumerate(question_ids)}
