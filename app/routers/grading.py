@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, defer, selectinload
 
 from app.database import get_db
 from app.dependencies import get_current_user
@@ -468,6 +468,9 @@ def get_all_pending_subjective_answers(
         QuestionBank,
         Exam,
         Result,
+        ExamSession.face_capture_data.isnot(None).label("face_photo_available"),
+    ).options(
+        defer(ExamSession.face_capture_data)
     ).join(
         ExamSession,
         Answer.session_id == ExamSession.id,
@@ -498,7 +501,7 @@ def get_all_pending_subjective_answers(
     ).all()
 
     attribution_by_pair = _exam_attribution_batch(
-        [(exam, session.student_id) for answer, session, question, exam, result in rows],
+        [(exam, session.student_id) for answer, session, question, exam, result, face_photo_available in rows],
         db,
     )
     return {
@@ -547,9 +550,9 @@ def get_all_pending_subjective_answers(
                 "rubric_scores": answer.rubric_scores or [],
                 "ai_suggestion_generated_at": answer.ai_suggestion_generated_at,
                 "submitted_at": session.submitted_at,
-                "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
+                "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if face_photo_available else None,
             }
-            for answer, session, question, exam, result in rows
+            for answer, session, question, exam, result, face_photo_available in rows
         ],
     }
 
@@ -574,6 +577,9 @@ def get_pending_subjective_answers(
         Answer,
         ExamSession,
         QuestionBank,
+        ExamSession.face_capture_data.isnot(None).label("face_photo_available"),
+    ).options(
+        defer(ExamSession.face_capture_data)
     ).join(
         ExamSession,
         Answer.session_id == ExamSession.id,
@@ -595,7 +601,7 @@ def get_pending_subjective_answers(
     ).all()
     creator = db.query(User).filter(User.id == exam.created_by).first()
     attribution_by_pair = _exam_attribution_batch(
-        [(exam, session.student_id) for answer, session, question in rows],
+        [(exam, session.student_id) for answer, session, question, face_photo_available in rows],
         db,
     )
 
@@ -631,9 +637,9 @@ def get_pending_subjective_answers(
                 "image_annotations": answer.image_annotations or [],
                 "rubric_scores": answer.rubric_scores or [],
                 "submitted_at": session.submitted_at,
-                "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
+                "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if face_photo_available else None,
             }
-            for answer, session, question in rows
+            for answer, session, question, face_photo_available in rows
         ],
     }
 
@@ -1253,7 +1259,7 @@ def get_session_answer_review(
         "session_status": session.status,
         "started_at": session.started_at,
         "submitted_at": session.submitted_at,
-        "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
+        "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if face_photo_available else None,
         "result_published": bool(result and result.is_published),
         "result_ready": bool(result and result.evaluated_at is not None),
         "result_evaluated_at": result.evaluated_at if result else None,
@@ -1277,6 +1283,9 @@ def list_submitted_sessions_for_review(
         Exam,
         User,
         Result,
+        ExamSession.face_capture_data.isnot(None).label("face_photo_available"),
+    ).options(
+        defer(ExamSession.face_capture_data)
     ).join(
         Exam,
         ExamSession.exam_id == Exam.id,
@@ -1300,10 +1309,10 @@ def list_submitted_sessions_for_review(
     ).all()
 
     attribution_by_pair = _exam_attribution_batch(
-        [(exam, session.student_id) for session, exam, student, result in rows],
+        [(exam, session.student_id) for session, exam, student, result, face_photo_available in rows],
         db,
     )
-    session_ids = [session.id for session, _, _, _ in rows]
+    session_ids = [session.id for session, _, _, _, _ in rows]
     pause_events_by_session = {}
     if session_ids:
         pause_events = db.query(ProctorEvent).filter(
@@ -1337,7 +1346,7 @@ def list_submitted_sessions_for_review(
                 "evaluation_type": result.evaluation_type if result and (result.evaluated_at is not None or result.is_published or result.evaluation_type is not None) else None,
                 "evaluator_name": result.evaluator_name if result and (result.evaluated_at is not None or result.is_published or result.evaluation_type is not None) else None,
             }
-            for session, exam, student, result in rows
+            for session, exam, student, result, face_photo_available in rows
         ]
     }
 
@@ -1734,7 +1743,10 @@ def get_previously_graded_subjective_answers(
     """List previously graded subjective answers so staff can use allowed revisions."""
     require_examiner_or_admin(current_user)
     query = db.query(
-        Answer, ExamSession, QuestionBank, Exam, User, Result
+        Answer, ExamSession, QuestionBank, Exam, User, Result,
+        ExamSession.face_capture_data.isnot(None).label("face_photo_available"),
+    ).options(
+        defer(ExamSession.face_capture_data)
     ).join(
         ExamSession, Answer.session_id == ExamSession.id
     ).join(
@@ -1758,7 +1770,7 @@ def get_previously_graded_subjective_answers(
     ).limit(1000).all()
 
     attribution_by_pair = _exam_attribution_batch(
-        [(exam, session.student_id) for answer, session, question, exam, student, result in rows],
+        [(exam, session.student_id) for answer, session, question, exam, student, result, face_photo_available in rows],
         db,
     )
     return {
@@ -1794,6 +1806,6 @@ def get_previously_graded_subjective_answers(
                 "submitted_at": session.submitted_at,
                 "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
             }
-            for answer, session, question, exam, student, result in rows
+            for answer, session, question, exam, student, result, face_photo_available in rows
         ],
     }
