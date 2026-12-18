@@ -2232,7 +2232,7 @@ def update_exam_proctoring_settings(
     exam_id: int,
     data: dict = Body(...),
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner")),
+    current_user=Depends(require_role("examiner", "admin")),
 ):
     """Update only proctoring controls before publication and scheduled start."""
     exam = db.query(Exam).filter(Exam.id == exam_id).with_for_update().first()
