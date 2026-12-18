@@ -970,8 +970,9 @@ def generate_session_question_ids(
 
     if selected_ids is None:
         # Reusing individual questions across students is acceptable, but
-        # assigning an identical complete paper is not. All-mandatory papers
-        # are the sole exception because every position is intentionally fixed.
+        # every randomised paper must differ by at least one non-mandatory
+        # question ID. An all-mandatory paper cannot satisfy that requirement
+        # for more than one assigned student.
         if exam.randomize_questions is not False:
             raise ValueError(
                 "The assigned question pool cannot create a different question paper for every student. "
