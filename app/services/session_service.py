@@ -638,21 +638,6 @@ def generate_session_question_ids(
     # distribution: the creator did not request one.
     group_counts = rules.get("group_counts")
 
-    total_combinations = math.comb(len(optional_question_ids), remaining_count) if remaining_count else 1
-    if remaining_group_counts is not None:
-        available_by_group = {}
-        for question_id in optional_question_ids:
-            details = optional_question_details.get(question_id) or {}
-            key = f"{_enum_value(details.get('difficulty'))}|{_enum_value(details.get('question_type'))}"
-            available_by_group[key] = available_by_group.get(key, 0) + 1
-        total_combinations = 1
-        for group, required in remaining_group_counts.items():
-            available = available_by_group.get(group, 0)
-            if required > available:
-                total_combinations = 0
-                break
-            total_combinations *= math.comb(available, required)
-
     def build_candidate(seed_salt):
         if remaining_count == 0:
             if exam.total_marks is not None and not math.isclose(mandatory_marks, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
@@ -813,7 +798,6 @@ def generate_session_question_ids(
             candidate_combinations = combinations(shuffled_optional_ids, remaining_count)
 
         valid_candidates_seen = 0
-        scanned_candidates = 0
         best_score = None
         best_candidates = []
         preferred_total_marks = (
