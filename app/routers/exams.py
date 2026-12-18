@@ -1350,7 +1350,8 @@ def list_exam_questions(
         QuestionBank,
         (QuestionBank.question_image_data.isnot(None) | QuestionBank.question_image_path.isnot(None)).label("question_image_available"),
     ).options(
-        defer(QuestionBank.question_image_data)
+        defer(QuestionBank.question_image_data),
+        defer(QuestionBank.expected_answer_image_data),
     ).join(
         QuestionBank,
         QuestionBank.id == ExamQuestion.question_id,
