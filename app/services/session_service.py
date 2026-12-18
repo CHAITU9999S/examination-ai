@@ -772,7 +772,7 @@ def generate_session_question_ids(
             )
 
         def effective_mark_cents(question_id):
-            value = get_question_maximum_marks(exam, optional_question_by_id[question_id]))
+            value = get_question_maximum_marks(exam, optional_question_by_id[question_id])
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f"Maximum marks must be positive for question {question_id}.")
             cents = round(float(value) * 100)
