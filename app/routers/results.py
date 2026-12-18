@@ -38,6 +38,53 @@ def _exam_attribution(session: ExamSession, exam: Exam | None, db: Session) -> d
     }
 
 
+def _exam_attribution_batch(pairs: list[tuple[ExamSession, Exam]], db: Session) -> dict:
+    """Resolve exam creator and assignment attribution for multiple result rows."""
+    pair_keys = {(exam.id, session.student_id) for session, exam in pairs}
+    exam_by_id = {exam.id: exam for _, exam in pairs}
+    creator_ids = {exam.created_by for _, exam in pairs if exam.created_by is not None}
+    creators = {
+        user.id: user for user in db.query(User).filter(
+            User.id.in_(creator_ids or {-1})
+        ).all()
+    }
+    exam_ids = {exam_id for exam_id, _ in pair_keys}
+    student_ids = {student_id for _, student_id in pair_keys}
+    assignments_by_pair = {}
+    if exam_ids and student_ids:
+        assignments = db.query(ExamAssignment).filter(
+            ExamAssignment.exam_id.in_(exam_ids),
+            ExamAssignment.student_id.in_(student_ids),
+        ).order_by(ExamAssignment.id.asc()).all()
+        for assignment in assignments:
+            key = (assignment.exam_id, assignment.student_id)
+            if key in pair_keys:
+                assignments_by_pair.setdefault(key, assignment)
+    assigner_ids = {
+        assignment.assigned_by
+        for assignment in assignments_by_pair.values()
+        if assignment.assigned_by is not None
+    }
+    assigners = {
+        user.id: user for user in db.query(User).filter(
+            User.id.in_(assigner_ids or {-1})
+        ).all()
+    }
+    output = {}
+    for exam_id, student_id in pair_keys:
+        exam = exam_by_id[exam_id]
+        assignment = assignments_by_pair.get((exam_id, student_id))
+        creator = creators.get(exam.created_by)
+        assigner = assigners.get(assignment.assigned_by) if assignment else None
+        output[(exam_id, student_id)] = {
+            "creator_name": creator.full_name if creator else "Unknown",
+            "creator_role": creator.role if creator else None,
+            "assigned_by_name": assigner.full_name if assigner else "Unknown",
+            "assigned_by_role": assigner.role if assigner else None,
+        }
+    return output
+
+
 def _require_student_result_access(
     session: ExamSession,
     current_user: User,
@@ -1027,18 +1074,23 @@ def get_exam_results_for_staff(
         ExamSession.submitted_at.desc(),
         ExamSession.id.desc(),
     ).all()
+    attribution_by_pair = _exam_attribution_batch(
+        [(session, exam) for session, student, result in rows],
+        db,
+    )
+    creator = db.query(User).filter(User.id == exam.created_by).first()
 
     return {
         "exam_id": exam.id,
         "exam_title": exam.title,
-        "creator_name": db.query(User).filter(User.id == exam.created_by).first().full_name if db.query(User).filter(User.id == exam.created_by).first() else "Unknown",
+        "creator_name": creator.full_name if creator else "Unknown",
         "total_students": len(rows),
         "results": [
             {
                 "session_id": session.id,
                 "student_id": student.id,
                 "student_name": student.full_name,
-                **_exam_attribution(session, exam, db),
+                **attribution_by_pair[(exam.id, session.student_id)],
                 "session_status": session.status,
                 "submitted_at": session.submitted_at,
                 "face_photo_available": bool(session.face_capture_data),
@@ -1082,6 +1134,10 @@ def get_staff_result_history(
         ExamSession.submitted_at.desc(),
         Result.id.desc(),
     ).limit(1000).all()
+    attribution_by_pair = _exam_attribution_batch(
+        [(session, exam) for result, session, exam, student in rows],
+        db,
+    )
 
     return {
         "total": len(rows),
@@ -1091,7 +1147,7 @@ def get_staff_result_history(
                 "session_id": session.id,
                 "exam_id": exam.id,
                 "exam_title": exam.title,
-                **_exam_attribution(session, exam, db),
+                **attribution_by_pair[(exam.id, session.student_id)],
                 "student_id": student.id,
                 "student_name": student.full_name,
                 "submitted_at": session.submitted_at,
