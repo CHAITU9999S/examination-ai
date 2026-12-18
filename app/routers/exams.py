@@ -3000,21 +3000,23 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
             continue
 
         snapshot = session_marks_snapshot(student_session, selected_ids)
+        question_set = frozenset(selected_ids)
         signature = _paper_mark_signature(selected_ids, snapshot)
-        if exam.randomize_questions is not False and signature in used_signatures:
+        if exam.randomize_questions is not False and question_set in used_question_sets:
             if session_has_started or published:
                 raise ValueError(
-                    "Two students already have identical question papers with identical marks. "
-                    "A started or published paper cannot be rewritten; unpublish before repairing unstarted papers."
+                    "Two students already have identical question papers. "
+                    "Changing per-question marks cannot make an identical question set a different paper. "
+                    "Unpublish before repairing unstarted papers; started attempts cannot be rewritten."
                 )
-            # Older releases could persist duplicate unstarted papers. Keep the
-            # first valid paper and rebuild only the later duplicate.
+            # Repair legacy duplicate question sets even when their saved
+            # per-question marks differ. Question IDs define paper identity.
             student_session.selected_question_ids = None
             student_session.question_marks_snapshot = None
             continue
 
         used_signatures.add(signature)
-        used_question_sets.add(frozenset(selected_ids))
+        used_question_sets.add(question_set)
         existing_papers.append(list(selected_ids))
         existing_records.append({
             "student_id": student_id,
@@ -3032,7 +3034,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
         return {
             "assigned_student_count": len(student_ids),
             "papers_pre_generated": len(existing_records),
-            "distinct_papers_proven": len(used_signatures),
+            "distinct_papers_proven": len(used_question_sets),
             "marks_fallback_used": any(
                 isinstance(session_by_student.get(student_id).question_marks_snapshot, dict)
                 for student_id in student_ids
@@ -3119,64 +3121,13 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                         raise ValueError(
                             "The assigned question pool cannot create a different question paper for every student."
                         )
-                except ValueError as error:
-                    is_capacity_exhausted = (
-                        "different question paper" in str(error).casefold()
-                        or "identical complete paper" in str(error).casefold()
-                    )
-                    if not (allow_repeated and is_capacity_exhausted and original_total_marks is not None):
-                        raise
-
-                    # Every valid question-ID combination has been used. Reuse
-                    # one of those combinations only with a new, valid marks
-                    # snapshot. Mandatory questions keep their configured marks.
-                    repeated = False
-                    candidates = sorted(
-                        paper_records,
-                        key=lambda item: (
-                            sum(
-                                1 for record in paper_records
-                                if frozenset(record["question_ids"]) == frozenset(item["question_ids"])
-                            ),
-                            tuple(sorted(item["question_ids"])),
-                        ),
-                    )
-                    for source in candidates:
-                        if not (set(source["question_ids"]) - mandatory_ids):
-                            continue
-                        try:
-                            snapshot = make_fallback_snapshot(
-                                source["question_ids"],
-                                f"{exam.id}:{assigned_student_id}:reused",
-                                excluded_signatures=signatures,
-                            )
-                        except ValueError:
-                            continue
-                        signature = _paper_mark_signature(source["question_ids"], snapshot)
-                        if signature in signatures:
-                            continue
-                        selected_question_ids = list(source["question_ids"])
-                        generated_papers[assigned_student_id] = selected_question_ids
-                        generated_marks[assigned_student_id] = snapshot
-                        paper_records.append({
-                            "student_id": assigned_student_id,
-                            "question_ids": selected_question_ids,
-                            "marks_snapshot": snapshot,
-                        })
-                        signatures.add(signature)
-                        fallback_used = True
-                        repeated = True
-                        break
-
-                    if not repeated:
-                        raise ValueError(
-                            "The question pool has no unused question combination, and per-question marks "
-                            "cannot create another distinct paper within the permitted type/difficulty ranges."
-                        ) from error
-                    continue
+                except ValueError:
+                    # A different paper always requires a different question-ID
+                    # set. Marks variation is never allowed to disguise a repeat.
+                    raise
 
                 generated_papers[assigned_student_id] = list(selected_question_ids)
-                if total_marks_value is None:
+                if total_marks_value is None and configured_total_marks is not None:
                     snapshot = make_fallback_snapshot(
                         selected_question_ids,
                         f"{exam.id}:{assigned_student_id}:new",
@@ -3185,6 +3136,8 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                     generated_marks[assigned_student_id] = snapshot
                     fallback_used = True
                 else:
+                    # No configured Total Marks means normal question-bank
+                    # marks apply; it is not a request to invoke fallback.
                     snapshot = default_marks_snapshot(selected_question_ids)
 
                 signature = _paper_mark_signature(selected_question_ids, snapshot)
