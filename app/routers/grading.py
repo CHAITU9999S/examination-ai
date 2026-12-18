@@ -1278,20 +1278,28 @@ def bulk_grade_session_answers(
         )
 
     try:
+        locked_answers = db.query(Answer).filter(
+            Answer.id.in_(answer_ids or [-1]),
+            Answer.session_id == session_id,
+        ).with_for_update().all()
+        answers_by_id = {answer.id: answer for answer in locked_answers}
+        question_ids = {answer.question_id for answer in locked_answers}
+        questions_by_id = {
+            question.id: question
+            for question in db.query(QuestionBank).filter(
+                QuestionBank.id.in_(question_ids or {-1})
+            ).all()
+        }
+
         for item in submission.grades:
-            answer = db.query(Answer).filter(
-                Answer.id == item.answer_id,
-                Answer.session_id == session_id,
-            ).with_for_update().first()
+            answer = answers_by_id.get(item.answer_id)
             if answer is None:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Answer {item.answer_id} does not belong to this session.",
                 )
 
-            question = db.query(QuestionBank).filter(
-                QuestionBank.id == answer.question_id,
-            ).first()
+            question = questions_by_id.get(answer.question_id)
             if question is None:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
