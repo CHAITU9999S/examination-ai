@@ -847,9 +847,10 @@ def generate_session_question_ids(
             return (-minimum_dissimilarity, position_collisions, exposure_score), minimum_dissimilarity
 
         if exact_search_performed:
-            question_by_id = {question.id: question for question in optional_questions}
             required_total = float(exam.total_marks) if exam.total_marks is not None else None
-            for optional_combo in itertools.combinations(optional_question_ids, remaining_count):
+            combination_order = list(optional_question_ids)
+            random.Random(f"{exam.id}-{student_id}-combination-order").shuffle(combination_order)
+            for optional_combo in itertools.combinations(combination_order, remaining_count):
                 if not combination_matches_distribution(optional_combo):
                     continue
                 if not combination_matches_timers(optional_combo):
@@ -873,12 +874,12 @@ def generate_session_question_ids(
                     best_minimum_dissimilarity = minimum_dissimilarity
                     best_candidates = [candidate]
                 elif score == best_score:
-                    # Reservoir sampling keeps memory bounded when many
-                    # combinations have the same exposure score.
-                    if len(best_candidates) < 128:
-                        best_candidates.append(candidate)
-                    elif tie_breaker.randrange(2) == 0:
-                        best_candidates[tie_breaker.randrange(len(best_candidates))] = candidate
+                    best_candidates.append(candidate)
+                # A randomized ordering makes this first valid unused
+                # combination a fair candidate. Stop here; only a failed
+                # exhaustive pass needs to inspect every remaining set.
+                selected_ids = candidate
+                break
             if best_candidates:
                 selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
         else:
