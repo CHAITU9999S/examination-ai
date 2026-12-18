@@ -93,46 +93,64 @@ def create_question_bank(
     return {"message": "Question bank created.", "bank_id": bank.id}
 
 
-def _serialize_question_bank(db: Session, bank: QuestionCollection, owner: User | None = None):
-    """Return the same complete summary for browse and owner-management lists."""
-    if owner is None:
-        owner = db.query(User).filter(User.id == bank.created_by).first()
-
-    rows = db.query(Question.question_type, Question.difficulty, Question.marks).join(
-        QuestionCollectionItem,
-        QuestionCollectionItem.question_id == Question.id,
+def _serialize_question_banks(db: Session, bank_owner_rows):
+    """Serialize many question banks with one shared question-summary query."""
+    rows = list(bank_owner_rows)
+    bank_ids = [bank.id for bank, _ in rows]
+    stats_by_bank = {}
+    question_rows = db.query(
+        QuestionCollectionItem.collection_id,
+        Question.question_type,
+        Question.difficulty,
+        Question.marks,
+    ).join(
+        Question, Question.id == QuestionCollectionItem.question_id
     ).filter(
-        QuestionCollectionItem.collection_id == bank.id,
+        QuestionCollectionItem.collection_id.in_(bank_ids or [-1])
     ).all()
 
-    type_counts: dict[str, int] = {}
-    difficulty_counts: dict[str, int] = {}
-    type_difficulty_counts: dict[str, dict[str, int]] = {}
-    total_marks = 0.0
-    for question_type, difficulty, marks in rows:
+    for bank_id, question_type, difficulty, marks in question_rows:
+        stats = stats_by_bank.setdefault(bank_id, {
+            "question_count": 0,
+            "question_types": {},
+            "difficulty_counts": {},
+            "question_type_difficulty_counts": {},
+            "maximum_marks": 0.0,
+        })
         type_name = getattr(question_type, "value", question_type)
-        type_counts[type_name] = type_counts.get(type_name, 0) + 1
         level = (difficulty or "unspecified").casefold()
-        difficulty_counts[level] = difficulty_counts.get(level, 0) + 1
-        type_difficulty_counts.setdefault(type_name, {})
-        type_difficulty_counts[type_name][level] = type_difficulty_counts[type_name].get(level, 0) + 1
-        total_marks += float(marks or 0)
+        stats["question_count"] += 1
+        stats["question_types"][type_name] = stats["question_types"].get(type_name, 0) + 1
+        stats["difficulty_counts"][level] = stats["difficulty_counts"].get(level, 0) + 1
+        type_counts = stats["question_type_difficulty_counts"].setdefault(type_name, {})
+        type_counts[level] = type_counts.get(level, 0) + 1
+        stats["maximum_marks"] += float(marks or 0)
 
-    return {
-        "id": bank.id,
-        "name": bank.name,
-        "description": bank.description,
-        "subject": bank.subject,
-        "question_count": len(rows),
-        "question_types": type_counts,
-        "difficulty_counts": difficulty_counts,
-        "question_type_difficulty_counts": type_difficulty_counts,
-        "maximum_marks": total_marks,
-        "created_by": owner.id if owner else bank.created_by,
-        "created_by_name": owner.full_name if owner else "Deleted user",
-        "created_by_role": owner.role if owner else "unknown",
-        "created_at": bank.created_at,
-    }
+    serialized = []
+    for bank, owner in rows:
+        stats = stats_by_bank.get(bank.id, {
+            "question_count": 0,
+            "question_types": {},
+            "difficulty_counts": {},
+            "question_type_difficulty_counts": {},
+            "maximum_marks": 0.0,
+        })
+        serialized.append({
+            "id": bank.id,
+            "name": bank.name,
+            "description": bank.description,
+            "subject": bank.subject,
+            "question_count": stats["question_count"],
+            "question_types": stats["question_types"],
+            "difficulty_counts": stats["difficulty_counts"],
+            "question_type_difficulty_counts": stats["question_type_difficulty_counts"],
+            "maximum_marks": stats["maximum_marks"],
+            "created_by": owner.id if owner else bank.created_by,
+            "created_by_name": owner.full_name if owner else "Deleted user",
+            "created_by_role": owner.role if owner else "unknown",
+            "created_at": bank.created_at,
+        })
+    return serialized
 
 
 @router.get("/browse")
@@ -144,7 +162,7 @@ def browse_question_banks(
     rows = db.query(QuestionCollection, User).outerjoin(
         User, User.id == QuestionCollection.created_by
     ).order_by(QuestionCollection.created_at.desc(), QuestionCollection.id.desc()).all()
-    return [_serialize_question_bank(db, bank, owner) for bank, owner in rows]
+    return _serialize_question_banks(db, rows)
 
 
 @router.get("/")
@@ -156,7 +174,7 @@ def list_question_banks(
     banks = db.query(QuestionCollection).filter(
         QuestionCollection.created_by == current_user.id
     ).order_by(QuestionCollection.created_at.desc(), QuestionCollection.id.desc()).all()
-    return [_serialize_question_bank(db, bank, current_user) for bank in banks]
+    return _serialize_question_banks(db, [(bank, current_user) for bank in banks])
 
 
 
