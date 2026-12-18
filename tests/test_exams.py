@@ -1941,6 +1941,36 @@ def test_validation_pre_generates_a_unique_saved_paper_for_each_assigned_student
     assert published.status_code == 200
 
 
+def test_marks_fallback_keeps_each_student_paper_at_the_configured_total(client, db_session):
+    creator = create_user(db_session, "examiner", "paper_marks_fallback_creator@test.com")
+    student = create_user(db_session, "student", "paper_marks_fallback_student@test.com")
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Per Student Marks Fallback", subject="Science", duration_minutes=30,
+        total_questions=2, total_marks=6, randomize_questions=True,
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(question_text=f"Written question {index}", question_type="short_answer", subject="Science", difficulty="medium", marks=4, created_by=creator.id)
+        for index in range(2)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    db_session.add(ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True))
+    db_session.commit()
+
+    validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True
+    session = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id, ExamSession.student_id == student.id).one()
+    assert session.question_marks_snapshot is not None
+    assert sum(session.question_marks_snapshot.values()) == 6
+    assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
+
+
 def test_validation_blocks_publication_when_distinct_papers_are_insufficient(client, db_session):
     creator = create_user(db_session, "examiner", "paper_capacity_creator@test.com")
     students = [
