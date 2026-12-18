@@ -333,7 +333,7 @@ class Exam(Base):
     # and active student assignment set that was checked by the examiner.
     paper_validation_fingerprint = Column(String(64), nullable=True)
     paper_validation_at = Column(DateTime(), nullable=True)
-    paper_validation_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    paper_validation_by = Column(Integer, ForeignKey("users.id"), nullable=True)
 
     negative_marking = Column(Boolean, nullable=True)
 
