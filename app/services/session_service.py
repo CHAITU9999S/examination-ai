@@ -576,6 +576,53 @@ def generate_session_question_ids(
         previous_selections = [(selection,) for selection in generation_context["previous_selections"]]
     used_papers = {frozenset(paper) for paper in previous_paper_lists}
 
+    # Cache paper-comparison structures across all students in one bulk
+    # assignment. This avoids repeatedly scanning every earlier paper for
+    # every candidate generated for every student.
+    if generation_context is not None:
+        cache = generation_context.get("_paper_selection_cache")
+        if cache is None:
+            optional_index = {question_id: index for index, question_id in enumerate(optional_question_ids)}
+            position_counts = [dict() for _ in range(question_count)]
+            previous_optional_masks = []
+            usage_counts_cache = {question_id: 0 for question_id in optional_question_ids}
+            for paper in previous_paper_lists:
+                for index, question_id in enumerate(paper):
+                    position_counts[index][question_id] = position_counts[index].get(question_id, 0) + 1
+                mask = 0
+                for question_id in set(paper):
+                    if question_id in optional_index:
+                        mask |= 1 << optional_index[question_id]
+                        usage_counts_cache[question_id] += 1
+                previous_optional_masks.append(mask)
+            cache = {
+                "previous_paper_lists": previous_paper_lists,
+                "used_papers": used_papers,
+                "position_counts": position_counts,
+                "optional_index": optional_index,
+                "previous_optional_masks": previous_optional_masks,
+                "usage_counts": usage_counts_cache,
+            }
+            generation_context["_paper_selection_cache"] = cache
+        previous_paper_lists = cache["previous_paper_lists"]
+        used_papers = cache["used_papers"]
+        position_counts = cache["position_counts"]
+        previous_optional_masks = cache["previous_optional_masks"]
+        optional_index = cache["optional_index"]
+    else:
+        position_counts = [dict() for _ in range(question_count)]
+        for paper in previous_paper_lists:
+            for index, question_id in enumerate(paper):
+                position_counts[index][question_id] = position_counts[index].get(question_id, 0) + 1
+        optional_index = {question_id: index for index, question_id in enumerate(optional_question_ids)}
+        previous_optional_masks = []
+        for paper in previous_paper_lists:
+            mask = 0
+            for question_id in set(paper):
+                if question_id in optional_index:
+                    mask |= 1 << optional_index[question_id]
+            previous_optional_masks.append(mask)
+
     # With no explicit type/difficulty counts, select the configured total
     # from the complete eligible question pool. Do not invent a balanced
     # distribution: the creator did not request one.
@@ -638,10 +685,8 @@ def generate_session_question_ids(
                 ordered = list(combined)
                 random.Random(f"{exam.id}-{student_id}-{seed_salt}-order-{order_seed}").shuffle(ordered)
                 collisions = sum(
-                    1
-                    for previous in previous_paper_lists
+                    position_counts[index].get(question_id, 0)
                     for index, question_id in enumerate(ordered)
-                    if index < len(previous) and previous[index] == question_id
                 )
                 if best_collisions is None or collisions < best_collisions:
                     best_order = ordered
@@ -694,11 +739,15 @@ def generate_session_question_ids(
             sampled_papers.add(candidate_key)
 
             candidate_optional_set = set(candidate) - mandatory_ids
-            if previous_optional_sets and remaining_count:
-                minimum_dissimilarity = min(
-                    1.0 - (len(candidate_optional_set.intersection(previous_set)) / remaining_count)
-                    for previous_set in previous_optional_sets
+            if previous_optional_masks and remaining_count:
+                candidate_mask = 0
+                for question_id in candidate_optional_set:
+                    candidate_mask |= 1 << optional_index[question_id]
+                maximum_overlap = max(
+                    (candidate_mask & previous_mask).bit_count()
+                    for previous_mask in previous_optional_masks
                 )
+                minimum_dissimilarity = 1.0 - (maximum_overlap / remaining_count)
             else:
                 minimum_dissimilarity = 1.0
 
@@ -706,14 +755,14 @@ def generate_session_question_ids(
             # student's paper. This includes mandatory questions, whose
             # presence is fixed but whose order can still vary.
             position_collisions = sum(
-                1
-                for previous in previous_paper_lists
+                position_counts[index].get(question_id, 0)
                 for index, question_id in enumerate(candidate)
-                if index < len(previous) and previous[index] == question_id
             )
 
             candidate_optional_ids = [question_id for question_id in candidate if question_id in usage_counts]
-            projected_counts = dict(usage_counts)
+            projected_counts = dict(
+                cache["usage_counts"] if generation_context is not None else usage_counts
+            )
             for question_id in candidate_optional_ids:
                 projected_counts[question_id] += 1
             exposure_score = tuple(sorted(projected_counts.values(), reverse=True))
@@ -819,7 +868,23 @@ def generate_session_question_ids(
         )
 
     if generation_context is not None:
-        generation_context["previous_selections"].append(list(selected_ids))
+        saved_selection = list(selected_ids)
+        generation_context["previous_selections"].append(saved_selection)
+        cache = generation_context.get("_paper_selection_cache")
+        if cache is not None:
+            cache["previous_paper_lists"].append(saved_selection)
+            cache["used_papers"].add(frozenset(saved_selection))
+            for index, question_id in enumerate(saved_selection):
+                cache["position_counts"][index][question_id] = (
+                    cache["position_counts"][index].get(question_id, 0) + 1
+                )
+            optional_mask = 0
+            for question_id in set(saved_selection):
+                optional_position = cache["optional_index"].get(question_id)
+                if optional_position is not None:
+                    optional_mask |= 1 << optional_position
+                    cache["usage_counts"][question_id] += 1
+            cache["previous_optional_masks"].append(optional_mask)
 
     return selected_ids
 
