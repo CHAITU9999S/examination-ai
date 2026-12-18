@@ -3139,7 +3139,6 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                     signatures.add(signature)
                     question_sets.add(selected_set)
                     generated_papers[assigned_student_id] = list(selected_question_ids)
-                    context["previous_selections"].append(list(selected_question_ids))
                 except ValueError as error:
                     return (
                         generated_papers,
