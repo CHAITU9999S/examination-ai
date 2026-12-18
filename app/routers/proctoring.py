@@ -727,6 +727,8 @@ def list_flagged_proctoring_sessions(
         preview_rows = db.query(
             ProctorEvent,
             ProctorEvent.snapshot_data.isnot(None).label("snapshot_available"),
+        ).options(
+            defer(ProctorEvent.snapshot_data)
         ).join(
             ranked_events, ranked_events.c.event_id == ProctorEvent.id
         ).filter(
