@@ -805,6 +805,124 @@ def generate_session_question_ids(
         if best_candidates:
             selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
 
+        # Sampling is an optimisation, not proof that no unused paper exists.
+        # For finite pools of manageable size, enumerate every remaining
+        # question-ID combination so a repeated seeded candidate cannot cause
+        # a false capacity failure. Marks, group distributions, mandatory
+        # questions and timing rules are checked before accepting a candidate.
+        if selected_ids is None and total_combinations <= 100000:
+            from itertools import combinations
+
+            search_questions = list(optional_questions)
+            random.Random(f"{exam.id}-{student_id}-exhaustive-combinations").shuffle(search_questions)
+            question_by_id = {question.id: question for question in questions}
+            individual_marks = rules.get("question_marks") if isinstance(rules.get("question_marks"), dict) else {}
+            configured_marks = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
+            required_marks_cents = (
+                round((float(exam.total_marks) - mandatory_marks) * 100)
+                if exam.total_marks is not None else None
+            )
+            assignment_timers = (
+                generation_context["assignment_timers"]
+                if generation_context is not None
+                else dict(db.query(
+                    ExamQuestion.question_id,
+                    ExamQuestion.question_time_limit_seconds,
+                ).filter(ExamQuestion.exam_id == exam.id).all())
+            )
+
+            for optional_combo in combinations(search_questions, remaining_count):
+                optional_ids = [question.id for question in optional_combo]
+                paper_key = frozenset([question.id for question in mandatory_questions] + optional_ids)
+                if paper_key in used_papers:
+                    continue
+
+                group_counts_for_candidate = {}
+                difficulty_counts_for_candidate = {}
+                type_counts_for_candidate = {}
+                for question_id in optional_ids:
+                    question = question_by_id[question_id]
+                    question_type = _enum_value(question.question_type)
+                    difficulty = _enum_value(question.difficulty)
+                    group_key = f"{difficulty}|{question_type}"
+                    group_counts_for_candidate[group_key] = group_counts_for_candidate.get(group_key, 0) + 1
+                    difficulty_counts_for_candidate[difficulty] = difficulty_counts_for_candidate.get(difficulty, 0) + 1
+                    type_counts_for_candidate[question_type] = type_counts_for_candidate.get(question_type, 0) + 1
+
+                if remaining_group_counts is not None and any(
+                    group_counts_for_candidate.get(group, 0) != int(required)
+                    for group, required in remaining_group_counts.items()
+                ):
+                    continue
+                if remaining_group_counts is not None and any(
+                    group not in remaining_group_counts for group in group_counts_for_candidate
+                ):
+                    continue
+                if remaining_group_counts is None and remaining_difficulty_counts is not None and any(
+                    difficulty_counts_for_candidate.get(key, 0) != int(required)
+                    for key, required in remaining_difficulty_counts.items()
+                ):
+                    continue
+                if remaining_group_counts is None and remaining_type_counts is not None and any(
+                    type_counts_for_candidate.get(key, 0) != int(required)
+                    for key, required in remaining_type_counts.items()
+                ):
+                    continue
+
+                if required_marks_cents is not None:
+                    candidate_marks_cents = 0
+                    for question_id in optional_ids:
+                        question = question_by_id[question_id]
+                        group_key = f"{_enum_value(question.difficulty)}|{_enum_value(question.question_type)}"
+                        value = (
+                            individual_marks.get(str(question_id), question.marks or 0)
+                            if individual_marks
+                            else configured_marks.get(group_key, question.marks or 0)
+                        )
+                        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                            candidate_marks_cents = -1
+                            break
+                        candidate_marks_cents += round(float(value) * 100)
+                    if candidate_marks_cents != required_marks_cents:
+                        continue
+
+                candidate_ids = [question.id for question in mandatory_questions] + optional_ids
+                if question_time_limits:
+                    valid_timers = True
+                    for question_id in candidate_ids:
+                        question = question_by_id[question_id]
+                        group_key = f"{_enum_value(question.difficulty)}|{_enum_value(question.question_type)}"
+                        seconds = question_time_limits.get(group_key)
+                        if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 1 or seconds > 7200:
+                            valid_timers = False
+                            break
+                    if not valid_timers:
+                        continue
+
+                if exam.duration_minutes is not None:
+                    total_seconds = 0
+                    valid_timers = True
+                    for question_id in candidate_ids:
+                        question = question_by_id[question_id]
+                        group_key = f"{_enum_value(question.difficulty)}|{_enum_value(question.question_type)}"
+                        seconds = assignment_timers.get(question_id)
+                        if seconds is None:
+                            seconds = question_time_limits.get(group_key)
+                        if seconds is not None:
+                            if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 1 or seconds > 7200:
+                                valid_timers = False
+                                break
+                            total_seconds += seconds
+                    if not valid_timers or total_seconds > exam.duration_minutes * 60:
+                        continue
+
+                if exam.randomize_questions is not False:
+                    random.Random(
+                        f"{exam.id}-{student_id}-exhaustive-order-{len(optional_ids)}-{sum(optional_ids)}"
+                    ).shuffle(candidate_ids)
+                selected_ids = candidate_ids
+                break
+
     if selected_ids is None:
         # Reusing individual questions across students is acceptable, but
         # assigning an identical complete paper is not. All-mandatory papers

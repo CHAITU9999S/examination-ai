@@ -3037,6 +3037,14 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
         from app.services.exam_marks import allocate_fallback_question_marks, get_question_maximum_marks
         for student_id, selected_ids in selected_by_student.items():
             student_session = session_by_student[student_id]
+            # A started attempt is immutable. In particular, a fallback needed
+            # for a newly assigned student must never rewrite marks already
+            # frozen on an earlier student's paper.
+            if (
+                student_session.started_at is not None
+                or student_session.status not in (None, "not_started")
+            ):
+                continue
             selected_questions = [questions_by_id[question_id] for question_id in selected_ids]
             if fallback_marks_used:
                 ai_proposal = _ai_suggest_fallback_question_marks(exam, selected_questions)

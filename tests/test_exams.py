@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.auth import create_access_token
 from app.models import User, Exam, ExamAssignment, ExamQuestion, ExamSession, QuestionBank, Option
+from app.services import session_service
 from app.question_bank_models import QuestionCollection, QuestionCollectionItem
 
 
@@ -2083,6 +2084,144 @@ def test_marks_fallback_keeps_each_student_paper_at_the_configured_total(client,
     assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
 
 
+def test_exhaustive_combinations_find_an_unused_paper_when_seeded_sampling_repeats(db_session, monkeypatch):
+    creator = create_user(db_session, "examiner", "exhaustive_combo_creator@test.com")
+    exam = Exam(
+        title="Exhaustive Combination Search", subject="Science", duration_minutes=30,
+        total_questions=1, total_marks=1, randomize_questions=True,
+        selection_rules={"group_counts": {"medium|MCQ": 1}},
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(question_text=f"Combination question {index}", question_type="MCQ",
+                    subject="Science", difficulty="medium", marks=1, created_by=creator.id)
+        for index in range(3)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    db_session.commit()
+
+    # Simulate a sampler that repeatedly proposes the same valid paper. The
+    # exhaustive combination fallback must still discover another valid set.
+    monkeypatch.setattr(
+        session_service,
+        "_generate_exact_marks_selection",
+        lambda **kwargs: [questions[0].id],
+    )
+    first_student = create_user(db_session, "student", "exhaustive_combo_one@test.com")
+    second_student = create_user(db_session, "student", "exhaustive_combo_two@test.com")
+    first_paper = session_service.generate_session_question_ids(exam, first_student.id, db_session)
+    db_session.add(ExamSession(
+        exam_id=exam.id, student_id=first_student.id, status="not_started",
+        selected_question_ids=first_paper, visited_question_ids=[],
+    ))
+    db_session.commit()
+
+    second_paper = session_service.generate_session_question_ids(exam, second_student.id, db_session)
+    assert set(first_paper) != set(second_paper)
+
+
+def test_marks_fallback_creates_distinct_papers_for_multiple_students(client, db_session):
+    creator = create_user(db_session, "examiner", "multi_marks_fallback_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"multi_marks_fallback_student_{index}@test.com")
+        for index in range(2)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Multi Student Marks Fallback", subject="Science", duration_minutes=30,
+        total_questions=2, total_marks=6, randomize_questions=True,
+        selection_rules={"group_counts": {"medium|short_answer": 2}},
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(question_text=f"Fallback written question {index}", question_type="short_answer",
+                    subject="Science", difficulty="medium", marks=4, created_by=creator.id)
+        for index in range(3)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    for student in students:
+        db_session.add(ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True))
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True, validation.json()
+    sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
+    assert len(sessions) == 2
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 2
+    assert all(
+        sum(session.question_marks_snapshot.values()) == 6
+        and all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
+        for session in sessions
+    )
+
+
+def test_marks_fallback_does_not_rewrite_a_started_students_saved_marks(client, db_session):
+    creator = create_user(db_session, "examiner", "started_marks_preserve_creator@test.com")
+    started_student = create_user(db_session, "student", "started_marks_preserve_started@test.com")
+    new_student = create_user(db_session, "student", "started_marks_preserve_new@test.com")
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Preserve Started Paper Marks", subject="Science", duration_minutes=30,
+        total_questions=2, total_marks=6, randomize_questions=True,
+        selection_rules={"group_counts": {"medium|short_answer": 2}},
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(question_text=f"Started fallback question {index}", question_type="short_answer",
+                    subject="Science", difficulty="medium", marks=4, created_by=creator.id)
+        for index in range(3)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    db_session.add_all([
+        ExamAssignment(exam_id=exam.id, student_id=started_student.id, assigned_by=creator.id, is_active=True),
+        ExamAssignment(exam_id=exam.id, student_id=new_student.id, assigned_by=creator.id, is_active=True),
+        ExamSession(
+            exam_id=exam.id, student_id=started_student.id, status="in_progress",
+            started_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            selected_question_ids=[questions[0].id, questions[1].id],
+            question_marks_snapshot={str(questions[0].id): 2.5, str(questions[1].id): 3.5},
+            visited_question_ids=[],
+        ),
+    ])
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True, validation.json()
+    db_session.expire_all()
+    started_session = db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.student_id == started_student.id,
+    ).one()
+    new_session = db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.student_id == new_student.id,
+    ).one()
+    assert started_session.question_marks_snapshot == {
+        str(questions[0].id): 2.5, str(questions[1].id): 3.5,
+    }
+    assert sum(new_session.question_marks_snapshot.values()) == 6
+    assert set(started_session.selected_question_ids) != set(new_session.selected_question_ids)
+
+
 def test_validation_blocks_publication_when_distinct_papers_are_insufficient(client, db_session):
     creator = create_user(db_session, "examiner", "paper_capacity_creator@test.com")
     students = [
@@ -2092,7 +2231,7 @@ def test_validation_blocks_publication_when_distinct_papers_are_insufficient(cli
     start = datetime.now(timezone.utc) + timedelta(days=1)
     exam = Exam(
         title="Insufficient Distinct Papers", subject="Science", duration_minutes=30,
-        total_questions=2, randomize_questions=True,
+        total_questions=2, total_marks=2, randomize_questions=True,
         start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
         created_by=creator.id,
     )
