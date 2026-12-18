@@ -501,7 +501,11 @@ def generate_session_question_ids(
         difficulty = _enum_value(question.difficulty)
         group_key = f"{difficulty}|{q_type}"
         mandatory_counts[group_key] = mandatory_counts.get(group_key, 0) + 1
-        mandatory_marks += float(individual_marks.get(str(question.id), configured_marks.get(group_key, question.marks or 0)))
+        mark_value = (
+            individual_marks.get(str(question.id), question.marks or 0)
+            if individual_marks else configured_marks.get(group_key, question.marks or 0)
+        )
+        mandatory_marks += float(mark_value))
 
     requested_group_counts = rules.get("group_counts")
     remaining_group_counts = None
@@ -767,7 +771,10 @@ def generate_session_question_ids(
             group_key = f"{difficulty}|{question_type}"
             individual = rules.get("question_marks") if isinstance(rules.get("question_marks"), dict) else {}
             grouped = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
-            value = individual.get(str(question_id), grouped.get(group_key, question.marks or 0))
+            value = (
+                individual.get(str(question_id), question.marks or 0)
+                if individual else grouped.get(group_key, question.marks or 0)
+            )
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f"Maximum marks must be positive for question {question_id}.")
             cents = round(float(value) * 100)
@@ -807,10 +814,9 @@ def generate_session_question_ids(
             raw_capacity = math.comb(len(shuffled_optional_ids), remaining_count)
             candidate_combinations = combinations(shuffled_optional_ids, remaining_count)
 
-        # Exhaust finite pools up to this safety ceiling. For very large pools,
-        # randomized question ordering keeps the bounded search representative;
-        # the common limited-pool cases are always enumerated completely.
-        scan_limit = min(int(raw_capacity), 100000) if raw_capacity is not None else 100000
+        # Search the full mathematical space when necessary. The first 100k
+        # combinations provide a balancing window, not a hard capacity limit.
+        scan_limit = int(raw_capacity) if raw_capacity is not None else 0
         valid_candidates_seen = 0
         scanned_candidates = 0
         best_score = None
@@ -825,6 +831,17 @@ def generate_session_question_ids(
             if preferred_total_marks is not None else None
         )
         enforce_exact_marks = exam.total_marks is not None
+        preflight_candidate = build_candidate(0)
+        preflight_candidate_is_unused = frozenset(preflight_candidate) not in used_papers
+        preflight_optional_ids = [
+            question_id for question_id in preflight_candidate
+            if question_id not in mandatory_ids
+        ]
+        preflight_candidate_is_exact = (
+            target_optional_marks is None
+            or sum(effective_mark_cents(question_id) for question_id in preflight_optional_ids)
+            == target_optional_marks
+        )
 
         for optional_ids in candidate_combinations:
             scanned_candidates += 1
@@ -970,7 +987,19 @@ def generate_session_question_ids(
                 elif tie_breaker.random() < 0.05:
                     best_candidates[tie_breaker.randrange(len(best_candidates))] = candidate
 
-        if best_candidates:
+            # Do not stop at the balancing window while only fallback-mark
+            # candidates have been seen. Exact-mark options always take priority.
+            if scanned_candidates >= 100000 and (
+                (best_candidates and best_score[0] == 0)
+                or (preflight_candidate_is_unused and preflight_candidate_is_exact)
+            ):
+                break
+
+        if best_candidates and best_score[0] == 0:
+            selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
+        elif preflight_candidate_is_unused and preflight_candidate_is_exact:
+            selected_ids = preflight_candidate
+        elif best_candidates:
             selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
         elif target_optional_marks is not None and valid_candidates_seen == 0:
             raise ValueError(
