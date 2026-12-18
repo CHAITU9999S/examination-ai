@@ -1,4 +1,5 @@
 import math
+import itertools
 
 
 from sqlalchemy.orm import Session, defer
@@ -729,29 +730,92 @@ def generate_session_question_ids(
             for usage_count in usage_counts.values():
                 usage_histogram[usage_count] = usage_histogram.get(usage_count, 0) + 1
 
-        # Sample many valid, non-identical papers. The best exposure profile
-        # minimizes the most-used question counts first; randomized candidate
-        # generation and tie-breaking ensure repeated questions are not chosen
-        # by their position in the question bank.
+        # Prefer an exact combinations search for manageable pools. This proves
+        # whether a marks-compatible unused paper exists instead of relying on
+        # random retries that can miss valid combinations.
         import random
         tie_breaker = random.Random(f"{exam.id}-{student_id}-balanced-paper")
         best_score = None
         best_candidates = []
         best_minimum_dissimilarity = -1.0
         available_unique_papers = max(0, total_combinations - len(used_papers))
-        candidate_limit = min(256, available_unique_papers)
-        # Avoid spending thousands of attempts trying to rediscover a small
-        # finite set of possible papers during validation or student start.
-        attempt_limit = min(10000, max(64, candidate_limit * 20))
-        sampled_papers = set()
+        exact_search_limit = 100000
+        exact_search_performed = total_combinations <= exact_search_limit
+        has_unused_combination_without_marks = False
 
-        for seed_salt in range(attempt_limit if candidate_limit else 0):
-            candidate = build_candidate(seed_salt)
-            candidate_key = frozenset(candidate)
-            if candidate_key in used_papers or candidate_key in sampled_papers:
-                continue
-            sampled_papers.add(candidate_key)
+        def combination_matches_distribution(candidate_ids):
+            if remaining_group_counts is not None:
+                actual = {}
+                for question_id in candidate_ids:
+                    details = optional_question_details[question_id]
+                    key = f"{_enum_value(details.get('difficulty'))}|{_enum_value(details.get('question_type'))}"
+                    actual[key] = actual.get(key, 0) + 1
+                if any(actual.get(key, 0) != count for key, count in remaining_group_counts.items()):
+                    return False
+            else:
+                if remaining_difficulty_counts is not None:
+                    actual_difficulties = {}
+                    for question_id in candidate_ids:
+                        difficulty = optional_question_details[question_id]["difficulty"]
+                        actual_difficulties[difficulty] = actual_difficulties.get(difficulty, 0) + 1
+                    if any(actual_difficulties.get(key, 0) != count for key, count in remaining_difficulty_counts.items()):
+                        return False
+                if remaining_type_counts is not None:
+                    actual_types = {}
+                    for question_id in candidate_ids:
+                        question_type = optional_question_details[question_id]["question_type"]
+                        actual_types[question_type] = actual_types.get(question_type, 0) + 1
+                    if any(actual_types.get(key, 0) != count for key, count in remaining_type_counts.items()):
+                        return False
+            return True
 
+        def combination_matches_timers(candidate_ids):
+            all_ids = [question.id for question in mandatory_questions] + list(candidate_ids)
+            group_limits = rules.get("question_time_limits") or {}
+            assignment_limits = (
+                generation_context.get("assignment_timers", {})
+                if generation_context is not None
+                else dict(db.query(
+                    ExamQuestion.question_id,
+                    ExamQuestion.question_time_limit_seconds,
+                ).filter(
+                    ExamQuestion.exam_id == exam.id,
+                    ExamQuestion.question_id.in_(all_ids),
+                ).all())
+            )
+            total_seconds = 0
+            for question_id in all_ids:
+                details = question_details[question_id]
+                group_key = f"{_enum_value(details.get('difficulty'))}|{_enum_value(details.get('question_type'))}"
+                group_seconds = group_limits.get(group_key)
+                if group_limits and (
+                    isinstance(group_seconds, bool)
+                    or not isinstance(group_seconds, int)
+                    or group_seconds < 1
+                    or group_seconds > 7200
+                ):
+                    return False
+                seconds = assignment_limits.get(question_id)
+                if seconds is None:
+                    seconds = group_seconds
+                if seconds is not None:
+                    if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 1 or seconds > 7200:
+                        return False
+                    total_seconds += seconds
+            return exam.duration_minutes is None or total_seconds <= exam.duration_minutes * 60
+
+        def combination_marks(candidate_ids):
+            total = mandatory_marks
+            for question_id in candidate_ids:
+                question = next(q for q in optional_questions if q.id == question_id)
+                group_key = f"{_enum_value(question.difficulty)}|{_enum_value(question.question_type)}"
+                value = individual_marks.get(str(question_id), configured_marks.get(group_key, question.marks or 0))
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                    return None
+                total += float(value)
+            return total
+
+        def score_candidate(candidate):
             candidate_optional_set = set(candidate) - mandatory_ids
             if previous_optional_masks and remaining_count:
                 candidate_mask = 0
@@ -764,15 +828,10 @@ def generate_session_question_ids(
                 minimum_dissimilarity = 1.0 - (maximum_overlap / remaining_count)
             else:
                 minimum_dissimilarity = 1.0
-
-            # Shared questions should not occupy the same position in another
-            # student's paper. This includes mandatory questions, whose
-            # presence is fixed but whose order can still vary.
             position_collisions = sum(
                 position_counts[index].get(question_id, 0)
                 for index, question_id in enumerate(candidate)
             )
-
             candidate_optional_ids = [question_id for question_id in candidate if question_id in usage_counts]
             projected_histogram = dict(usage_histogram)
             for question_id in candidate_optional_ids:
@@ -785,20 +844,71 @@ def generate_session_question_ids(
                 (count, projected_histogram[count])
                 for count in sorted(projected_histogram, reverse=True)
             )
+            return (-minimum_dissimilarity, position_collisions, exposure_score), minimum_dissimilarity
 
-            # Maximise the minimum dissimilarity against every previous paper
-            # first, then vary positions, then balance question exposure.
-            score = (-minimum_dissimilarity, position_collisions, exposure_score)
-            if best_score is None or score < best_score:
-                best_score = score
-                best_minimum_dissimilarity = minimum_dissimilarity
-                best_candidates = [candidate]
-            elif score == best_score:
-                best_candidates.append(candidate)
+        if exact_search_performed:
+            question_by_id = {question.id: question for question in optional_questions}
+            required_total = float(exam.total_marks) if exam.total_marks is not None else None
+            for optional_combo in itertools.combinations(optional_question_ids, remaining_count):
+                if not combination_matches_distribution(optional_combo):
+                    continue
+                if not combination_matches_timers(optional_combo):
+                    continue
+                combo_key = frozenset(tuple(mandatory_ids) + tuple(optional_combo))
+                if combo_key in used_papers:
+                    continue
 
-            if len(sampled_papers) >= candidate_limit:
-                break
+                has_unused_combination_without_marks = True
+                if required_total is not None:
+                    paper_total = combination_marks(optional_combo)
+                    if paper_total is None or not math.isclose(paper_total, required_total, rel_tol=0, abs_tol=0.0001):
+                        continue
 
+                candidate = [question.id for question in mandatory_questions] + list(optional_combo)
+                if exam.randomize_questions is not False:
+                    random.Random(f"{exam.id}-{student_id}-{tuple(sorted(combo_key))}").shuffle(candidate)
+                score, minimum_dissimilarity = score_candidate(candidate)
+                if best_score is None or score < best_score:
+                    best_score = score
+                    best_minimum_dissimilarity = minimum_dissimilarity
+                    best_candidates = [candidate]
+                elif score == best_score:
+                    # Reservoir sampling keeps memory bounded when many
+                    # combinations have the same exposure score.
+                    if len(best_candidates) < 128:
+                        best_candidates.append(candidate)
+                    elif tie_breaker.randrange(2) == 0:
+                        best_candidates[tie_breaker.randrange(len(best_candidates))] = candidate
+            if best_candidates:
+                selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
+        else:
+            # Large pools are sampled to find enough papers efficiently. If
+            # sampling cannot find one, the result is explicitly inconclusive:
+            # marks fallback is not allowed without proving marks caused the
+            # shortage.
+            candidate_limit = min(50000, available_unique_papers)
+            attempt_limit = min(100000, max(1000, candidate_limit * 30))
+            sampled_papers = set()
+            for seed_salt in range(attempt_limit if candidate_limit else 0):
+                candidate = build_candidate(seed_salt)
+                candidate_key = frozenset(candidate)
+                if candidate_key in used_papers or candidate_key in sampled_papers:
+                    continue
+                sampled_papers.add(candidate_key)
+                score, minimum_dissimilarity = score_candidate(candidate)
+                if best_score is None or score < best_score:
+                    best_score = score
+                    best_minimum_dissimilarity = minimum_dissimilarity
+                    best_candidates = [candidate]
+                elif score == best_score:
+                    if len(best_candidates) < 128:
+                        best_candidates.append(candidate)
+                    elif tie_breaker.randrange(2) == 0:
+                        best_candidates[tie_breaker.randrange(len(best_candidates))] = candidate
+                if len(sampled_papers) >= candidate_limit:
+                    break
+            if best_candidates:
+                selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
         # Any unused question-ID combination is a valid distinct paper.
         # Similarity is an exposure-balancing preference, not a reason to reject
         # an otherwise valid paper when the class has limited question capacity.
@@ -806,13 +916,20 @@ def generate_session_question_ids(
             selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
 
     if selected_ids is None:
-        # Reusing individual questions across students is acceptable, but
-        # assigning an identical complete paper is not. All-mandatory papers
-        # are the sole exception because every position is intentionally fixed.
         if exam.randomize_questions is not False and remaining_count > 0:
+            if exact_search_performed and has_unused_combination_without_marks and exam.total_marks is not None:
+                raise ValueError(
+                    "Unused distinct question combinations exist, but the configured Total Marks prevent those papers from being generated. "
+                    "The system may use per-student question-mark allocation as the final fallback while preserving the examination total."
+                )
+            if not exact_search_performed:
+                raise ValueError(
+                    "The question pool is large and the bounded search could not prove whether another valid distinct paper exists. "
+                    "No marks fallback was applied because question-combination capacity has not been exhausted."
+                )
             raise ValueError(
-                "The assigned question pool cannot create a different question paper for every student. "
-                "Add more non-mandatory questions so students do not receive identical papers."
+                "The assigned question pool has no unused valid distinct question combination for this student. "
+                "Changing marks cannot make an identical question set into a different paper."
             )
         selected_ids = build_candidate(10000)
 
