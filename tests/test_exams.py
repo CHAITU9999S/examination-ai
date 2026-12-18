@@ -1978,7 +1978,7 @@ def test_revalidation_repairs_duplicate_papers_in_existing_unstarted_sessions(cl
     validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
 
     assert validation.status_code == 200
-    assert validation.json()["valid"] is True
+    assert validation.json()["valid"] is True, validation.json()
     assert validation.json()["papers_pre_generated"] == 3
     sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
     assert len({frozenset(session.selected_question_ids) for session in sessions}) == 3

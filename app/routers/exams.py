@@ -1908,7 +1908,7 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
                     student_session.started_at is not None
                     or student_session.prestart_stage is not None
                     or student_session.prestart_expires_at is not None
-                    or student_session.status not in (None, "not_started")
+                    or student_session.status != "not_started"
                 )
             )
             if assignment is not None and not assignment.is_active and student_has_started_session:
@@ -2896,34 +2896,19 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
     used_papers = set()
     for student_id in student_ids:
         student_session = session_by_student.get(student_id)
-        if student_session is None:
-            continue
-
-        session_has_started = (
-            student_session.started_at is not None
-            or student_session.status != "not_started"
-        )
-        if not session_has_started and exam.randomize_questions is not False:
-            # Older releases could save papers before class-wide uniqueness was
-            # enforced. Revalidation must repair those existing, not-yet-started
-            # sessions instead of treating stale selections as permanent.
-            # Started attempts are immutable and are always preserved.
-            student_session.selected_question_ids = None
-            student_session.question_marks_snapshot = None
-            continue
-
-        if student_session.selected_question_ids is None:
-            if session_has_started:
+        if student_session is None or student_session.selected_question_ids is None:
+            if student_session is not None and (
+                student_session.started_at is not None or student_session.status != "not_started"
+            ):
                 raise ValueError("A student already has a started session without a saved question paper. Contact support before publishing.")
             continue
-
         try:
             selected_ids = get_or_create_session_question_ids(student_session, exam, db)
         except ValueError as error:
             raise ValueError(f"The saved paper for student {student_id} is no longer valid: {error}") from error
         paper_key = frozenset(selected_ids)
         if exam.randomize_questions is not False and paper_key in used_papers:
-            raise ValueError("Two assigned students already have identical question papers. A started attempt cannot be changed; review the affected sessions before publishing.")
+            raise ValueError("Two assigned students already have identical question papers. Revalidate the examination after correcting the question pool.")
         used_papers.add(paper_key)
         existing_papers.append(list(selected_ids))
 
