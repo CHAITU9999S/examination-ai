@@ -11,7 +11,7 @@ from app.models import (
     QuestionBank,
 )
 from app.services.paper_generator import generate_paper
-from app.services.exam_marks import get_question_maximum_marks, get_fallback_question_mark_bounds
+from app.services.exam_marks import get_question_maximum_marks
 
 
 # ==========================================
@@ -501,14 +501,7 @@ def generate_session_question_ids(
         difficulty = _enum_value(question.difficulty)
         group_key = f"{difficulty}|{q_type}"
         mandatory_counts[group_key] = mandatory_counts.get(group_key, 0) + 1
-        mandatory_value = float(individual_marks.get(str(question.id), configured_marks.get(group_key, question.marks or 0)))
-        minimum_marks, maximum_marks = get_fallback_question_mark_bounds(question)
-        if mandatory_value < minimum_marks or mandatory_value > maximum_marks:
-            raise ValueError(
-                f"Mandatory question {question.id} marks must be between {minimum_marks:g} and {maximum_marks:g} "
-                f"for its {difficulty} {q_type} type/difficulty level."
-            )
-        mandatory_marks += mandatory_value
+        mandatory_marks += float(individual_marks.get(str(question.id), configured_marks.get(group_key, question.marks or 0)))
 
     requested_group_counts = rules.get("group_counts")
     remaining_group_counts = None
@@ -776,9 +769,6 @@ def generate_session_question_ids(
             grouped = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
             value = individual.get(str(question_id), grouped.get(group_key, question.marks or 0))
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-                return None
-            minimum_marks, maximum_marks = get_fallback_question_mark_bounds(question)
-            if float(value) < minimum_marks or float(value) > maximum_marks:
                 return None
             cents = round(float(value) * 100)
             if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001):
