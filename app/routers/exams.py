@@ -3097,6 +3097,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
             generated_marks = {}
             paper_records = list(existing_records)
             signatures = set(used_signatures)
+            local_question_sets = set(used_question_sets)
             fallback_used = False
 
             for assigned_student_id in student_ids:
@@ -3113,7 +3114,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                     )
                     if (
                         exam.randomize_questions is not False
-                        and frozenset(selected_question_ids) in used_question_sets
+                        and frozenset(selected_question_ids) in local_question_sets
                     ):
                         raise ValueError(
                             "The assigned question pool cannot create a different question paper for every student."
@@ -3188,7 +3189,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
 
                 signature = _paper_mark_signature(selected_question_ids, snapshot)
                 signatures.add(signature)
-                used_question_sets.add(frozenset(selected_question_ids))
+                local_question_sets.add(frozenset(selected_question_ids))
                 paper_records.append({
                     "student_id": assigned_student_id,
                     "question_ids": list(selected_question_ids),
