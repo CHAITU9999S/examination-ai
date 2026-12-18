@@ -2111,7 +2111,7 @@ def test_validation_blocks_publication_when_distinct_papers_are_insufficient(cli
     validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
     assert validation.status_code == 200
     assert validation.json()["valid"] is False
-    assert "Only 1 valid distinct paper(s)" in validation.json()["generation_error"]
+    assert "Only 1 distinct question paper(s)" in validation.json()["generation_error"]
     assert validation.json()["distinct_papers_proven"] == 1
     assert validation.json()["paper_capacity_shortfall"] == 1
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
@@ -3785,7 +3785,7 @@ def test_published_exam_blocks_assignment_and_schedule_edits(client, db_session)
     assert "unpublish" in schedule.json()["detail"].casefold()
 
 
-def test_random_papers_reuse_question_ids_only_after_capacity_is_exhausted_and_vary_marks(client, db_session):
+def test_marks_fallback_cannot_reuse_an_identical_question_set(client, db_session):
     creator = create_user(db_session, "examiner", "paper_capacity_marks_fallback_creator@test.com")
     students = [
         create_user(db_session, "student", f"paper_capacity_marks_fallback_student_{index}@test.com")
@@ -3793,7 +3793,7 @@ def test_random_papers_reuse_question_ids_only_after_capacity_is_exhausted_and_v
     ]
     start = datetime.now(timezone.utc) + timedelta(days=1)
     exam = Exam(
-        title="Question Capacity Then Marks Fallback",
+        title="No Repeated Question Set Even With Marks Fallback",
         subject="Science",
         duration_minutes=30,
         total_questions=2,
@@ -3834,58 +3834,34 @@ def test_random_papers_reuse_question_ids_only_after_capacity_is_exhausted_and_v
 
     assert validation.status_code == 200, validation.json()
     payload = validation.json()
-    assert payload["valid"] is True, payload
-    assert payload["assigned_student_count"] == 2
-    assert payload["papers_pre_generated"] == 2
-    assert payload["distinct_papers_proven"] == 2
-    assert payload["marks_fallback_used"] is True
-
-    sessions = db_session.query(ExamSession).filter(
-        ExamSession.exam_id == exam.id
-    ).order_by(ExamSession.student_id.asc()).all()
-    assert len(sessions) == 2
-    assert frozenset(sessions[0].selected_question_ids) == frozenset(sessions[1].selected_question_ids)
-    assert sessions[0].question_marks_snapshot != sessions[1].question_marks_snapshot
-    for session in sessions:
-        assert sum(session.question_marks_snapshot.values()) == 6
-        assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
+    assert payload["valid"] is False
+    assert payload["distinct_papers_required"] == 2
+    assert payload["distinct_papers_proven"] == 1
+    assert payload["paper_capacity_shortfall"] == 1
+    assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
 
 
-
-def test_all_distinct_question_combinations_are_used_before_reusing_a_paper_with_new_marks(client, db_session):
-    creator = create_user(db_session, "examiner", "paper_all_combos_before_marks_creator@test.com")
+def test_marks_fallback_generates_new_question_sets_and_preserves_total_marks(client, db_session):
+    creator = create_user(db_session, "examiner", "unique_marks_fallback_creator@test.com")
     students = [
-        create_user(db_session, "student", f"paper_all_combos_before_marks_student_{index}@test.com")
-        for index in range(4)
+        create_user(db_session, "student", f"unique_marks_fallback_student_{index}@test.com")
+        for index in range(3)
     ]
     start = datetime.now(timezone.utc) + timedelta(days=1)
     exam = Exam(
-        title="Use Every Question Combination First",
+        title="Unique Question Sets With Marks Fallback",
         subject="Science",
         duration_minutes=30,
-        total_questions=3,
-        total_marks=8,
+        total_questions=2,
+        total_marks=6,
         randomize_questions=True,
-        selection_rules={
-            "mandatory_questions_enabled": True,
-            "mandatory_question_count": 1,
-            "marks_mode": "total",
-        },
         start_time=start.replace(tzinfo=None),
         end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
         created_by=creator.id,
     )
-    mandatory = QuestionBank(
-        question_text="Mandatory common question",
-        question_type="MCQ",
-        subject="Science",
-        difficulty="medium",
-        marks=2,
-        created_by=creator.id,
-    )
-    optional_questions = [
+    questions = [
         QuestionBank(
-            question_text=f"Optional question {index}",
+            question_text=f"Fallback eligible question {index}",
             question_type="short_answer",
             subject="Science",
             difficulty="medium",
@@ -3894,21 +3870,10 @@ def test_all_distinct_question_combinations_are_used_before_reusing_a_paper_with
         )
         for index in range(3)
     ]
-    db_session.add_all([exam, mandatory, *optional_questions])
+    db_session.add_all([exam, *questions])
     db_session.flush()
-    db_session.add(ExamQuestion(
-        exam_id=exam.id,
-        question_id=mandatory.id,
-        question_order=1,
-        is_mandatory=True,
-    ))
-    for index, question in enumerate(optional_questions, start=2):
-        db_session.add(ExamQuestion(
-            exam_id=exam.id,
-            question_id=question.id,
-            question_order=index,
-            is_mandatory=False,
-        ))
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
     for student in students:
         db_session.add(ExamAssignment(
             exam_id=exam.id,
@@ -3924,28 +3889,74 @@ def test_all_distinct_question_combinations_are_used_before_reusing_a_paper_with
     )
 
     assert validation.status_code == 200, validation.json()
-    payload = validation.json()
-    assert payload["valid"] is True, payload
-    assert payload["papers_pre_generated"] == 4
-    assert payload["distinct_papers_proven"] == 4
-    assert payload["marks_fallback_used"] is True
-
+    assert validation.json()["valid"] is True, validation.json()
+    assert validation.json()["distinct_papers_required"] == 3
+    assert validation.json()["distinct_papers_proven"] == 3
+    assert "marks_fallback_used" not in validation.json()
     sessions = db_session.query(ExamSession).filter(
         ExamSession.exam_id == exam.id
-    ).order_by(ExamSession.student_id.asc()).all()
-    assert len(sessions) == 4
-    paper_sets = [frozenset(session.selected_question_ids) for session in sessions]
-    assert len(set(paper_sets)) == 3
+    ).all()
+    assert len(sessions) == 3
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 3
     for session in sessions:
-        snapshot = session.question_marks_snapshot
-        assert snapshot[str(mandatory.id)] == 2
-        assert sum(snapshot.values()) == 8
-        assert all(2 <= snapshot[str(question.id)] <= 4 for question in optional_questions if str(question.id) in snapshot)
+        assert session.question_marks_snapshot is not None
+        assert sum(session.question_marks_snapshot.values()) == 6
+        assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
 
-    repeated_set = next(paper_set for paper_set in set(paper_sets) if paper_sets.count(paper_set) == 2)
-    repeated_sessions = [
-        session for session in sessions
-        if frozenset(session.selected_question_ids) == repeated_set
+
+def test_all_mandatory_question_papers_cannot_be_repeated_for_randomized_exams(client, db_session):
+    creator = create_user(db_session, "examiner", "all_mandatory_creator@test.com")
+    students = [
+        create_user(db_session, "student", "all_mandatory_first@test.com"),
+        create_user(db_session, "student", "all_mandatory_second@test.com"),
     ]
-    assert repeated_sessions[0].question_marks_snapshot != repeated_sessions[1].question_marks_snapshot
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="All Mandatory Questions",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        randomize_questions=True,
+        selection_rules={
+            "mandatory_questions_enabled": True,
+            "mandatory_question_count": 1,
+        },
+        start_time=start.replace(tzinfo=None),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="The only mandatory question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=1,
+        created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=question.id,
+        question_order=1,
+        is_mandatory=True,
+    ))
+    for student in students:
+        db_session.add(ExamAssignment(
+            exam_id=exam.id,
+            student_id=student.id,
+            assigned_by=creator.id,
+            is_active=True,
+        ))
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is False
+    assert validation.json()["distinct_papers_proven"] == 1
+    assert validation.json()["paper_capacity_shortfall"] == 1
+
 
