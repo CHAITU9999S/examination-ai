@@ -3091,6 +3091,10 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
         exam.total_marks = total_marks_value
         try:
             context = prepare_session_question_generation_context(exam, db)
+            # Exact configured-mark combinations rank first. If they are
+            # exhausted, the generator can select another unique question set
+            # whose marks can be safely adjusted within type/level bounds.
+            context["preferred_total_marks"] = original_total_marks
             # Only preserved papers for active assignees count toward capacity.
             context["previous_selections"] = list(existing_papers)
             generated_papers = {}
@@ -3183,7 +3187,16 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                     continue
 
                 generated_papers[assigned_student_id] = list(selected_question_ids)
-                if total_marks_value is None and original_total_marks is not None:
+                snapshot = default_marks_snapshot(selected_question_ids)
+                if (
+                    original_total_marks is not None
+                    and not math.isclose(
+                        sum(float(value) for value in snapshot.values()),
+                        float(original_total_marks),
+                        rel_tol=0,
+                        abs_tol=0.0001,
+                    )
+                ):
                     snapshot = make_fallback_snapshot(
                         selected_question_ids,
                         f"{exam.id}:{assigned_student_id}:new",
@@ -3191,8 +3204,6 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                     )
                     generated_marks[assigned_student_id] = snapshot
                     fallback_used = True
-                else:
-                    snapshot = default_marks_snapshot(selected_question_ids)
 
                 signature = _paper_mark_signature(selected_question_ids, snapshot)
                 signatures.add(signature)
@@ -3207,42 +3218,24 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
         finally:
             exam.total_marks = original_total_marks
 
-    fallback_marks_used = False
+    generation_total_marks = (
+        None
+        if exam.randomize_questions is not False and exam.total_marks is not None
+        else exam.total_marks
+    )
     try:
         generated, final_signatures, generated_marks, fallback_marks_used = generate_missing_papers(
-            exam.total_marks,
-            allow_repeated=True,
+            generation_total_marks,
+            allow_repeated=exam.randomize_questions is not False,
         )
     except ValueError as error:
-        error_text = str(error).casefold()
-        can_use_marks_fallback = exam.total_marks is not None and any(
-            phrase in error_text for phrase in (
-                "total marks",
-                "maximum marks",
-                "marks must",
-                "cannot create a paper with exactly",
-            )
-        )
-        if not can_use_marks_fallback:
-            if str(error).startswith("Only "):
-                raise
-            raise ValueError(
-                f"Only {len(used_signatures)} distinct question paper(s) could be prepared for "
-                f"{len(student_ids)} assigned student(s). Add eligible questions or correct the "
-                f"configured question distribution. {error}"
-            ) from error
-        try:
-            generated, final_signatures, generated_marks, fallback_marks_used = generate_missing_papers(
-                None,
-                allow_repeated=True,
-            )
-            fallback_marks_used = True
-        except ValueError as fallback_error:
-            raise ValueError(
-                f"Only {len(used_signatures)} distinct paper(s) could be prepared even after the "
-                f"per-student marks fallback. Add more eligible questions or adjust the configuration. "
-                f"{fallback_error}"
-            ) from fallback_error
+        if str(error).startswith("Only "):
+            raise
+        raise ValueError(
+            f"Only {len(used_signatures)} distinct question paper(s) could be prepared for "
+            f"{len(student_ids)} assigned student(s). Add eligible questions or correct the "
+            f"configured question distribution. {error}"
+        ) from error
 
     if persist:
         selected_by_student = {}

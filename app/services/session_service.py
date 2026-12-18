@@ -11,7 +11,7 @@ from app.models import (
     QuestionBank,
 )
 from app.services.paper_generator import generate_paper
-from app.services.exam_marks import get_question_maximum_marks
+from app.services.exam_marks import get_question_maximum_marks, get_fallback_question_mark_bounds
 
 
 # ==========================================
@@ -815,10 +815,16 @@ def generate_session_question_ids(
         scanned_candidates = 0
         best_score = None
         best_candidates = []
-        target_optional_marks = (
-            round((float(exam.total_marks) - mandatory_marks) * 100)
-            if exam.total_marks is not None else None
+        preferred_total_marks = (
+            generation_context.get("preferred_total_marks")
+            if generation_context is not None and generation_context.get("preferred_total_marks") is not None
+            else exam.total_marks
         )
+        target_optional_marks = (
+            round((float(preferred_total_marks) - mandatory_marks) * 100)
+            if preferred_total_marks is not None else None
+        )
+        enforce_exact_marks = exam.total_marks is not None
 
         for optional_ids in candidate_combinations:
             scanned_candidates += 1
@@ -848,9 +854,49 @@ def generate_session_question_ids(
             ):
                 continue
 
-            if target_optional_marks is not None:
-                candidate_marks = sum(effective_mark_cents(question_id) for question_id in optional_ids)
-                if candidate_marks != target_optional_marks:
+            candidate_marks = sum(effective_mark_cents(question_id) for question_id in optional_ids)
+            exact_marks_match = (
+                target_optional_marks is None
+                or candidate_marks == target_optional_marks
+            )
+            if enforce_exact_marks and not exact_marks_match:
+                continue
+
+            if target_optional_marks is not None and not exact_marks_match:
+                # A non-exact question combination is eligible only when the
+                # configured paper total can be reached within each question's
+                # type/difficulty mark range. Mandatory marks remain fixed.
+                mandatory_ranges_valid = True
+                for mandatory_question in mandatory_questions:
+                    minimum, maximum = get_fallback_question_mark_bounds(mandatory_question)
+                    mandatory_value = (
+                        individual_marks.get(str(mandatory_question.id))
+                        if individual_marks else configured_marks.get(
+                            f"{_enum_value(mandatory_question.difficulty)}|{_enum_value(mandatory_question.question_type)}",
+                            mandatory_question.marks or 0,
+                        )
+                    )
+                    if (
+                        isinstance(mandatory_value, bool)
+                        or not isinstance(mandatory_value, (int, float))
+                        or not math.isfinite(mandatory_value)
+                        or mandatory_value < minimum
+                        or mandatory_value > maximum
+                    ):
+                        mandatory_ranges_valid = False
+                        break
+                optional_minimum = 0
+                optional_maximum = 0
+                for question_id in optional_ids:
+                    question = optional_question_by_id[question_id]
+                    minimum, maximum = get_fallback_question_mark_bounds(question)
+                    optional_minimum += minimum * 100
+                    optional_maximum += maximum * 100
+                if (
+                    not mandatory_ranges_valid
+                    or target_optional_marks < optional_minimum
+                    or target_optional_marks > optional_maximum
+                ):
                     continue
 
             valid_candidates_seen += 1
@@ -909,6 +955,7 @@ def generate_session_question_ids(
 
             diversity_score = candidate_diversity_score(optional_ids)
             score = (
+                0 if exact_marks_match else 1,
                 tuple(-value for value in diversity_score),
                 -minimum_dissimilarity,
                 position_collisions,
