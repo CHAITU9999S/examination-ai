@@ -3783,3 +3783,62 @@ def test_published_exam_blocks_assignment_and_schedule_edits(client, db_session)
     assert "unpublish" in assignment.json()["detail"].casefold()
     assert schedule.status_code == 409
     assert "unpublish" in schedule.json()["detail"].casefold()
+
+
+def test_random_papers_exhaust_normal_mark_combinations_before_per_student_marks_fallback(client, db_session):
+    creator = create_user(db_session, "examiner", "exhaustive_marks_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"exhaustive_marks_student_{index}@test.com")
+        for index in range(3)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Exhaustive Combinations With Marks Fallback",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=2,
+        total_marks=6,
+        randomize_questions=True,
+        selection_rules={"group_counts": {"medium|short_answer": 2}},
+        start_time=start.replace(tzinfo=None),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Medium written question {index}",
+            question_type="short_answer",
+            subject="Science",
+            difficulty="medium",
+            marks=4,
+            created_by=creator.id,
+        )
+        for index in range(3)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    for student in students:
+        db_session.add(ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True))
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+
+    assert validation.status_code == 200
+    payload = validation.json()
+    assert payload["valid"] is True, payload
+    assert payload["distinct_papers_required"] == 3
+    assert payload["distinct_papers_proven"] == 3
+    assert payload["marks_fallback_used"] is True
+
+    sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
+    assert len(sessions) == 3
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 3
+    for session in sessions:
+        assert session.question_marks_snapshot is not None
+        assert sum(session.question_marks_snapshot.values()) == 6
+        assert all(2 <= mark <= 4 for mark in session.question_marks_snapshot.values())
