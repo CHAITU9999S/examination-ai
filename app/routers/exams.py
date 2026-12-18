@@ -3047,37 +3047,44 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
             ),
         }
 
-    def make_fallback_snapshot(question_ids, seed_prefix):
+    configured_total_marks = exam.total_marks
+
+    def make_fallback_snapshot(question_ids, seed_prefix, excluded_signatures=None):
         selected_questions = [questions_by_id[question_id] for question_id in question_ids]
         fixed_marks = {
             str(question.id): get_question_maximum_marks(exam, question)
             for question in selected_questions
             if question.id in mandatory_ids
         }
-        original_total = exam.total_marks
-        if original_total is None:
+        if configured_total_marks is None:
             raise ValueError("Per-student marks fallback requires a configured Total Marks value.")
-        last_error = None
-        for attempt in range(max(100, len(student_ids) * 30)):
-            try:
-                snapshot = allocate_fallback_question_marks(
-                    exam,
-                    selected_questions,
-                    variation_seed=f"{seed_prefix}:{attempt}",
-                    fixed_marks=fixed_marks,
-                )
-            except ValueError as error:
-                last_error = error
-                break
-            signature = _paper_mark_signature(question_ids, snapshot)
-            if signature not in used_signatures:
-                return snapshot
-        detail = f" {last_error}" if last_error else ""
-        raise ValueError(
-            "The question pool is exhausted and cannot create another paper with a different valid "
-            "per-question marks allocation while keeping mandatory-question marks fixed."
-            + detail
-        )
+        excluded = set(used_signatures) | set(excluded_signatures or ())
+        current_total = exam.total_marks
+        exam.total_marks = configured_total_marks
+        try:
+            last_error = None
+            for attempt in range(max(100, len(student_ids) * 30)):
+                try:
+                    snapshot = allocate_fallback_question_marks(
+                        exam,
+                        selected_questions,
+                        variation_seed=f"{seed_prefix}:{attempt}",
+                        fixed_marks=fixed_marks,
+                    )
+                except ValueError as error:
+                    last_error = error
+                    break
+                signature = _paper_mark_signature(question_ids, snapshot)
+                if signature not in excluded:
+                    return snapshot
+            detail = f" {last_error}" if last_error else ""
+            raise ValueError(
+                "The question pool is exhausted and cannot create another paper with a different valid "
+                "per-question marks allocation while keeping mandatory-question marks fixed."
+                + detail
+            )
+        finally:
+            exam.total_marks = current_total
 
     def generate_missing_papers(total_marks_value, allow_repeated=False):
         original_total_marks = exam.total_marks
@@ -3104,6 +3111,13 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                         db=db,
                         generation_context=context,
                     )
+                    if (
+                        exam.randomize_questions is not False
+                        and frozenset(selected_question_ids) in used_question_sets
+                    ):
+                        raise ValueError(
+                            "The assigned question pool cannot create a different question paper for every student."
+                        )
                 except ValueError as error:
                     is_capacity_exhausted = (
                         "different question paper" in str(error).casefold()
@@ -3133,6 +3147,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                             snapshot = make_fallback_snapshot(
                                 source["question_ids"],
                                 f"{exam.id}:{assigned_student_id}:reused",
+                                excluded_signatures=signatures,
                             )
                         except ValueError:
                             continue
@@ -3164,6 +3179,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                     snapshot = make_fallback_snapshot(
                         selected_question_ids,
                         f"{exam.id}:{assigned_student_id}:new",
+                        excluded_signatures=signatures,
                     )
                     generated_marks[assigned_student_id] = snapshot
                     fallback_used = True
@@ -3172,6 +3188,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
 
                 signature = _paper_mark_signature(selected_question_ids, snapshot)
                 signatures.add(signature)
+                used_question_sets.add(frozenset(selected_question_ids))
                 paper_records.append({
                     "student_id": assigned_student_id,
                     "question_ids": list(selected_question_ids),
