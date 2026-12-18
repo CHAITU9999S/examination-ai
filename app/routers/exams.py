@@ -3050,6 +3050,11 @@ def validate_exam_question_configuration(
                 exam.paper_validation_by = None
                 db.commit()
             generation_error = str(error)
+            if generation_error.startswith("Only "):
+                try:
+                    paper_summary["distinct_papers_proven"] = int(generation_error.split(" ", 2)[1])
+                except (ValueError, IndexError):
+                    pass
             issues.append(generation_error)
             message = generation_error.casefold()
             if "total marks" in message or "exactly" in message or "maximum marks" in message:
@@ -3091,6 +3096,7 @@ def validate_exam_question_configuration(
         "assigned_student_count": paper_summary["assigned_student_count"],
         "distinct_papers_required": len(active_student_ids) if exam.randomize_questions is not False else (1 if active_student_ids else 0),
         "distinct_papers_proven": paper_summary["distinct_papers_proven"],
+        "paper_capacity_shortfall": max(0, (len(active_student_ids) if exam.randomize_questions is not False else (1 if active_student_ids else 0)) - paper_summary["distinct_papers_proven"]),
         "papers_pre_generated": paper_summary["papers_pre_generated"],
         "message": (
             f"Validated and saved {paper_summary['papers_pre_generated']} student paper(s). "
