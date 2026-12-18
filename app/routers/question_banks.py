@@ -481,7 +481,6 @@ def list_bank_questions(
         (Question.question_image_data.isnot(None) | Question.question_image_path.isnot(None)).label("question_image_available"),
         Question.expected_answer_image_data.isnot(None).label("expected_answer_image_available"),
     ).options(
-        selectinload(Question.options),
         defer(Question.question_image_data),
         defer(Question.expected_answer_image_data),
     ).join(
