@@ -739,10 +739,13 @@ def generate_session_question_ids(
         best_candidates = []
         best_minimum_dissimilarity = -1.0
         available_unique_papers = max(0, total_combinations - len(used_papers))
-        candidate_limit = min(256, available_unique_papers)
+        # Bulk assignment evaluates many student papers in one request. Keep
+        # a broad candidate sample while avoiding excessive exact-mark subset
+        # calculations for every student.
+        candidate_limit = min(64 if generation_context is not None else 256, available_unique_papers)
         # Avoid spending thousands of attempts trying to rediscover a small
         # finite set of possible papers during validation or student start.
-        attempt_limit = min(10000, max(64, candidate_limit * 20))
+        attempt_limit = min(10000, max(64, candidate_limit * (12 if generation_context is not None else 20)))
         sampled_papers = set()
 
         for seed_salt in range(attempt_limit if candidate_limit else 0):

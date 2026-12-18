@@ -19,7 +19,7 @@ export default function ActionProgressBar({ active, label = "Loading...", progre
     setSimulatedProgress(4);
     const timer = window.setInterval(() => {
       const elapsed = Date.now() - startedAt;
-      setSimulatedProgress(Math.min(94, Math.round(4 + 90 * (1 - Math.exp(-elapsed / 18000)))));
+      setSimulatedProgress(Math.min(90, Math.round(4 + 86 * (1 - Math.exp(-elapsed / 3500)))));
     }, 180);
     return () => window.clearInterval(timer);
   }, [active, progress]);

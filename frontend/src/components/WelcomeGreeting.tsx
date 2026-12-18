@@ -17,5 +17,5 @@ export default function WelcomeGreeting({ role, name }: WelcomeGreetingProps) {
     setEmoji(WELCOME_EMOJIS[Math.floor(Math.random() * WELCOME_EMOJIS.length)]);
   }, []);
 
-  return <p className="eg-workspace-subtitle" aria-live="polite">{emoji} Welcome, {role} {name}!</p>;
+  return <p className="eg-workspace-subtitle text-white" style={{ color: "#ffffff" }} aria-live="polite">{emoji} Welcome, {role} {name}!</p>;
 }
