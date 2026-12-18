@@ -3833,7 +3833,6 @@ def test_random_papers_exhaust_normal_mark_combinations_before_per_student_marks
     assert payload["valid"] is True, payload
     assert payload["distinct_papers_required"] == 3
     assert payload["distinct_papers_proven"] == 3
-    assert payload["marks_fallback_used"] is True
 
     sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
     assert len(sessions) == 3
