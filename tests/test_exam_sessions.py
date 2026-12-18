@@ -1491,6 +1491,7 @@ def test_large_question_combination_pool_searches_past_the_first_100000_candidat
         frozenset(paper)
         for paper in itertools.islice(itertools.combinations(shuffled_ids, 2), 100001)
     }
+    previously_used_papers = set(used_papers)
     context = {
         "questions": questions,
         "mandatory_ids": set(),
@@ -1515,7 +1516,7 @@ def test_large_question_combination_pool_searches_past_the_first_100000_candidat
     )
 
     assert len(selected) == 2
-    assert frozenset(selected) not in used_papers
+    assert frozenset(selected) not in previously_used_papers
 
 def test_mandatory_questions_are_common_to_all_randomized_student_papers(db_session):
     exam = Exam(

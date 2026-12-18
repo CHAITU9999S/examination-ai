@@ -501,7 +501,11 @@ def generate_session_question_ids(
         difficulty = _enum_value(question.difficulty)
         group_key = f"{difficulty}|{q_type}"
         mandatory_counts[group_key] = mandatory_counts.get(group_key, 0) + 1
-        mandatory_marks += float(individual_marks.get(str(question.id), configured_marks.get(group_key, question.marks or 0)))
+        mark_value = (
+            individual_marks.get(str(question.id), question.marks or 0)
+            if individual_marks else configured_marks.get(group_key, question.marks or 0)
+        )
+        mandatory_marks += float(mark_value)
 
     requested_group_counts = rules.get("group_counts")
     remaining_group_counts = None
