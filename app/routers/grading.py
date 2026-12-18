@@ -1335,7 +1335,7 @@ def list_submitted_sessions_for_review(
                 "pause_report": build_pause_report(session, pause_events_by_session.get(session.id, [])),
                 "can_manage": role == "admin" or exam.created_by == current_user.id,
                 "submitted_at": session.submitted_at,
-                "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
+                "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if face_photo_available else None,
                 "result_ready": bool(result is not None and (result.evaluated_at is not None or result.is_published or result.evaluation_type is not None)),
                 "mark_revision_count": int(session.mark_revision_count or 0),
                 "mark_revisions_remaining": max(0, 3 - int(session.mark_revision_count or 0)),
@@ -1804,7 +1804,7 @@ def get_previously_graded_subjective_answers(
                 "image_annotations": answer.image_annotations or [],
                 "rubric_scores": answer.rubric_scores or [],
                 "submitted_at": session.submitted_at,
-                "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
+                "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if face_photo_available else None,
             }
             for answer, session, question, exam, student, result, face_photo_available in rows
         ],
