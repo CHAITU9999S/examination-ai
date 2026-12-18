@@ -185,7 +185,13 @@ def list_examiner_pdf_question_banks(
     current_user=Depends(require_role("examiner")),
 ):
     """List only PDF question-bank files uploaded by the signed-in examiner."""
-    rows = db.query(ExaminerPDFQuestionBank).filter(
+    rows = db.query(
+        ExaminerPDFQuestionBank.id,
+        ExaminerPDFQuestionBank.name,
+        ExaminerPDFQuestionBank.original_filename,
+        ExaminerPDFQuestionBank.created_at,
+        func.length(ExaminerPDFQuestionBank.file_data).label("size_bytes"),
+    ).filter(
         ExaminerPDFQuestionBank.created_by == current_user.id
     ).order_by(
         ExaminerPDFQuestionBank.created_at.desc(),
@@ -196,7 +202,7 @@ def list_examiner_pdf_question_banks(
         "name": row.name,
         "original_filename": row.original_filename,
         "created_at": row.created_at,
-        "size_bytes": len(row.file_data),
+        "size_bytes": int(row.size_bytes or 0),
     } for row in rows]
 
 
@@ -206,7 +212,15 @@ def browse_all_pdf_question_banks(
     current_user=Depends(require_role("admin", "examiner")),
 ):
     """Allow Admins and Examiners to browse every uploaded PDF for examination sources."""
-    rows = db.query(ExaminerPDFQuestionBank, User).outerjoin(
+    rows = db.query(
+        ExaminerPDFQuestionBank.id,
+        ExaminerPDFQuestionBank.name,
+        ExaminerPDFQuestionBank.original_filename,
+        ExaminerPDFQuestionBank.created_at,
+        func.length(ExaminerPDFQuestionBank.file_data).label("size_bytes"),
+        ExaminerPDFQuestionBank.created_by,
+        User,
+    ).outerjoin(
         User, User.id == ExaminerPDFQuestionBank.created_by
     ).order_by(
         ExaminerPDFQuestionBank.created_at.desc(),
@@ -217,10 +231,10 @@ def browse_all_pdf_question_banks(
         "name": row.name,
         "original_filename": row.original_filename,
         "created_at": row.created_at,
-        "size_bytes": len(row.file_data),
-        "created_by": row.created_by,
+        "size_bytes": int(size_bytes or 0),
+        "created_by": created_by,
         "created_by_name": owner.full_name if owner else "Deleted account",
-    } for row, owner in rows]
+    } for row, name, filename, created_at, size_bytes, created_by, owner in rows]
 
 
 @router.get("/pdf/{pdf_bank_id}/view")
