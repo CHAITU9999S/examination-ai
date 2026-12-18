@@ -16,11 +16,13 @@ export default function ActionProgressBar({ active, label = "Loading...", progre
       return;
     }
     const startedAt = Date.now();
-    setSimulatedProgress(4);
+    setSimulatedProgress(1);
     const timer = window.setInterval(() => {
       const elapsed = Date.now() - startedAt;
-      setSimulatedProgress(Math.min(90, Math.round(4 + 86 * (1 - Math.exp(-elapsed / 3500)))));
-    }, 180);
+      // Linear progression keeps every 10% interval at the same pace.
+      // Hold at 99% until the operation actually succeeds.
+      setSimulatedProgress(Math.min(99, Math.floor(1 + elapsed / 1000 * 9.8)));
+    }, 100);
     return () => window.clearInterval(timer);
   }, [active, progress]);
   if (!active) return null;
