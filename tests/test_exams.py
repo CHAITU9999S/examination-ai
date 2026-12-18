@@ -2166,6 +2166,52 @@ def test_marks_fallback_creates_distinct_papers_for_multiple_students(client, db
     )
 
 
+def test_marks_fallback_is_applied_only_to_the_student_who_needs_it(client, db_session):
+    creator = create_user(db_session, "examiner", "selective_fallback_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"selective_fallback_student_{index}@test.com")
+        for index in range(2)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Selective Per Student Marks Fallback", subject="Science", duration_minutes=30,
+        total_questions=2, total_marks=6, randomize_questions=True,
+        selection_rules={"group_counts": {"medium|short_answer": 2}},
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(question_text=f"Selective fallback question {index}", question_type="short_answer",
+                    subject="Science", difficulty="medium", marks=marks, created_by=creator.id)
+        for index, marks in enumerate((3, 3, 4))
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    for student in students:
+        db_session.add(ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True))
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True, validation.json()
+    sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
+    assert len(sessions) == 2
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 2
+    normal_session = next(
+        session for session in sessions
+        if all(session.question_marks_snapshot[str(question_id)] == 3 for question_id in session.selected_question_ids)
+    )
+    fallback_session = next(session for session in sessions if session.id != normal_session.id)
+    assert sum(normal_session.question_marks_snapshot.values()) == 6
+    assert sum(fallback_session.question_marks_snapshot.values()) == 6
+    assert set(fallback_session.question_marks_snapshot) == {str(question_id) for question_id in fallback_session.selected_question_ids}
+
+
 def test_marks_fallback_does_not_rewrite_a_started_students_saved_marks(client, db_session):
     creator = create_user(db_session, "examiner", "started_marks_preserve_creator@test.com")
     started_student = create_user(db_session, "student", "started_marks_preserve_started@test.com")
