@@ -563,22 +563,44 @@ def get_student_examination_overview(
             return value.replace(tzinfo=timezone.utc)
         return value.astimezone(timezone.utc)
 
+    exam_ids = [exam.id for _, exam in assignments]
+    user_ids = {
+        user_id
+        for assignment, exam in assignments
+        for user_id in (exam.created_by, assignment.assigned_by)
+        if user_id is not None
+    }
+    users_by_id = {
+        user.id: user
+        for user in db.query(User).filter(User.id.in_(user_ids or {-1})).all()
+    }
+    sessions = db.query(ExamSession).filter(
+        ExamSession.exam_id.in_(exam_ids or {-1}),
+        ExamSession.student_id == current_user.id,
+    ).order_by(ExamSession.id.desc()).all()
+    session_by_exam = {}
+    for candidate in sessions:
+        session_by_exam.setdefault(candidate.exam_id, candidate)
+    session_ids = [candidate.id for candidate in session_by_exam.values()]
+    block_requests = db.query(ExamBlockRequest).filter(
+        ExamBlockRequest.session_id.in_(session_ids or {-1})
+    ).order_by(
+        ExamBlockRequest.created_at.desc(),
+        ExamBlockRequest.id.desc(),
+    ).all()
+    latest_block_by_session = {}
+    for request in block_requests:
+        latest_block_by_session.setdefault(request.session_id, request)
+
     items = []
     for assignment, exam in assignments:
-        creator = db.query(User).filter(User.id == exam.created_by).first()
-        assigner = db.query(User).filter(User.id == assignment.assigned_by).first()
+        creator = users_by_id.get(exam.created_by)
+        assigner = users_by_id.get(assignment.assigned_by)
         selection_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
         configured_counts = selection_rules.get("group_counts")
-        session = db.query(ExamSession).filter(
-            ExamSession.exam_id == exam.id,
-            ExamSession.student_id == current_user.id,
-        ).order_by(ExamSession.id.desc()).first()
-
+        session = session_by_exam.get(exam.id)
         latest_block_request = (
-            db.query(ExamBlockRequest)
-            .filter(ExamBlockRequest.session_id == session.id)
-            .order_by(ExamBlockRequest.created_at.desc(), ExamBlockRequest.id.desc())
-            .first()
+            latest_block_by_session.get(session.id)
             if session is not None else None
         )
         block_review_hold = bool(
