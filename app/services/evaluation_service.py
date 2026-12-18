@@ -297,7 +297,8 @@ def evaluate_objective_answers(
     exam = db.query(Exam).filter(Exam.id == session.exam_id).first()
     objective_question_ids = [
         question_id for question_id in question_ids
-        if _value(question_map[question_id].question_type) in OBJECTIVE_QUESTION_TYPES
+        if question_map.get(question_id) is not None
+        and _value(question_map[question_id].question_type) in OBJECTIVE_QUESTION_TYPES
     ]
     option_rows = db.query(Option).filter(
         Option.question_id.in_(objective_question_ids or {-1})
@@ -417,7 +418,8 @@ def calculate_session_result(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Examination not found.")
     objective_question_ids = [
         question_id for question_id in question_ids
-        if _value(question_map[question_id].question_type) in OBJECTIVE_QUESTION_TYPES
+        if question_map.get(question_id) is not None
+        and _value(question_map[question_id].question_type) in OBJECTIVE_QUESTION_TYPES
     ]
     option_rows = db.query(Option).filter(
         Option.question_id.in_(objective_question_ids or {-1})
