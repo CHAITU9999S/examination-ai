@@ -134,29 +134,39 @@ export default function ExaminerResultsPage() {
     try {
       const headers = { Authorization: `Bearer ${token}` };
       const cachedContext = staticResultsContextRef.current;
-      const [sessionsResponse, historyResponse, profileResponse, examsResponse] = await Promise.all([
-        fetch(`${API_URL}/grading/sessions`, { headers, cache: "no-store" }),
-        fetch(`${API_URL}/results/staff/history`, { headers, cache: "no-store" }),
-        ...(cachedContext ? [] : [
-          fetch(`${API_URL}/users/me`, { headers, cache: "no-store" }),
-          fetch(`${API_URL}/exams`, { headers, cache: "no-store" }),
-        ]),
+      const staticResponsesPromise = cachedContext ? Promise.resolve(null) : Promise.all([
+        fetch(`${API_URL}/users/me`, { headers, cache: "no-store" }),
+        fetch(`${API_URL}/exams`, { headers, cache: "no-store" }),
       ]);
-      if ([sessionsResponse, historyResponse, profileResponse, examsResponse].some((response) => response && (response.status === 401 || response.status === 403))) {
+      const [[sessionsResponse, historyResponse], staticResponses] = await Promise.all([
+        Promise.all([
+          fetch(`${API_URL}/grading/sessions`, { headers, cache: "no-store" }),
+          fetch(`${API_URL}/results/staff/history`, { headers, cache: "no-store" }),
+        ]),
+        staticResponsesPromise,
+      ]);
+      if ([sessionsResponse, historyResponse, ...(staticResponses || [])].some((response) => response.status === 401 || response.status === 403)) {
         router.replace("/login");
         return;
       }
-      const [sessionData, historyData, profile, examsData] = await Promise.all([
+      const [sessionData, historyData] = await Promise.all([
         sessionsResponse.json().catch(() => ({})),
         historyResponse.json().catch(() => ({})),
-        cachedContext ? Promise.resolve(null) : profileResponse.json().catch(() => ({})),
-        cachedContext ? Promise.resolve(null) : examsResponse.json().catch(() => []),
       ]);
-      if (!sessionsResponse.ok || !historyResponse.ok || (!cachedContext && (!profileResponse.ok || !examsResponse.ok))) {
+      if (!sessionsResponse.ok || !historyResponse.ok) {
         throw new Error("Unable to load examination result history.");
       }
       let context = cachedContext;
       if (!context) {
+        if (!staticResponses) throw new Error("Unable to load examination result context.");
+        const [profileResponse, examsResponse] = staticResponses;
+        if (!profileResponse.ok || !examsResponse.ok) {
+          throw new Error("Unable to load examination result history.");
+        }
+        const [profile, examsData] = await Promise.all([
+          profileResponse.json().catch(() => ({})),
+          examsResponse.json().catch(() => []),
+        ]);
         const role = profile.role === "admin" ? "admin" : "examiner";
         const exams = Array.isArray(examsData) ? examsData : Array.isArray(examsData?.exams) ? examsData.exams : [];
         context = { role, userId: Number(profile.id), exams };
