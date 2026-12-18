@@ -252,6 +252,7 @@ def _generate_exact_marks_selection(
     group_counts=None,
     marks_by_group=None,
     question_marks=None,
+    marks_mode=None,
     randomize=True,
     reserved_questions=None,
 ):
@@ -270,10 +271,12 @@ def _generate_exact_marks_selection(
         difficulty = _enum_value(question.difficulty)
         group_key = f"{difficulty}|{question_type}"
         individual_marks = question_marks if isinstance(question_marks, dict) else {}
-        value = (
-            individual_marks.get(str(question.id), question.marks or 0)
-            if individual_marks else configured_marks.get(group_key, question.marks or 0)
-        )
+        if marks_by_group is not None:
+            value = configured_marks.get(group_key)
+        elif marks_mode == "total" and isinstance(question_marks, dict) and str(question.id) in question_marks:
+            value = individual_marks.get(str(question.id))
+        else:
+            value = question.marks or 0
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
             raise ValueError(f"Maximum marks must be positive for question group {group_key}.")
         cents = round(float(value) * 100)
@@ -501,11 +504,7 @@ def generate_session_question_ids(
         difficulty = _enum_value(question.difficulty)
         group_key = f"{difficulty}|{q_type}"
         mandatory_counts[group_key] = mandatory_counts.get(group_key, 0) + 1
-        mark_value = (
-            individual_marks.get(str(question.id), question.marks or 0)
-            if individual_marks else configured_marks.get(group_key, question.marks or 0)
-        )
-        mandatory_marks += float(mark_value)
+        mandatory_marks += get_question_maximum_marks(exam, question)
 
     requested_group_counts = rules.get("group_counts")
     remaining_group_counts = None
@@ -557,6 +556,15 @@ def generate_session_question_ids(
             remaining_count,
             reserved_questions=mandatory_questions,
         )
+
+    if remaining_group_counts is None:
+        if (remaining_difficulty_counts is None) != (remaining_type_counts is None):
+            raise ValueError("Both difficulty and question-type distributions are required.")
+        if remaining_difficulty_counts is not None and (
+            sum(remaining_difficulty_counts.values()) != remaining_count
+            or sum(remaining_type_counts.values()) != remaining_count
+        ):
+            raise ValueError("Difficulty and question-type counts must both equal the remaining paper question count.")
 
     # Give each student a different question set whenever the pool allows it.
     # When question-order randomization is disabled, retain the exam's configured
@@ -671,6 +679,7 @@ def generate_session_question_ids(
                 group_counts=remaining_group_counts,
                 marks_by_group=rules.get("marks_by_group"),
                 question_marks=rules.get("question_marks"),
+                marks_mode=rules.get("marks_mode"),
                 randomize=exam.randomize_questions is not False,
                 reserved_questions=mandatory_questions if remaining_group_counts is None else None,
             )
@@ -742,7 +751,7 @@ def generate_session_question_ids(
         # sampling. Small and medium pools are exhausted exactly, so capacity
         # validation cannot miss a valid combination by chance.
         import random
-        from itertools import combinations, product
+        from itertools import combinations
 
         tie_breaker = random.Random(f"{exam.id}-{student_id}-balanced-paper")
         shuffled_optional_ids = list(optional_question_ids)
@@ -770,16 +779,7 @@ def generate_session_question_ids(
             )
 
         def effective_mark_cents(question_id):
-            question = optional_question_by_id[question_id]
-            question_type = _enum_value(question.question_type)
-            difficulty = _enum_value(question.difficulty)
-            group_key = f"{difficulty}|{question_type}"
-            individual = rules.get("question_marks") if isinstance(rules.get("question_marks"), dict) else {}
-            grouped = rules.get("marks_by_group") if isinstance(rules.get("marks_by_group"), dict) else {}
-            value = (
-                individual.get(str(question_id), question.marks or 0)
-                if individual else grouped.get(group_key, question.marks or 0)
-            )
+            value = get_question_maximum_marks(exam, optional_question_by_id[question_id])
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f"Maximum marks must be positive for question {question_id}.")
             cents = round(float(value) * 100)
@@ -793,28 +793,38 @@ def generate_session_question_ids(
                 details = optional_question_details[question_id]
                 key = f"{_enum_value(details.get('difficulty'))}|{_enum_value(details.get('question_type'))}"
                 grouped_optional_ids.setdefault(key, []).append(question_id)
-            group_option_sets = []
+            group_specs = []
             raw_capacity = 1
+            invalid_group_capacity = False
             for group_key, required_count in sorted(remaining_group_counts.items()):
                 if required_count <= 0:
                     continue
                 available_ids = grouped_optional_ids.get(group_key, [])
                 if required_count > len(available_ids):
-                    group_option_sets = []
+                    invalid_group_capacity = True
                     raw_capacity = 0
                     break
-                options_for_group = list(combinations(available_ids, required_count))
-                raw_capacity *= len(options_for_group)
-                group_option_sets.append(options_for_group)
-            if not group_option_sets and remaining_count == 0:
+                raw_capacity *= math.comb(len(available_ids), required_count)
+                group_specs.append((available_ids, required_count))
+
+            if invalid_group_capacity:
+                candidate_combinations = []
+            elif not group_specs and remaining_count == 0:
                 candidate_combinations = [()]
-            elif not group_option_sets:
+            elif not group_specs:
                 candidate_combinations = []
             else:
-                candidate_combinations = (
-                    tuple(question_id for group_option in grouped_selection for question_id in group_option)
-                    for grouped_selection in product(*group_option_sets)
-                )
+                def iter_group_combinations(group_index=0, selected=()):
+                    if group_index >= len(group_specs):
+                        yield selected
+                        return
+                    available_ids, required_count = group_specs[group_index]
+                    for group_selection in combinations(available_ids, required_count):
+                        yield from iter_group_combinations(
+                            group_index + 1,
+                            selected + group_selection,
+                        )
+                candidate_combinations = iter_group_combinations()
         else:
             raw_capacity = math.comb(len(shuffled_optional_ids), remaining_count)
             candidate_combinations = combinations(shuffled_optional_ids, remaining_count)
@@ -891,13 +901,7 @@ def generate_session_question_ids(
                 mandatory_ranges_valid = True
                 for mandatory_question in mandatory_questions:
                     minimum, maximum = get_fallback_question_mark_bounds(mandatory_question)
-                    mandatory_value = (
-                        individual_marks.get(str(mandatory_question.id))
-                        if individual_marks else configured_marks.get(
-                            f"{_enum_value(mandatory_question.difficulty)}|{_enum_value(mandatory_question.question_type)}",
-                            mandatory_question.marks or 0,
-                        )
-                    )
+                    mandatory_value = get_question_maximum_marks(exam, mandatory_question)
                     if (
                         isinstance(mandatory_value, bool)
                         or not isinstance(mandatory_value, (int, float))
