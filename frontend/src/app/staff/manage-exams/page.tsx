@@ -243,6 +243,11 @@ export default function ManageExamsPage() {
                   <div className="mt-5 flex flex-wrap gap-2 border-t border-white/10 pt-4">
                     <Link href={`/staff/manage-exams/${exam.id}`} className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold hover:bg-cyan-500">Students & Evaluation</Link>
                     <Link href={`/examiner/exams/${exam.id}/question-bank`} className="rounded-lg border border-white/20 px-3 py-2 text-xs hover:bg-white/10">Edit</Link>
+                    {(!exam.published_at && (!exam.start_time || Date.parse(exam.start_time) > Date.now())) ? (
+                      <Link href={`/examiner/exams/${exam.id}/proctoring`} className="rounded-lg border border-violet-500/40 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-500/10">Edit Proctoring</Link>
+                    ) : (
+                      <span title={exam.published_at ? "Locked after publication." : "Locked after scheduled start."} className="cursor-not-allowed rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-500">Edit Proctoring · Locked</span>
+                    )}
                     {exam.published_at ? (
                       exam.start_time && Date.parse(exam.start_time) <= Date.now()
                         ? <span className="rounded-lg border border-emerald-500/40 px-3 py-2 text-xs text-emerald-300">Published · Start reached</span>
