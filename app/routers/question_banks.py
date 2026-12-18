@@ -8,7 +8,7 @@ from PIL import Image
 from pypdf import PdfReader
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.dependencies import require_role
@@ -368,38 +368,65 @@ def delete_question_bank(
         QuestionCollectionItem.collection_id == bank.id
     ).delete(synchronize_session=False)
 
-    for question_id in question_ids:
-        question = db.query(Question).filter(Question.id == question_id).first()
+    unique_question_ids = list(set(question_ids))
+    questions_by_id = {
+        question.id: question
+        for question in db.query(Question).options(
+            selectinload(Question.options)
+        ).filter(Question.id.in_(unique_question_ids or [-1])).all()
+    }
+    collection_question_ids = {
+        row[0] for row in db.query(QuestionCollectionItem.question_id).filter(
+            QuestionCollectionItem.question_id.in_(unique_question_ids or [-1])
+        ).distinct().all()
+    }
+    linked_rows_by_question = {}
+    linked_rows = db.query(ExamQuestion).filter(
+        ExamQuestion.question_id.in_(unique_question_ids or [-1])
+    ).all()
+    for linked_row in linked_rows:
+        linked_rows_by_question.setdefault(linked_row.question_id, []).append(linked_row)
+    linked_exam_ids = {row.exam_id for row in linked_rows}
+    exams_with_sessions = {
+        row[0] for row in db.query(ExamSession.exam_id).filter(
+            ExamSession.exam_id.in_(linked_exam_ids or {-1})
+        ).distinct().all()
+    }
+    answered_question_ids = {
+        row[0] for row in db.query(Answer.question_id).filter(
+            Answer.question_id.in_(unique_question_ids or [-1])
+        ).distinct().all()
+    }
+
+    removable_question_ids = []
+    for question_id in unique_question_ids:
+        question = questions_by_id.get(question_id)
         if question is None or question.created_by != current_user.id:
             continue
-        if db.query(QuestionCollectionItem.id).filter(
-            QuestionCollectionItem.question_id == question_id
-        ).first():
+        if question_id in collection_question_ids:
             continue
 
-        linked_rows = db.query(ExamQuestion).filter(
-            ExamQuestion.question_id == question_id
-        ).all()
         can_remove = True
-        for linked_row in linked_rows:
-            if db.query(ExamSession.id).filter(
-                ExamSession.exam_id == linked_row.exam_id
-            ).first():
+        for linked_row in linked_rows_by_question.get(question_id, []):
+            if linked_row.exam_id in exams_with_sessions:
                 can_remove = False
                 break
             linked_row.question_id = _copy_question_for_exam(
                 db, question, current_user.id
             ).id
 
-        if not can_remove or db.query(Answer.id).filter(
-            Answer.question_id == question_id
-        ).first():
+        if not can_remove or question_id in answered_question_ids:
             continue
+        removable_question_ids.append(question_id)
 
+    if removable_question_ids:
         db.query(Question).filter(
-            Question.source_question_id == question_id
+            Question.source_question_id.in_(removable_question_ids)
         ).update({Question.source_question_id: None}, synchronize_session=False)
-        db.delete(question)
+        for question_id in removable_question_ids:
+            question = questions_by_id.get(question_id)
+            if question is not None:
+                db.delete(question)
 
     db.add(AdminActivityLog(actor_user_id=current_user.id, action="question_bank_deleted", details={"bank_id": bank.id, "bank_name": bank.name}))
     db.delete(bank)
