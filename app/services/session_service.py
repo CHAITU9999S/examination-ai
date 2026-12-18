@@ -583,8 +583,8 @@ def generate_session_question_ids(
         if remaining_count == 0:
             if exam.total_marks is not None and not math.isclose(mandatory_marks, float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
                 raise ValueError("Mandatory question marks do not equal the configured Total Marks.")
-            return [question.id for question in mandatory_questions]
-        if exam.total_marks is not None:
+            optional_ids = []
+        elif exam.total_marks is not None:
             optional_ids = _generate_exact_marks_selection(
                 questions=optional_questions,
                 number_of_questions=remaining_count,

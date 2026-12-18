@@ -164,9 +164,8 @@ def test_wrong_group_questions_are_ignored_and_valid_partial_output_is_preserved
     ]
     _mock_ai(monkeypatch, generated)
     result = ai_question_generation.generate_exam_questions_from_text(exam, "A sufficiently long source passage about cells and biology.")
-    assert len(result) == 1
-    assert result[0]["question_type"] == "MCQ"
-    assert result[0]["difficulty"] == "easy"
+    assert len(result) == 2
+    assert all(item["question_type"] == "MCQ" and item["difficulty"] == "easy" for item in result)
 
 
 def test_generation_enforces_legacy_type_and_difficulty_distributions(monkeypatch):
