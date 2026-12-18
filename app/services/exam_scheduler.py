@@ -1,5 +1,5 @@
 from sqlalchemy import tuple_
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import defer, selectinload
 
 from datetime import datetime, timedelta
 
@@ -40,7 +40,7 @@ def submit_expired_exam_sessions():
         # assertion of the exact moment the student's network failed.
         heartbeat_cutoff = now - timedelta(seconds=30)
         stale_sessions = db.query(ExamSession).options(
-            selectinload(ExamSession.exam)
+            selectinload(ExamSession.exam), defer(ExamSession.face_capture_data)
         ).filter(
             ExamSession.status == "in_progress",
             ExamSession.is_paused.is_(False),
@@ -119,7 +119,7 @@ def submit_expired_exam_sessions():
         # Active attempts retain their individual duration. Paused attempts
         # follow the configured rule that they must resume before availability ends.
         paused_sessions = db.query(ExamSession).options(
-            selectinload(ExamSession.exam)
+            selectinload(ExamSession.exam), defer(ExamSession.face_capture_data)
         ).filter(
             ExamSession.status == "in_progress",
             ExamSession.is_paused.is_(True),

@@ -16,7 +16,7 @@ from fastapi import (
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.auth import verify_token
 from app.database import get_db
@@ -208,7 +208,7 @@ def validate_proctoring_token(
             detail="Your access to this examination has been revoked.",
         )
 
-    session = db.query(ExamSession).filter(
+    session = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
         ExamSession.id == session_id,
         ExamSession.exam_id == exam_id,
         ExamSession.student_id == student_id,
@@ -492,7 +492,7 @@ def get_exam_proctoring_analytics(
     if role == "examiner" and exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="You can only view analytics for examinations you created.")
 
-    sessions = db.query(ExamSession).filter(
+    sessions = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
         ExamSession.exam_id == exam_id,
         ExamSession.status.in_(["submitted", "auto_submitted", "expired"]),
     ).order_by(ExamSession.id.asc()).all()
@@ -659,7 +659,7 @@ def list_flagged_proctoring_sessions(
         ExamSession,
         Exam,
         User,
-    ).join(
+    ).options(defer(ExamSession.face_capture_data)).join(
         Exam,
         ExamSession.exam_id == Exam.id,
     ).join(
@@ -898,7 +898,7 @@ def record_integrity_decision(
     if role != "examiner" or not current_user.is_active:
         raise HTTPException(status_code=403, detail="Only active Examiners can record integrity decisions.")
 
-    session = db.query(ExamSession).filter(ExamSession.id == session_id).with_for_update().first()
+    session = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(ExamSession.id == session_id).with_for_update().first()
     if session is None:
         raise HTTPException(status_code=404, detail="Examination session not found.")
     if session.status not in {"submitted", "auto_submitted", "expired"}:
@@ -953,7 +953,7 @@ def get_staff_proctoring_history(
         session_id=session_id,
         current_user=current_user,
     )
-    session = db.query(ExamSession).filter(ExamSession.id == session_id).first()
+    session = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(ExamSession.id == session_id).first()
     exam = db.query(Exam).filter(Exam.id == session.exam_id).first() if session else None
     student = db.query(User).filter(User.id == session.student_id).first() if session else None
     return {
@@ -1336,7 +1336,7 @@ async def proctoring_heartbeat(
         # lease timeout as the conservative pause timestamp after recovery.
         try:
             db.expire_all()
-            disconnected_session = db.query(ExamSession).filter(
+            disconnected_session = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
                 ExamSession.id == session_id,
             ).with_for_update().first()
             disconnected_at = get_current_utc_time()

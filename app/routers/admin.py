@@ -4,7 +4,7 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, or_, tuple_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session, aliased, defer
 
 from app.auth import hash_password
 from app.database import get_db
@@ -213,7 +213,7 @@ def list_all_role_activity_logs(
     # Student examination lifecycle and proctoring events are recorded on their
     # sessions rather than in the Admin/Examiner audit table.
     sessions = (
-        db.query(ExamSession, User, Exam)
+        db.query(ExamSession, User, Exam).options(defer(ExamSession.face_capture_data))
         .join(User, ExamSession.student_id == User.id)
         .join(Exam, ExamSession.exam_id == Exam.id)
         .filter(ExamSession.started_at.is_not(None))
@@ -338,7 +338,7 @@ def list_examiner_own_and_student_activity_logs(
         })
 
     sessions = (
-        db.query(ExamSession, User, Exam)
+        db.query(ExamSession, User, Exam).options(defer(ExamSession.face_capture_data))
         .join(User, ExamSession.student_id == User.id)
         .join(Exam, ExamSession.exam_id == Exam.id)
         .filter(
@@ -563,7 +563,7 @@ def _delete_session_history(db: Session, session_ids: list[int]) -> None:
     db.query(Answer).filter(Answer.session_id.in_(session_ids)).delete(
         synchronize_session=False
     )
-    db.query(ExamSession).filter(ExamSession.id.in_(session_ids)).delete(
+    db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(ExamSession.id.in_(session_ids)).delete(
         synchronize_session=False
     )
 
@@ -748,7 +748,7 @@ def _delete_account_preserving_history(
     try:
         # Completed attempts remain available as historical records. Unfinished
         # attempts and future assignments are removed.
-        own_sessions = db.query(ExamSession).filter(
+        own_sessions = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
             ExamSession.student_id == target.id
         ).all()
         owned_exam_ids = []
@@ -760,7 +760,7 @@ def _delete_account_preserving_history(
                 ).all()
             ]
             if owned_exam_ids:
-                owned_exam_sessions = db.query(ExamSession).filter(
+                owned_exam_sessions = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
                     ExamSession.exam_id.in_(owned_exam_ids)
                 ).all()
 
@@ -958,7 +958,7 @@ def list_retained_data(
         exams_by_owner.setdefault(exam.created_by, []).append(exam)
 
     owned_exam_ids = {exam.id for exam in exams}
-    relevant_sessions = db.query(ExamSession, Exam).join(
+    relevant_sessions = db.query(ExamSession, Exam).options(defer(ExamSession.face_capture_data)).join(
         Exam, Exam.id == ExamSession.exam_id
     ).filter(
         or_(
@@ -1117,7 +1117,7 @@ def delete_retained_data(
                 raise HTTPException(status_code=404, detail="Retained examination not found.")
             if not any(
                 _session_is_completed(db, session)
-                for session in db.query(ExamSession).filter(
+                for session in db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
                     ExamSession.exam_id == exam.id
                 ).all()
             ):
@@ -1549,7 +1549,7 @@ def _build_student_performance(current_user: User, db: Session, include_all_assi
     session_by_pair = {}
     for offset in range(0, len(assignment_pairs), 500):
         pair_batch = assignment_pairs[offset:offset + 500]
-        session_rows = db.query(ExamSession).filter(
+        session_rows = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
             tuple_(ExamSession.exam_id, ExamSession.student_id).in_(pair_batch)
         ).order_by(ExamSession.id.desc()).all()
         for session_row in session_rows:
@@ -2040,7 +2040,7 @@ def examiner_student_activity(
         "id": f"audit-{row.id}", "action": row.action, "details": row.details or {},
         "created_at": _utc_iso(row.created_at),
     } for row in rows]
-    sessions = db.query(ExamSession, Exam).join(Exam, Exam.id == ExamSession.exam_id).filter(
+    sessions = db.query(ExamSession, Exam).options(defer(ExamSession.face_capture_data)).join(Exam, Exam.id == ExamSession.exam_id).filter(
         ExamSession.student_id == student.id
     ).order_by(ExamSession.id.desc()).limit(300).all()
     session_ids = [session.id for session, _ in sessions]
@@ -2084,7 +2084,7 @@ def examiner_student_retained_data(
     student = db.query(User).filter(User.id == user_id, User.role == UserRole.STUDENT.value).first()
     if student is None:
         raise HTTPException(status_code=404, detail="Student account not found.")
-    rows = db.query(ExamSession, Exam).join(Exam, Exam.id == ExamSession.exam_id).filter(
+    rows = db.query(ExamSession, Exam).options(defer(ExamSession.face_capture_data)).join(Exam, Exam.id == ExamSession.exam_id).filter(
         ExamSession.student_id == student.id
     ).order_by(ExamSession.id.desc()).all()
     session_ids = [session.id for session, _ in rows]
@@ -2133,7 +2133,7 @@ def examiner_delete_retained_student_submission(
     if student is None:
         raise HTTPException(status_code=404, detail="Student account not found.")
 
-    session = db.query(ExamSession).filter(
+    session = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
         ExamSession.id == session_id,
         ExamSession.student_id == student.id,
     ).first()

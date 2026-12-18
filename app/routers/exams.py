@@ -8,7 +8,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.database import get_db
 from app.question_bank_models import QuestionCollectionItem
@@ -136,7 +136,7 @@ def _ensure_exam_bank_not_started(exam: Exam, db: Session, invalidate_unstarted:
             detail="A student examination session has started. Its question bank can no longer be changed.",
         )
     if invalidate_unstarted:
-        unstarted_sessions = db.query(ExamSession).filter(
+        unstarted_sessions = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
             ExamSession.exam_id == exam.id,
             ExamSession.started_at.is_(None),
             ExamSession.status == "not_started",
@@ -577,7 +577,7 @@ def get_student_examination_overview(
         user.id: user
         for user in db.query(User).filter(User.id.in_(user_ids or {-1})).all()
     }
-    sessions = db.query(ExamSession).filter(
+    sessions = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
         ExamSession.exam_id.in_(exam_ids or {-1}),
         ExamSession.student_id == current_user.id,
     ).order_by(ExamSession.id.desc()).all()
@@ -1865,7 +1865,7 @@ def assign_exam_to_students(
         for assignment in existing_assignments:
             assignment_by_student.setdefault(assignment.student_id, assignment)
 
-        existing_sessions = db.query(ExamSession).filter(
+        existing_sessions = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
             ExamSession.exam_id == exam_id,
             ExamSession.student_id.in_(student_ids or [-1]),
         ).order_by(ExamSession.id.asc()).all()
@@ -1967,7 +1967,7 @@ def list_exam_assignments(
     assigner_names = {user.id: user.full_name for user in assigners}
     assigner_roles = {user.id: user.role for user in assigners}
 
-    sessions = db.query(ExamSession).filter(
+    sessions = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
         ExamSession.exam_id == exam_id
     ).all()
     session_by_student = {
@@ -3203,7 +3203,7 @@ def update_exam_schedule(
     if exam.published_at is not None and current_end is not None and now_utc >= current_end:
         raise HTTPException(status_code=409, detail="The scheduled end time has been reached. The examination schedule can no longer be changed.")
 
-    sessions = db.query(ExamSession).filter(ExamSession.exam_id == exam_id).all()
+    sessions = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(ExamSession.exam_id == exam_id).all()
 
     requested_start = normalize_schedule_input_to_naive_utc(data.start_time)
     requested_end = normalize_schedule_input_to_naive_utc(data.end_time)
@@ -3311,7 +3311,7 @@ def delete_exam(
             db.query(Answer).filter(
                 Answer.session_id.in_(session_ids)
             ).delete(synchronize_session=False)
-            db.query(ExamSession).filter(
+            db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
                 ExamSession.id.in_(session_ids)
             ).delete(synchronize_session=False)
 
