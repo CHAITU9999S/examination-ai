@@ -773,8 +773,11 @@ def update_bank_question(
     # Older examinations may still point directly to a bank question. Give
     # those examinations their own copy before changing the original question.
     linked_rows = db.query(ExamQuestion).filter(ExamQuestion.question_id == question.id).all()
+    linked_exam_ids = {row[0] for row in db.query(ExamSession.exam_id).filter(
+        ExamSession.exam_id.in_({linked_row.exam_id for linked_row in linked_rows} or {-1})
+    ).distinct().all()}
     for linked_row in linked_rows:
-        if db.query(ExamSession.id).filter(ExamSession.exam_id == linked_row.exam_id).first():
+        if linked_row.exam_id in linked_exam_ids:
             raise HTTPException(status_code=409, detail="This question is used by an examination that already has student sessions and cannot be changed safely.")
         linked_row.question_id = _copy_question_for_exam(db, question, current_user.id).id
 
@@ -820,8 +823,11 @@ def delete_bank_question(
         raise HTTPException(status_code=409, detail="This question is linked to student answers and cannot be deleted.")
 
     linked_rows = db.query(ExamQuestion).filter(ExamQuestion.question_id == question.id).all()
+    linked_exam_ids = {row[0] for row in db.query(ExamSession.exam_id).filter(
+        ExamSession.exam_id.in_({linked_row.exam_id for linked_row in linked_rows} or {-1})
+    ).distinct().all()}
     for linked_row in linked_rows:
-        if db.query(ExamSession.id).filter(ExamSession.exam_id == linked_row.exam_id).first():
+        if linked_row.exam_id in linked_exam_ids:
             raise HTTPException(status_code=409, detail="This question is used by an examination that already has student sessions and cannot be deleted safely.")
         linked_row.question_id = _copy_question_for_exam(db, question, current_user.id).id
 

@@ -272,6 +272,29 @@ def get_my_published_results(
         Result.id.desc(),
     ).all()
 
+    exam_ids = list({exam.id for _, _, exam in rows})
+    cohort_marks_by_exam: dict[int, list[float]] = {}
+    if exam_ids:
+        cohort_rows = db.query(
+            ExamSession.exam_id,
+            Result.obtained_marks,
+        ).join(
+            ExamSession,
+            Result.session_id == ExamSession.id,
+        ).filter(
+            ExamSession.exam_id.in_(exam_ids),
+            Result.is_published.is_(True),
+        ).all()
+        for cohort_exam_id, cohort_marks in cohort_rows:
+            cohort_marks_by_exam.setdefault(cohort_exam_id, []).append(float(cohort_marks or 0))
+    percentile_by_result_id = {}
+    for result, session, exam in rows:
+        cohort_marks = cohort_marks_by_exam.get(exam.id, [])
+        percentile_by_result_id[result.id] = (
+            round(sum(1 for marks in cohort_marks if marks <= float(result.obtained_marks or 0)) / len(cohort_marks) * 100, 2)
+            if cohort_marks else 0.0
+        )
+
     return {
         "results": [
             {
@@ -286,11 +309,7 @@ def get_my_published_results(
                 "obtained_marks": result.obtained_marks,
                 "percentage": result.percentage,
                 "grade": result.grade or _letter_grade(result.percentage),
-                "percentile": _get_percentile(
-                    db,
-                    exam.id,
-                    float(result.obtained_marks or 0),
-                ),
+                "percentile": percentile_by_result_id.get(result.id, 0.0),
                 "face_photo_url": f"/results/sessions/{session.id}/face-photo" if session.face_capture_data else None,
             }
             for result, session, exam in rows
