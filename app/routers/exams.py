@@ -1888,14 +1888,11 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
             session_by_student.setdefault(student_session.student_id, student_session)
         yield _assignment_progress_event(38, "Existing assignments and sessions loaded")
 
-        generation_context = (
-            prepare_session_question_generation_context(exam, db)
-            if freeze_paper_on_assignment and students
-            else None
-        )
-        yield _assignment_progress_event(50, "Question-paper generation data prepared")
+        # Paper allocation is finalized by the shared class validator before
+        # publication. For already-published exams, the helper below allocates
+        # papers immediately when new students are assigned.
+        yield _assignment_progress_event(50, "Question-paper generation rules prepared")
 
-        generated_question_ids = {}
         total_students = max(1, len(students))
         for index, student in enumerate(students):
             assignment = assignment_by_student.get(student.id)
@@ -1914,22 +1911,7 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
                     status_code=409,
                     detail=f"{student.full_name} already has an examination session. Their revoked access cannot be restored.",
                 )
-            if freeze_paper_on_assignment and (
-                student_session is None or student_session.selected_question_ids is None
-            ):
-                if student_session is not None and (
-                    student_session.started_at is not None or student_session.status != "not_started"
-                ):
-                    raise HTTPException(status_code=409, detail=f"{student.full_name} has a started examination session without a saved paper.")
-                try:
-                    generated_question_ids[student.id] = generate_session_question_ids(
-                        exam=exam,
-                        student_id=student.id,
-                        db=db,
-                        generation_context=generation_context,
-                    )
-                except ValueError as error:
-                    raise HTTPException(status_code=400, detail=str(error))
+
             progress = 51 + math.ceil(((index + 1) / total_students) * 11)
             yield _assignment_progress_event(progress, "Checking student sessions and generating individual papers")
         yield _assignment_progress_event(62, "Question-paper processing completed")
@@ -1948,25 +1930,20 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
                 assignment.is_active = True
                 assignment.assigned_by = current_user.id
 
-            selected_question_ids = generated_question_ids.get(student.id)
-            if selected_question_ids is not None:
-                if student_session is None:
-                    db.add(ExamSession(
-                        exam_id=exam_id,
-                        student_id=student.id,
-                        started_at=None,
-                        expires_at=None,
-                        status="not_started",
-                        prestart_stage=None,
-                        prestart_expires_at=None,
-                        selected_question_ids=selected_question_ids,
-                        visited_question_ids=[],
-                    ))
-                else:
-                    student_session.selected_question_ids = selected_question_ids
+
             progress = 63 + math.ceil(((index + 1) / total_students) * 12)
             yield _assignment_progress_event(progress, "Creating student assignments and examination sessions")
         yield _assignment_progress_event(75, "Student assignment records prepared")
+        db.flush()
+        if freeze_paper_on_assignment:
+            active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
+                ExamAssignment.exam_id == exam_id,
+                ExamAssignment.is_active.is_(True),
+            ).order_by(ExamAssignment.student_id.asc()).all()]
+            try:
+                _prepare_assigned_student_papers(exam, db, active_student_ids, persist=True)
+            except ValueError as error:
+                raise HTTPException(status_code=400, detail=str(error)) from error
 
         _audit_exam_action(db, current_user.id, "exam_assigned_to_students", {
             "exam_id": exam_id,
