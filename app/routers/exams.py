@@ -467,6 +467,8 @@ def list_exams(
             "proctoring_enabled": exam.proctoring_enabled,
             "gaze_tracking_sensitivity": exam.gaze_tracking_sensitivity,
             "max_tab_switch_warnings": exam.max_tab_switch_warnings,
+            "suspicious_activity_limits": exam.suspicious_activity_limits or {},
+            "suspicious_activity_enabled": exam.suspicious_activity_enabled or {},
             "created_by": exam.created_by,
             "created_by_name": creator_names.get(exam.created_by, "Unknown"),
             "created_by_role": creator_roles.get(exam.created_by),
