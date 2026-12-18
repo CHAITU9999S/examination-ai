@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-type Props = { active: boolean; label?: string; progress?: number };
+type Props = { active: boolean; completed?: boolean; label?: string; progress?: number };
 function rainbowHueForProgress(percent: number) {
   const stops = [0, 30, 60, 120, 240, 275, 285];
   const position = Math.min(100, Math.max(0, percent)) / 100 * (stops.length - 1);
@@ -8,11 +8,11 @@ function rainbowHueForProgress(percent: number) {
   const fraction = position - index;
   return stops[index] + (stops[index + 1] - stops[index]) * fraction;
 }
-export default function ActionProgressBar({ active, label = "Loading...", progress }: Props) {
+export default function ActionProgressBar({ active, completed = false, label = "Loading...", progress }: Props) {
   const [simulatedProgress, setSimulatedProgress] = useState(0);
   useEffect(() => {
     if (!active || progress !== undefined) {
-      if (!active) setSimulatedProgress(0);
+      if (!active && !completed) setSimulatedProgress(0);
       return;
     }
     const startedAt = Date.now();
@@ -24,9 +24,9 @@ export default function ActionProgressBar({ active, label = "Loading...", progre
       setSimulatedProgress(Math.min(99, Math.floor(1 + elapsed / 1000 * 9.8)));
     }, 100);
     return () => window.clearInterval(timer);
-  }, [active, progress]);
-  if (!active) return null;
-  const currentProgress = progress === undefined ? simulatedProgress : Math.min(100, Math.max(0, progress));
+  }, [active, completed, progress]);
+  if (!active && !completed) return null;
+  const currentProgress = completed ? 100 : progress === undefined ? simulatedProgress : Math.min(99, Math.max(0, progress));
   const hue = Math.round(rainbowHueForProgress(currentProgress));
   return (
     <div className="my-3 w-full" role="status" aria-live="polite">
