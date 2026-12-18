@@ -1273,7 +1273,7 @@ def get_session_answer_review(
         "session_status": session.status,
         "started_at": session.started_at,
         "submitted_at": session.submitted_at,
-        "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if face_photo_available else None,
+        "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
         "result_published": bool(result and result.is_published),
         "result_ready": bool(result and result.evaluated_at is not None),
         "result_evaluated_at": result.evaluated_at if result else None,
