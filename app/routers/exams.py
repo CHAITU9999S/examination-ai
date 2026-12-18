@@ -1862,9 +1862,13 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
             key in selection_rules
             for key in ("group_counts", "difficulty", "difficulty_counts", "question_type_counts")
         )
-        # Every assigned student must have a frozen paper before publication,
-        # regardless of which supported selection or marks mode is configured.
-        freeze_paper_on_assignment = True
+        # Preserve draft assignment flexibility when the question bank is still
+        # incomplete. Validate and pre-generate the full class before publication;
+        # for post-publication assignments, prepare the new student's paper now.
+        freeze_paper_on_assignment = (
+            exam.published_at is not None
+            or (not uses_type_difficulty_configuration and exam.total_marks is not None)
+        )
         student_ids = [student.id for student in students]
         existing_assignments = db.query(ExamAssignment).filter(
             ExamAssignment.exam_id == exam_id,
@@ -2986,11 +2990,26 @@ def validate_exam_question_configuration(
                 db.commit()
             generation_error = str(error)
             issues.append(generation_error)
-            suggestions.extend([
-                "Add eligible questions to the question groups used by this paper.",
-                "Reduce only the affected question counts, then check the total questions and marks again.",
-                "Run validation again after changing the question bank or student assignments.",
-            ])
+            message = generation_error.casefold()
+            if "total marks" in message or "exactly" in message or "maximum marks" in message:
+                solution_issue_indexes.append(len(issues) - 1)
+                suggestions.extend([
+                    "Review the Total Marks value and the maximum marks assigned to eligible questions.",
+                    "If using question-group marks, ensure every selected group has a positive maximum mark and that the configured group counts add up to the requested question count.",
+                    "Add more eligible questions with suitable marks so the system can form a paper with the exact required total; do not rely on automatic question-count reduction.",
+                ])
+            if "time limit" in message or "duration" in message or "timer" in message:
+                suggestions.extend([
+                    "Add a valid time limit for every question group that may appear in the paper.",
+                    "Increase the overall examination duration or reduce individual question time limits so their combined time fits.",
+                ])
+            if "not enough" in message or "configured group" in message or "distribution" in message:
+                suggestions.extend([
+                    "Compare each configured question-type/difficulty count with the available counts shown below.",
+                    "Add questions to the short groups, or lower only the affected group counts and then review total questions and marks.",
+                ])
+            if not suggestions:
+                suggestions.append("Review the question counts, difficulty/type distribution, marks, and timing settings against the available question bank, then validate again.")
 
     if issues:
         exam = db.query(Exam).filter(Exam.id == exam_id).first()
