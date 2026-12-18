@@ -34,7 +34,18 @@ def get_question_maximum_marks(exam, question, session=None):
     return float(question.marks or 0)
 
 
-def allocate_fallback_question_marks(exam, questions):
+def get_fallback_question_mark_bounds(question):
+    """Return conservative per-question bounds for fallback mark allocation."""
+    bounds_by_key = {}
+    q_type = getattr(question.question_type, "value", question.question_type)
+    difficulty = getattr(question.difficulty, "value", question.difficulty)
+    bounds = ranges.get(q_type, {}).get(difficulty)
+    if bounds is None:
+        raise ValueError(f"No fallback mark range is defined for {difficulty} {q_type} questions.")
+    return bounds
+
+
+def allocate_fallback_question_marks(exam, questions, proposed_marks=None):
     """Allocate exact per-paper marks within conservative type/level bounds.
 
     This path is used only when the normal configured marks cannot produce enough
@@ -60,16 +71,31 @@ def allocate_fallback_question_marks(exam, questions):
     for question in questions:
         q_type = getattr(question.question_type, "value", question.question_type)
         difficulty = getattr(question.difficulty, "value", question.difficulty)
-        bounds = ranges.get(q_type, {}).get(difficulty)
-        if bounds is None:
-            raise ValueError(f"No fallback mark range is defined for {difficulty} {q_type} questions.")
-        minimum, maximum = bounds
+        minimum, maximum = get_fallback_question_mark_bounds(question)
         key = str(question.id)
+        bounds_by_key[key] = (minimum, maximum)
         allocations[key] = int(minimum * 100)
         capacities[key] = int((maximum - minimum) * 100)
         type_weight = {"MCQ": 1.0, "multi_select": 1.3, "short_answer": 1.6, "long_answer": 2.2, "image_upload": 1.8}.get(q_type, 1.0)
         difficulty_weight = {"easy": 1.0, "medium": 1.5, "hard": 2.0}.get(difficulty, 1.0)
         weights[key] = type_weight * difficulty_weight
+
+    # Accept an AI proposal only after strict key, range, precision, and total checks.
+    if isinstance(proposed_marks, dict) and set(proposed_marks) == set(allocations):
+        normalized = {}
+        valid = True
+        for key, value in proposed_marks.items():
+            minimum, maximum = bounds_by_key[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                valid = False
+                break
+            cents = round(float(value) * 100)
+            if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001) or cents < minimum * 100 or cents > maximum * 100:
+                valid = False
+                break
+            normalized[key] = round(cents / 100, 2)
+        if valid and math.isclose(sum(normalized.values()), target, rel_tol=0, abs_tol=0.0001):
+            return normalized
 
     remaining = target_cents - sum(allocations.values())
     maximum_capacity = sum(capacities.values())
