@@ -37,6 +37,8 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
  const [savingLabel,setSavingLabel]=useState("Loading...");
  const [savingStudentId,setSavingStudentId]=useState<number|null>(null);
  const [savingCompletedFor,setSavingCompletedFor]=useState<"assignment"|number|null>(null);
+ const [assignmentProgress,setAssignmentProgress]=useState<number|null>(null);
+ const [assignmentProgressLabel,setAssignmentProgressLabel]=useState("Starting assignment...");
  const [error,setError]=useState("");
  const [dashboardHref,setDashboardHref]=useState(readOnly?"/admin/dashboard":"/examiner/dashboard");
  const [previousHref,setPreviousHref]=useState(readOnly?"/admin/sections/examinations":"/admin/sections/examinations");
@@ -93,17 +95,35 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
  async function assignSelected(){
   if(assignmentClosed||(exam?.end_time&&Date.now()>=new Date(exam.end_time).getTime())){setAssignmentClosed(true);setAssignmentMessage("Exam has ended. New students cannot be assigned.");return;}
   if(selectedIds.length===0){setAssignmentMessage("Select at least one student.");return;}
-  setSavingLabel("Assigning students...");setSavingStudentId(null);setSavingCompletedFor(null);setSaving(true);setAssignmentMessage("");setError("");
+  setSavingLabel("Assigning students...");setSavingStudentId(null);setSavingCompletedFor(null);setAssignmentProgress(0);setAssignmentProgressLabel("Starting assignment...");setSaving(true);setAssignmentMessage("");setError("");
   let succeeded=false;
-  try{const h=getHeaders();if(!h)return;const response=await fetch(`${API_URL}/exams/${examId}/assignments`,{method:"POST",headers:h,body:JSON.stringify({student_ids:selectedIds})});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.detail||"Unable to assign students.");succeeded=true;setAssignmentMessage("Selected students were assigned successfully.");
+  try{
+   const h=getHeaders();if(!h)return;
+   const response=await fetch(API_URL + "/exams/" + examId + "/assignments",{method:"POST",headers:{...h,Accept:"text/event-stream"},body:JSON.stringify({student_ids:selectedIds})});
+   if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.detail||"Unable to assign students.");}
+   if(!response.body)throw new Error("The server did not provide assignment progress.");
+   const reader=response.body.getReader();const decoder=new TextDecoder();let buffer="";let result:any=null;
+   const handleEvent=(block:string)=>{
+    const lines=block.split("\n");const eventName=lines.find(line=>line.startsWith("event:"))?.slice(6).trim();
+    const dataText=lines.filter(line=>line.startsWith("data:")).map(line=>line.slice(5).trim()).join("\n");
+    if(!eventName||!dataText)return;
+    const payload=JSON.parse(dataText);
+    if(eventName==="progress"){setAssignmentProgress(Number(payload.progress));setAssignmentProgressLabel(String(payload.label||"Assigning students..."));}
+    else if(eventName==="error")throw new Error(payload.detail||"Unable to assign students.");
+    else if(eventName==="complete"){result=payload;setAssignmentProgress(100);setAssignmentProgressLabel("Assignment completed");}
+   };
+   while(true){const {value,done}=await reader.read();buffer+=decoder.decode(value||new Uint8Array(),{stream:!done}).replace(/\r\n/g,"\n");const blocks=buffer.split("\n\n");buffer=blocks.pop()||"";for(const block of blocks)handleEvent(block);if(done)break;}
+   if(buffer.trim())handleEvent(buffer);
+   if(!result)throw new Error("The server connection ended before assignment was confirmed.");
+   succeeded=true;setAssignmentMessage("Selected students were assigned successfully.");
    const newlyAssigned=eligible.filter(student=>selectedIds.includes(student.id));
    setStudents(current=>[...current,...newlyAssigned.filter(student=>!current.some(existing=>existing.student_id===student.id)).map(student=>({
     student_id:student.id,full_name:student.full_name,email:student.email,department:student.department,is_active:true,session_id:null,session_status:null,student_exam_status:exam?.start_time&&Date.now()<Date.parse(exam.start_time)?"schedule_not_started":"not_taken"
    }))]);
    setEligible(current=>current.filter(student=>!selectedIds.includes(student.id)));
-   setSelectedIds([]);setShowAssign(false);}
-  catch(err){setAssignmentMessage(err instanceof Error?err.message:"Unable to assign students.");}
-  finally{setSaving(false);setSavingLabel("Loading...");setSavingStudentId(null);if(succeeded){setSavingCompletedFor("assignment");window.setTimeout(()=>setSavingCompletedFor(null),700);}}
+   setSelectedIds([]);setShowAssign(false);
+  }catch(err){setAssignmentMessage(err instanceof Error?err.message:"Unable to assign students.");}
+  finally{setSaving(false);setSavingLabel("Loading...");setSavingStudentId(null);if(succeeded){setSavingCompletedFor("assignment");window.setTimeout(()=>{setSavingCompletedFor(null);setAssignmentProgress(null);},700);}else{setAssignmentProgress(null);}}
  }
  async function revokeStudentAccess(student:Student){
   if(exam?.start_time&&Date.now()>=Date.parse(exam.start_time)){setAssignmentMessage("Student access can only be revoked before the scheduled start time.");return;}
@@ -156,7 +176,7 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
    {showAssign&&!readOnly&&<section className="mt-6 rounded-2xl border border-blue-400/30 bg-slate-900 p-5">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-bold">Assign New Students</h2><p className="text-sm text-slate-400">{eligible.length} unassigned student(s)</p></div><button type="button" onClick={()=>setShowAssign(false)} className="rounded-lg border border-white/20 px-3 py-2 text-sm">Close</button></div>
     {assignmentClosed?<p className="mt-4 text-amber-300">Exam has ended. New students cannot be assigned.</p>:eligible.length===0?<p className="mt-4 text-slate-400">No unassigned active students are available.</p>:<><div className="mt-4 flex flex-wrap gap-3"><input type="search" value={eligibleSearch} onChange={e=>setEligibleSearch(e.target.value)} placeholder="Search unassigned students" aria-label="Search unassigned students" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm"/><select value={eligibleSort} onChange={e=>setEligibleSort(e.target.value)} aria-label="Sort unassigned students" className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-sm"><option value="name-asc">Name A to Z</option><option value="name-desc">Name Z to A</option><option value="department">Department</option></select></div><div className="mt-4 max-h-64 space-y-2 overflow-y-auto">{visibleEligible.length===0?<p className="p-4 text-sm text-slate-400">No students match your search.</p>:visibleEligible.map(s=><label key={s.id} className="flex items-center gap-3 rounded-lg bg-slate-800 p-3 text-sm"><input type="checkbox" checked={selectedIds.includes(s.id)} onChange={e=>setSelectedIds(current=>e.target.checked?[...current,s.id]:current.filter(id=>id!==s.id))}/><span className="flex-1">{s.full_name}<span className="ml-2 text-xs text-slate-400">{s.department||"Department not set"} · {s.email}</span></span></label>)}</div></>}
-    <ActionProgressBar active={saving && savingLabel === "Assigning students..."} completed={savingCompletedFor === "assignment"} label={savingLabel} />
+    <ActionProgressBar active={saving && savingLabel === "Assigning students..."} completed={savingCompletedFor === "assignment"} progress={assignmentProgress ?? undefined} label={assignmentProgressLabel} />
     <button type="button" onClick={assignSelected} disabled={saving||assignmentClosed||eligible.length===0} className="mt-4 rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold disabled:opacity-50">{saving?"Assigning...":`Assign ${selectedIds.length} selected student(s)`}</button>
    </section>}
    <section id="evaluation-details" className="mt-7 rounded-2xl border border-white/10 bg-slate-900 p-5">

@@ -4,7 +4,8 @@ import math
 import json
 import os
 
-from fastapi import APIRouter, Body, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -1825,49 +1826,43 @@ def delete_exam_question_bank(
 # ASSIGN EXAM TO SELECTED STUDENTS
 # ==========================================
 
-@router.post("/{exam_id}/assignments")
-def assign_exam_to_students(
-    exam_id: int,
-    data: AssignStudentsRequest,
-    db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner")),
-):
-    exam = db.query(Exam).filter(Exam.id == exam_id).first()
-    if exam is None:
-        raise HTTPException(status_code=404, detail="Exam not found.")
-    if current_user.role != UserRole.ADMIN.value and exam.created_by != current_user.id:
-        raise HTTPException(status_code=403, detail="Only the exam creator can assign students.")
-    # Enforce the schedule deadline on the server, including direct API calls.
-    scheduled_end = normalize_to_naive_utc(exam.end_time)
-    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    if scheduled_end is not None and now_utc >= scheduled_end:
-        raise HTTPException(
-            status_code=409,
-            detail="Exam has ended. New students cannot be assigned.",
-        )
-    # Assignments remain available until the scheduled end time, including after opening.
-    if len(data.student_ids) != len(set(data.student_ids)):
-        raise HTTPException(status_code=400, detail="Duplicate student IDs are not allowed.")
+def _assignment_progress_event(progress: int, label: str) -> tuple[str, dict]:
+    return ("progress", {"progress": progress, "label": label})
 
-    students = db.query(User).filter(User.id.in_(data.student_ids)).all()
-    if len(students) != len(data.student_ids) or any(
-        student.role != UserRole.STUDENT.value or not student.is_active
-        for student in students
-    ):
-        raise HTTPException(status_code=400, detail="Every assigned account must be an active Student.")
 
+def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
+    """Perform one atomic assignment while yielding server-side progress milestones."""
     try:
+        if len(data.student_ids) != len(set(data.student_ids)):
+            raise HTTPException(status_code=400, detail="Duplicate student IDs are not allowed.")
+        yield _assignment_progress_event(12, "Assignment request validated")
+
+        exam = db.query(Exam).filter(Exam.id == exam_id).first()
+        if exam is None:
+            raise HTTPException(status_code=404, detail="Exam not found.")
+        if current_user.role != UserRole.ADMIN.value and exam.created_by != current_user.id:
+            raise HTTPException(status_code=403, detail="Only the exam creator can assign students.")
+        scheduled_end = normalize_to_naive_utc(exam.end_time)
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        if scheduled_end is not None and now_utc >= scheduled_end:
+            raise HTTPException(status_code=409, detail="Exam has ended. New students cannot be assigned.")
+
+        students = db.query(User).filter(User.id.in_(data.student_ids)).all()
+        if len(students) != len(data.student_ids) or any(
+            student.role != UserRole.STUDENT.value or not student.is_active
+            for student in students
+        ):
+            raise HTTPException(status_code=400, detail="Every assigned account must be an active Student.")
+        yield _assignment_progress_event(25, "Examination and student validation completed")
+
         selection_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
         uses_type_difficulty_configuration = any(
             key in selection_rules
             for key in ("group_counts", "difficulty", "difficulty_counts", "question_type_counts")
         )
-        # The new unconfigured random-paper mode is frozen at assignment time.
-        # Existing Type/Difficulty paper generation remains unchanged.
         freeze_paper_on_assignment = (
             not uses_type_difficulty_configuration and exam.total_marks is not None
         )
-
         student_ids = [student.id for student in students]
         existing_assignments = db.query(ExamAssignment).filter(
             ExamAssignment.exam_id == exam_id,
@@ -1884,17 +1879,20 @@ def assign_exam_to_students(
         session_by_student = {}
         for student_session in existing_sessions:
             session_by_student.setdefault(student_session.student_id, student_session)
+        yield _assignment_progress_event(38, "Existing assignments and sessions loaded")
 
         generation_context = (
             prepare_session_question_generation_context(exam, db)
             if freeze_paper_on_assignment and students
             else None
         )
+        yield _assignment_progress_event(50, "Question-paper generation data prepared")
 
-        for student in students:
+        generated_question_ids = {}
+        total_students = max(1, len(students))
+        for index, student in enumerate(students):
             assignment = assignment_by_student.get(student.id)
             student_session = session_by_student.get(student.id)
-
             student_has_started_session = bool(
                 student_session is not None
                 and (
@@ -1909,7 +1907,23 @@ def assign_exam_to_students(
                     status_code=409,
                     detail=f"{student.full_name} already has an examination session. Their revoked access cannot be restored.",
                 )
+            if freeze_paper_on_assignment and student_session is None:
+                try:
+                    generated_question_ids[student.id] = generate_session_question_ids(
+                        exam=exam,
+                        student_id=student.id,
+                        db=db,
+                        generation_context=generation_context,
+                    )
+                except ValueError as error:
+                    raise HTTPException(status_code=400, detail=str(error))
+            progress = 51 + math.ceil(((index + 1) / total_students) * 11)
+            yield _assignment_progress_event(progress, "Checking student sessions and generating individual papers")
+        yield _assignment_progress_event(62, "Question-paper processing completed")
 
+        for index, student in enumerate(students):
+            assignment = assignment_by_student.get(student.id)
+            student_session = session_by_student.get(student.id)
             if assignment is None:
                 db.add(ExamAssignment(
                     exam_id=exam_id,
@@ -1921,18 +1935,9 @@ def assign_exam_to_students(
                 assignment.is_active = True
                 assignment.assigned_by = current_user.id
 
-            if freeze_paper_on_assignment and student_session is None:
-                try:
-                    selected_question_ids = generate_session_question_ids(
-                        exam=exam,
-                        student_id=student.id,
-                        db=db,
-                        generation_context=generation_context,
-                    )
-                except ValueError as error:
-                    raise HTTPException(status_code=400, detail=str(error))
-
-                new_session = ExamSession(
+            selected_question_ids = generated_question_ids.get(student.id)
+            if selected_question_ids is not None and student_session is None:
+                db.add(ExamSession(
                     exam_id=exam_id,
                     student_id=student.id,
                     started_at=None,
@@ -1942,20 +1947,60 @@ def assign_exam_to_students(
                     prestart_expires_at=None,
                     selected_question_ids=selected_question_ids,
                     visited_question_ids=[],
-                )
-                db.add(new_session)
-                session_by_student[student.id] = new_session
+                ))
+            progress = 63 + math.ceil(((index + 1) / total_students) * 12)
+            yield _assignment_progress_event(progress, "Creating student assignments and examination sessions")
+        yield _assignment_progress_event(75, "Student assignment records prepared")
 
         _audit_exam_action(db, current_user.id, "exam_assigned_to_students", {
             "exam_id": exam_id,
             "student_ids": data.student_ids,
         })
+        db.flush()
+        yield _assignment_progress_event(87, "Audit record saved; database transaction prepared")
+        yield _assignment_progress_event(88, "Committing the assignment transaction")
         db.commit()
+        yield ("complete", {
+            "progress": 100,
+            "label": "Assignment completed",
+            "message": "Examination assigned successfully.",
+            "exam_id": exam_id,
+            "student_ids": data.student_ids,
+        })
     except Exception:
         db.rollback()
         raise
 
-    return {"message": "Examination assigned successfully.", "exam_id": exam_id, "student_ids": data.student_ids}
+
+@router.post("/{exam_id}/assignments")
+def assign_exam_to_students(
+    exam_id: int,
+    data: AssignStudentsRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    events = _assign_exam_to_students_with_progress(exam_id, data, db, current_user)
+    if "text/event-stream" in request.headers.get("accept", "").lower():
+        def event_stream():
+            try:
+                for event_name, payload in events:
+                    yield f"event: {event_name}\ndata: {json.dumps(payload, default=str)}\n\n"
+            except HTTPException as error:
+                yield f"event: error\ndata: {json.dumps({'detail': error.detail, 'status_code': error.status_code})}\n\n"
+            except Exception:
+                yield f"event: error\ndata: {json.dumps({'detail': 'Assignment failed. No changes were saved.'})}\n\n"
+        return StreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    result = None
+    for event_name, payload in events:
+        if event_name == "complete":
+            result = payload
+    return result
 
 
 @router.get("/{exam_id}/assignments")

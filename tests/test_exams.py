@@ -3299,3 +3299,72 @@ def test_configuration_solution_repairs_group_shortage_with_fixed_total_marks(cl
     db_session.refresh(exam)
     assert exam.total_questions == 2
     assert exam.total_marks == 4
+
+
+def test_assignment_stream_reports_server_progress_and_commits_before_100_percent(client, db_session):
+    examiner = create_user(db_session, "examiner", "assignment_stream_examiner@test.com")
+    student = create_user(db_session, "student", "assignment_stream_student@test.com")
+    exam = Exam(
+        title="Assignment progress stream",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        created_by=examiner.id,
+    )
+    db_session.add(exam)
+    db_session.commit()
+    db_session.refresh(exam)
+
+    response = client.post(
+        f"/exams/{exam.id}/assignments",
+        json={"student_ids": [student.id]},
+        headers={**get_auth_headers(examiner), "Accept": "text/event-stream"},
+    )
+
+    assert response.status_code == 200
+    events = []
+    current_event = None
+    for line in response.text.splitlines():
+        if line.startswith("event: "):
+            current_event = line[7:]
+        elif line.startswith("data: ") and current_event:
+            import json
+            events.append((current_event, json.loads(line[6:])))
+            current_event = None
+
+    progress_values = [payload["progress"] for name, payload in events if name == "progress"]
+    assert progress_values == sorted(progress_values)
+    assert progress_values[0] == 12
+    for milestone in (25, 38, 50, 62, 75, 87):
+        assert milestone in progress_values
+    assert [name for name, _ in events][-1] == "complete"
+    assert events[-1][1]["progress"] == 100
+    assert db_session.query(ExamAssignment).filter_by(
+        exam_id=exam.id, student_id=student.id, is_active=True
+    ).count() == 1
+
+
+def test_assignment_stream_reports_validation_errors_without_committing(client, db_session):
+    examiner = create_user(db_session, "examiner", "assignment_stream_error_examiner@test.com")
+    student = create_user(db_session, "student", "assignment_stream_error_student@test.com")
+    exam = Exam(
+        title="Assignment progress error",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        created_by=examiner.id,
+    )
+    db_session.add(exam)
+    db_session.commit()
+    db_session.refresh(exam)
+
+    response = client.post(
+        f"/exams/{exam.id}/assignments",
+        json={"student_ids": [student.id, student.id]},
+        headers={**get_auth_headers(examiner), "Accept": "text/event-stream"},
+    )
+
+    assert response.status_code == 200
+    assert "event: error" in response.text
+    assert "Duplicate student IDs are not allowed." in response.text
+    assert db_session.query(ExamAssignment).filter_by(exam_id=exam.id).count() == 0
