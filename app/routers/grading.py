@@ -470,7 +470,9 @@ def get_all_pending_subjective_answers(
         Result,
         ExamSession.face_capture_data.isnot(None).label("face_photo_available"),
     ).options(
-        defer(ExamSession.face_capture_data)
+        defer(ExamSession.face_capture_data),
+        defer(QuestionBank.question_image_data),
+        defer(QuestionBank.expected_answer_image_data),
     ).join(
         ExamSession,
         Answer.session_id == ExamSession.id,
@@ -579,7 +581,9 @@ def get_pending_subjective_answers(
         QuestionBank,
         ExamSession.face_capture_data.isnot(None).label("face_photo_available"),
     ).options(
-        defer(ExamSession.face_capture_data)
+        defer(ExamSession.face_capture_data),
+        defer(QuestionBank.question_image_data),
+        defer(QuestionBank.expected_answer_image_data),
     ).join(
         ExamSession,
         Answer.session_id == ExamSession.id,
@@ -1096,12 +1100,22 @@ def get_session_answer_review(
                 ExamQuestion.exam_id == exam.id
             ).order_by(ExamQuestion.question_order.asc(), ExamQuestion.id.asc()).all()
         ]
-    questions = db.query(QuestionBank).options(
-        selectinload(QuestionBank.options)
+    question_rows = db.query(
+        QuestionBank,
+        (QuestionBank.question_image_data.isnot(None) | QuestionBank.question_image_path.isnot(None)).label("question_image_available"),
+        QuestionBank.expected_answer_image_data.isnot(None).label("expected_answer_image_available"),
+    ).options(
+        selectinload(QuestionBank.options),
+        defer(QuestionBank.question_image_data),
+        defer(QuestionBank.expected_answer_image_data),
     ).filter(
         QuestionBank.id.in_(ordered_ids or [-1])
     ).all()
-    question_by_id = {question.id: question for question in questions}
+    question_by_id = {question.id: question for question, _, _ in question_rows}
+    image_flags_by_question = {
+        question.id: (bool(question_image_available), bool(expected_answer_image_available))
+        for question, question_image_available, expected_answer_image_available in question_rows
+    }
     answers = db.query(Answer).filter(Answer.session_id == session.id).all()
     answer_by_question = {answer.question_id: answer for answer in answers}
     answer_ids = [answer.id for answer in answers]
@@ -1145,8 +1159,8 @@ def get_session_answer_review(
             "question_id": question.id,
             "question_order": order,
             "question_text": question.question_text,
-            "question_image_url": f"/questions/{question.id}/image" if question.question_image_data or question.question_image_path else None,
-            "expected_answer_image_url": f"/questions/{question.id}/expected-answer-image" if question.expected_answer_image_data else None,
+            "question_image_url": f"/questions/{question.id}/image" if image_flags_by_question.get(question.id, (False, False))[0] else None,
+            "expected_answer_image_url": f"/questions/{question.id}/expected-answer-image" if image_flags_by_question.get(question.id, (False, False))[1] else None,
             "question_type": question_type_value,
             "difficulty": question.difficulty,
             "maximum_marks": get_question_maximum_marks(exam, question),
@@ -1746,7 +1760,9 @@ def get_previously_graded_subjective_answers(
         Answer, ExamSession, QuestionBank, Exam, User, Result,
         ExamSession.face_capture_data.isnot(None).label("face_photo_available"),
     ).options(
-        defer(ExamSession.face_capture_data)
+        defer(ExamSession.face_capture_data),
+        defer(QuestionBank.question_image_data),
+        defer(QuestionBank.expected_answer_image_data),
     ).join(
         ExamSession, Answer.session_id == ExamSession.id
     ).join(
