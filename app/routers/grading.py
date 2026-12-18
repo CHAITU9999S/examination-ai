@@ -225,8 +225,13 @@ def get_session_face_photo(
 ):
     """Serve the candidate's captured still photo to authorized exam staff."""
     require_examiner_or_admin(current_user)
-    session = db.query(ExamSession).filter(ExamSession.id == session_id).first()
-    if session is None:
+    session_row = db.query(
+        ExamSession,
+        ExamSession.face_capture_data.isnot(None).label("face_photo_available"),
+    ).options(
+        defer(ExamSession.face_capture_data)
+    ).filter(ExamSession.id == session_id).first()
+    if session_row is None:
         raise HTTPException(status_code=404, detail="Examination session not found.")
     get_visible_exam(session.exam_id, current_user, db)
     if not session.face_capture_data:
@@ -431,7 +436,8 @@ def _get_submitted_answer_context(
         )
 
     if allow_read_only_admin:
-        exam = get_visible_exam(session.exam_id, current_user, db)
+        session, face_photo_available = session_row
+    exam = get_visible_exam(session.exam_id, current_user, db)
     else:
         exam = get_authorized_exam(session.exam_id, current_user, db)
 
@@ -1273,7 +1279,7 @@ def get_session_answer_review(
         "session_status": session.status,
         "started_at": session.started_at,
         "submitted_at": session.submitted_at,
-        "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
+        "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if face_photo_available else None,
         "result_published": bool(result and result.is_published),
         "result_ready": bool(result and result.evaluated_at is not None),
         "result_evaluated_at": result.evaluated_at if result else None,

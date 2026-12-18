@@ -357,7 +357,7 @@ def get_my_published_results(
                 "percentage": result.percentage,
                 "grade": result.grade or _letter_grade(result.percentage),
                 "percentile": percentile_by_result_id.get(result.id, 0.0),
-                "face_photo_url": f"/results/sessions/{session.id}/face-photo" if session.face_capture_data else None,
+                "face_photo_url": f"/results/sessions/{session.id}/face-photo" if face_photo_available else None,
             }
             for result, session, exam in rows
         ]
@@ -876,16 +876,22 @@ def get_my_result_details(
 ):
     """Return published score details and examiner feedback to the owner."""
 
-    session = db.query(ExamSession).filter(
+    session_row = db.query(
+        ExamSession,
+        ExamSession.face_capture_data.isnot(None).label("face_photo_available"),
+    ).options(
+        defer(ExamSession.face_capture_data)
+    ).filter(
         ExamSession.id == session_id,
     ).first()
 
-    if session is None:
+    if session_row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Examination session not found.",
         )
 
+    session, face_photo_available = session_row
     result = _require_student_result_access(
         session,
         current_user,
