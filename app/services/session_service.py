@@ -1,7 +1,7 @@
 import math
 
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.models import (
@@ -36,6 +36,10 @@ def _get_assigned_questions(
 
     questions = (
         db.query(QuestionBank)
+        .options(
+            defer(QuestionBank.question_image_data),
+            defer(QuestionBank.expected_answer_image_data),
+        )
         .join(
             ExamQuestion,
             ExamQuestion.question_id == QuestionBank.id,

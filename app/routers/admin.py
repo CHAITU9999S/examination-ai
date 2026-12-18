@@ -1668,7 +1668,10 @@ def _build_student_performance(current_user: User, db: Session, include_all_assi
     questions_by_id = {}
     for offset in range(0, len(all_question_ids), 5000):
         question_batch = all_question_ids[offset:offset + 5000]
-        question_rows = db.query(QuestionBank).filter(
+        question_rows = db.query(QuestionBank).options(
+            defer(QuestionBank.question_image_data),
+            defer(QuestionBank.expected_answer_image_data),
+        ).filter(
             QuestionBank.id.in_(question_batch)
         ).all()
         questions_by_id.update({question.id: question for question in question_rows})
