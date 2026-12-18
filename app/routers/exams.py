@@ -3215,12 +3215,16 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
         )
     except ValueError as error:
         error_text = str(error).casefold()
-        can_use_marks_fallback = exam.total_marks is not None and any(
-            phrase in error_text for phrase in (
-                "total marks",
-                "maximum marks",
-                "marks must",
-                "cannot create a paper with exactly",
+        can_use_marks_fallback = (
+            exam.randomize_questions is not False
+            and exam.total_marks is not None
+            and any(
+                phrase in error_text for phrase in (
+                    "total marks",
+                    "maximum marks",
+                    "marks must",
+                    "cannot create a paper with exactly",
+                )
             )
         )
         if not can_use_marks_fallback:

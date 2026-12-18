@@ -3850,3 +3850,221 @@ def test_random_papers_reuse_question_ids_only_after_capacity_is_exhausted_and_v
         assert sum(session.question_marks_snapshot.values()) == 6
         assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
 
+
+def test_random_paper_generation_exhausts_combinations_beyond_legacy_sampling_cap(client, db_session):
+    creator = create_user(db_session, "examiner", "combination_capacity_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"combination_capacity_student_{index}@test.com")
+        for index in range(257)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Exhaustive Combination Capacity",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=2,
+        randomize_questions=True,
+        selection_rules={"group_counts": {"easy|MCQ": 2}},
+        start_time=start.replace(tzinfo=None),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Combination capacity question {index}",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="easy",
+            marks=1,
+            created_by=creator.id,
+        )
+        for index in range(24)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.add_all([
+        ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True)
+        for student in students
+    ])
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True, validation.json()
+    assert validation.json()["distinct_papers_required"] == 257
+    assert validation.json()["distinct_papers_proven"] == 257
+    sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
+    assert len(sessions) == 257
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 257
+
+
+def test_marks_fallback_is_used_only_after_exact_marks_cannot_fill_unique_question_sets(client, db_session):
+    creator = create_user(db_session, "examiner", "fallback_unique_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"fallback_unique_student_{index}@test.com")
+        for index in range(2)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Unique Papers With Per Student Marks",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=2,
+        total_marks=6,
+        randomize_questions=True,
+        selection_rules={"group_counts": {"medium|short_answer": 2}},
+        start_time=start.replace(tzinfo=None),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Fallback uniqueness question {index}",
+            question_type="short_answer",
+            subject="Science",
+            difficulty="medium",
+            marks=4,
+            created_by=creator.id,
+        )
+        for index in range(3)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.add_all([
+        ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True)
+        for student in students
+    ])
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True, validation.json()
+    assert validation.json()["distinct_papers_proven"] == 2
+    sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 2
+    for session in sessions:
+        assert round(sum(session.question_marks_snapshot.values()), 2) == 6
+        assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
+
+
+def test_random_exam_with_only_mandatory_questions_cannot_assign_identical_papers_to_multiple_students(client, db_session):
+    creator = create_user(db_session, "examiner", "mandatory_only_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"mandatory_only_student_{index}@test.com")
+        for index in range(2)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Mandatory Only Random Paper",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        total_marks=1,
+        randomize_questions=True,
+        selection_rules={
+            "mandatory_questions_enabled": True,
+            "mandatory_question_count": 1,
+            "group_counts": {"easy|MCQ": 1},
+        },
+        start_time=start.replace(tzinfo=None),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="The only mandatory question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=1,
+        created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=question.id,
+        question_order=1,
+        is_mandatory=True,
+    ))
+    db_session.add_all([
+        ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True)
+        for student in students
+    ])
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is False
+    assert "different question paper" in validation.json()["generation_error"].casefold()
+
+
+def test_similar_paper_mode_never_uses_randomized_marks_fallback(client, db_session):
+    creator = create_user(db_session, "examiner", "similar_marks_no_fallback_creator@test.com")
+    student = create_user(db_session, "student", "similar_marks_no_fallback_student@test.com")
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Similar Papers Keep Configured Marks",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=2,
+        total_marks=6,
+        randomize_questions=False,
+        selection_rules={"group_counts": {"medium|short_answer": 2}},
+        start_time=start.replace(tzinfo=None),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Similar mode marks question {index}",
+            question_type="short_answer",
+            subject="Science",
+            difficulty="medium",
+            marks=4,
+            created_by=creator.id,
+        )
+        for index in range(2)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.add(ExamAssignment(
+        exam_id=exam.id,
+        student_id=student.id,
+        assigned_by=creator.id,
+        is_active=True,
+    ))
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is False
+    assert "total marks" in validation.json()["generation_error"].casefold()
+    assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0

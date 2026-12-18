@@ -5,6 +5,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 from app.services.ai_provider import create_ai_client, get_ai_api_key, get_ai_model
+from app.services.exam_marks import get_fallback_question_mark_bounds
 
 
 AI_QUESTION_MARKS = {
@@ -447,6 +448,30 @@ PDF TEXT:
             item["marks"] = float(configured_group_mark)
         elif question_type in AI_QUESTION_MARKS and difficulty in AI_QUESTION_MARKS[question_type]:
             item["marks"] = float(AI_QUESTION_MARKS[question_type][difficulty])
+
+    # Validate the effective marks (including examiner group overrides) against
+    # the type/level rubric before AI-generated questions enter the question bank.
+    range_checked_questions = []
+    for item in questions:
+        question_type = str(item.get("question_type") or "").strip()
+        difficulty = str(item.get("difficulty") or "").strip().lower()
+        try:
+            minimum_marks, maximum_marks = get_fallback_question_mark_bounds(
+                type("QuestionMarkProfile", (), {
+                    "question_type": question_type,
+                    "difficulty": difficulty,
+                })()
+            )
+            raw_marks = item.get("marks")
+            if isinstance(raw_marks, bool):
+                continue
+            marks = float(raw_marks)
+        except (TypeError, ValueError):
+            continue
+        if not minimum_marks <= marks <= maximum_marks:
+            continue
+        range_checked_questions.append(item)
+    questions = range_checked_questions
 
     # Keep only eligible, non-duplicate questions and never exceed a group's target.
     filtered_questions = []
