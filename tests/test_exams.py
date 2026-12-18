@@ -3785,7 +3785,7 @@ def test_published_exam_blocks_assignment_and_schedule_edits(client, db_session)
     assert "unpublish" in schedule.json()["detail"].casefold()
 
 
-def test_random_papers_reuse_question_ids_only_after_capacity_is_exhausted_and_vary_marks(client, db_session):
+def test_marks_fallback_never_counts_an_identical_question_set_as_a_new_paper(client, db_session):
     creator = create_user(db_session, "examiner", "paper_capacity_marks_fallback_creator@test.com")
     students = [
         create_user(db_session, "student", f"paper_capacity_marks_fallback_student_{index}@test.com")
@@ -3793,7 +3793,7 @@ def test_random_papers_reuse_question_ids_only_after_capacity_is_exhausted_and_v
     ]
     start = datetime.now(timezone.utc) + timedelta(days=1)
     exam = Exam(
-        title="Question Capacity Then Marks Fallback",
+        title="Question Capacity Must Remain Distinct",
         subject="Science",
         duration_minutes=30,
         total_questions=2,
@@ -3834,19 +3834,8 @@ def test_random_papers_reuse_question_ids_only_after_capacity_is_exhausted_and_v
 
     assert validation.status_code == 200, validation.json()
     payload = validation.json()
-    assert payload["valid"] is True, payload
-    assert payload["assigned_student_count"] == 2
-    assert payload["papers_pre_generated"] == 2
-    assert payload["distinct_papers_proven"] == 2
-    assert payload["marks_fallback_used"] is True
-
-    sessions = db_session.query(ExamSession).filter(
-        ExamSession.exam_id == exam.id
-    ).order_by(ExamSession.student_id.asc()).all()
-    assert len(sessions) == 2
-    assert frozenset(sessions[0].selected_question_ids) == frozenset(sessions[1].selected_question_ids)
-    assert sessions[0].question_marks_snapshot != sessions[1].question_marks_snapshot
-    for session in sessions:
-        assert sum(session.question_marks_snapshot.values()) == 6
-        assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
-
+    assert payload["valid"] is False
+    assert "different non-mandatory question" in payload["generation_error"]
+    assert payload["distinct_papers_proven"] == 1
+    assert payload["paper_capacity_shortfall"] == 1
+    assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
