@@ -505,7 +505,7 @@ def generate_session_question_ids(
             individual_marks.get(str(question.id), question.marks or 0)
             if individual_marks else configured_marks.get(group_key, question.marks or 0)
         )
-        mandatory_marks += float(mark_value))
+        mandatory_marks += float(mark_value)
 
     requested_group_counts = rules.get("group_counts")
     remaining_group_counts = None
