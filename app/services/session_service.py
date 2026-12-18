@@ -813,6 +813,7 @@ def generate_session_question_ids(
         if selected_ids is None and total_combinations <= 100000:
             from itertools import combinations
 
+            question_time_limits = rules.get("question_time_limits") or {}
             search_questions = list(optional_questions)
             random.Random(f"{exam.id}-{student_id}-exhaustive-combinations").shuffle(search_questions)
             question_by_id = {question.id: question for question in questions}
