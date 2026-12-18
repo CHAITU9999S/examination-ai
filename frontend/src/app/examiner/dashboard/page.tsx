@@ -91,11 +91,14 @@ export default function ExaminerDashboardPage() {
         return;
       }
 
-      const response = await fetch(`${API_URL}/users/me`, {
-        method: "GET",
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-      });
+      const headers = { Authorization: `Bearer ${token}` };
+      // The profile and independent dashboard summaries can load together.
+      const [response, myBanksResponse, myPdfResponse, overviewResponse] = await Promise.all([
+        fetch(`${API_URL}/users/me`, { method: "GET", headers, cache: "no-store" }),
+        fetch(`${API_URL}/question-banks/`, { headers, cache: "no-store" }),
+        fetch(`${API_URL}/question-banks/pdf`, { headers, cache: "no-store" }),
+        fetch(`${API_URL}/exams/dashboard/overview`, { headers, cache: "no-store" }),
+      ]);
 
       if (response.status === 401 || response.status === 403) {
         router.replace("/login");
@@ -111,15 +114,6 @@ export default function ExaminerDashboardPage() {
         return;
       }
       setExaminer(currentUser);
-
-      // Load overview figures independently so one unavailable statistic does not
-      // prevent the Examiner from opening the rest of the dashboard.
-      const headers = { Authorization: `Bearer ${token}` };
-      const [myBanksResponse, myPdfResponse, overviewResponse] = await Promise.all([
-        fetch(`${API_URL}/question-banks/`, { headers, cache: "no-store" }),
-        fetch(`${API_URL}/question-banks/pdf`, { headers, cache: "no-store" }),
-        fetch(`${API_URL}/exams/dashboard/overview`, { headers, cache: "no-store" }),
-      ]);
 
       const [myBanksData, myPdfData, overviewData] = await Promise.all([
         myBanksResponse.ok ? myBanksResponse.json() : Promise.resolve([]),

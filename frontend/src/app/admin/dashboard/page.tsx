@@ -125,10 +125,18 @@ export default function AdminDashboardPage() {
           "Content-Type": "application/json",
         };
 
-        const userResponse = await fetch(`${API_URL}/users/me`, {
-          headers,
-        });
+        // Profile verification and independent dashboard summaries can run together.
+        const [userResponse, statsResponse, banksResponse, pdfBanksResponse] = await Promise.all([
+          fetch(`${API_URL}/users/me`, { headers, cache: "no-store" }),
+          fetch(`${API_URL}/admin/dashboard`, { headers, cache: "no-store" }),
+          fetch(`${API_URL}/question-banks/browse`, { headers, cache: "no-store" }),
+          fetch(`${API_URL}/question-banks/pdf/browse`, { headers, cache: "no-store" }),
+        ]);
 
+        if (userResponse.status === 401 || userResponse.status === 403) {
+          router.replace("/login");
+          return;
+        }
         if (!userResponse.ok) {
           throw new Error("Unable to verify your account.");
         }
@@ -141,13 +149,6 @@ export default function AdminDashboardPage() {
         }
 
         setUser(currentUser);
-
-        // These dashboard summaries are independent, so request them together.
-        const [statsResponse, banksResponse, pdfBanksResponse] = await Promise.all([
-          fetch(`${API_URL}/admin/dashboard`, { headers, cache: "no-store" }),
-          fetch(`${API_URL}/question-banks/browse`, { headers, cache: "no-store" }),
-          fetch(`${API_URL}/question-banks/pdf/browse`, { headers, cache: "no-store" }),
-        ]);
 
         if (statsResponse.ok) {
           const statsData = await statsResponse.json();
