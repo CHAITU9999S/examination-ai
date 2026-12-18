@@ -1404,6 +1404,132 @@ def test_randomized_exam_rejects_an_identical_paper_when_all_combinations_are_us
         raise AssertionError("The system must not assign an identical complete paper to another student.")
 
 
+
+def test_randomized_exam_with_only_mandatory_questions_cannot_duplicate_identical_papers(db_session):
+    exam = Exam(
+        title="Only Mandatory Paper",
+        subject="General Knowledge",
+        duration_minutes=30,
+        total_questions=1,
+        randomize_questions=True,
+        selection_rules={"mandatory_questions_enabled": True, "mandatory_question_count": 1},
+        created_by=None,
+    )
+    db_session.add(exam)
+    db_session.flush()
+    question = QuestionBank(
+        question_text="The only mandatory question",
+        question_type="MCQ",
+        subject="General Knowledge",
+        difficulty="easy",
+        marks=1,
+        negative_marks=0,
+    )
+    db_session.add(question)
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=question.id,
+        question_order=1,
+        is_mandatory=True,
+    ))
+    db_session.commit()
+
+    first_student = create_student(db_session, email="mandatory-only-first@test.com")
+    first_session = create_active_session(db_session, exam, first_student)
+    assert get_or_create_session_question_ids(first_session, exam, db_session) == [question.id]
+
+    second_student = create_student(db_session, email="mandatory-only-second@test.com")
+    second_session = create_active_session(db_session, exam, second_student)
+    try:
+        get_or_create_session_question_ids(second_session, exam, db_session)
+    except ValueError as error:
+        assert "non-mandatory question" in str(error)
+    else:
+        raise AssertionError("An identical all-mandatory paper must not be assigned to another student.")
+
+
+def test_large_question_combination_pool_searches_past_100000_and_prioritizes_exact_marks(db_session):
+    import itertools
+    import random
+
+    exam = Exam(
+        title="Large Combination Capacity With Exact Marks",
+        subject="General Knowledge",
+        duration_minutes=30,
+        total_questions=2,
+        total_marks=None,
+        randomize_questions=True,
+        selection_rules={},
+        created_by=None,
+    )
+    db_session.add(exam)
+    db_session.flush()
+    questions = [
+        QuestionBank(
+            question_text=f"Large pool question {index}",
+            question_type="MCQ",
+            subject="General Knowledge",
+            difficulty="easy",
+            marks=1 if index == 0 else 2,
+            negative_marks=0,
+        )
+        for index in range(500)
+    ]
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    optional_ids = [question.id for question in questions]
+    special_question_id = questions[0].id
+    student_id = 1
+    while True:
+        shuffled_ids = list(optional_ids)
+        random.Random(f"{exam.id}-{student_id}-balanced-paper").shuffle(shuffled_ids)
+        if shuffled_ids[-1] == special_question_id:
+            break
+        student_id += 1
+
+    # The only exact-mark combinations contain the final shuffled question,
+    # so they occur after the first 100,000 combinations.
+    assert shuffled_ids[-1] == special_question_id
+    previously_used_papers = {
+        frozenset(paper)
+        for paper in itertools.islice(itertools.combinations(shuffled_ids, 2), 100001)
+    }
+    context = {
+        "questions": questions,
+        "mandatory_ids": set(),
+        "previous_selections": [],
+        "preferred_total_marks": 3,
+        "assignment_timers": {question.id: None for question in questions},
+        "_paper_selection_cache": {
+            "previous_paper_lists": [],
+            "used_papers": set(previously_used_papers),
+            "position_counts": [{}, {}],
+            "optional_index": {question_id: index for index, question_id in enumerate(optional_ids)},
+            "previous_optional_masks": [],
+            "usage_counts": {question_id: 0 for question_id in optional_ids},
+            "usage_histogram": {0: len(optional_ids)},
+        },
+    }
+
+    selected = generate_session_question_ids(
+        exam=exam,
+        student_id=student_id,
+        db=db_session,
+        generation_context=context,
+    )
+
+    assert len(selected) == 2
+    assert frozenset(selected) not in previously_used_papers
+    assert sum(next(question.marks for question in questions if question.id == question_id) for question_id in selected) == 3
+
+
 def test_mandatory_questions_are_common_to_all_randomized_student_papers(db_session):
     exam = Exam(
         title="Common Mandatory Question",
