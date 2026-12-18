@@ -976,7 +976,7 @@ def generate_session_question_ids(
         if exam.randomize_questions is not False:
             raise ValueError(
                 "The assigned question pool cannot create a different question paper for every student. "
-                "Add more non-mandatory questions so students do not receive identical papers."
+                "At least one different non-mandatory question is required for each additional paper."
             )
         selected_ids = build_candidate(10000)
 
