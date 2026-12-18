@@ -1941,6 +1941,37 @@ def test_validation_pre_generates_a_unique_saved_paper_for_each_assigned_student
     assert published.status_code == 200
 
 
+def test_publication_requires_revalidation_after_question_content_changes(client, db_session):
+    creator = create_user(db_session, "examiner", "paper_revalidation_creator@test.com")
+    student = create_user(db_session, "student", "paper_revalidation_student@test.com")
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Revalidate Changed Question", subject="Science", duration_minutes=30,
+        total_questions=1, randomize_questions=True,
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="Original validation question", question_type="MCQ", subject="Science",
+        difficulty="easy", marks=1, created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1),
+        ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True),
+    ])
+    db_session.commit()
+
+    validate_exam_before_publish(client, exam.id, creator)
+    question.question_text = "Changed after validation"
+    db_session.commit()
+
+    publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
+    assert publish.status_code == 409
+    assert "Validate the examination paper" in publish.json()["detail"]
+
+
 def test_marks_fallback_keeps_each_student_paper_at_the_configured_total(client, db_session):
     creator = create_user(db_session, "examiner", "paper_marks_fallback_creator@test.com")
     student = create_user(db_session, "student", "paper_marks_fallback_student@test.com")
@@ -2000,6 +2031,8 @@ def test_validation_blocks_publication_when_distinct_papers_are_insufficient(cli
     assert validation.status_code == 200
     assert validation.json()["valid"] is False
     assert "Only 1 valid distinct paper(s)" in validation.json()["generation_error"]
+    assert validation.json()["distinct_papers_proven"] == 1
+    assert validation.json()["paper_capacity_shortfall"] == 1
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
     publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
     assert publish.status_code == 409
