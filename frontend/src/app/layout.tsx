@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 import SectionBreadcrumbNavigation from "./shared/SectionBreadcrumbNavigation";
 import AccountTokenRefresh from "@/components/AccountTokenRefresh";
+import ServiceWorkerRegistration from "@/components/ServiceWorkerRegistration";
 
 export const metadata: Metadata = {
   title: {
@@ -14,6 +15,12 @@ export const metadata: Metadata = {
   description:
     "An intelligent examination platform with secure online exams, automated proctoring, and candidate performance analysis.",
   applicationName: "ExamGuard AI",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    title: "ExamGuard AI",
+    statusBarStyle: "default",
+  },
   keywords: [
     "ExamGuard AI",
     "Online Examination",
@@ -42,7 +49,7 @@ export default function RootLayout({
 }: Readonly<RootLayoutProps>) {
   return (
     <html lang="en">
-      <body><AccountTokenRefresh /><SectionBreadcrumbNavigation />{children}</body>
+      <body><ServiceWorkerRegistration /><AccountTokenRefresh /><SectionBreadcrumbNavigation />{children}</body>
     </html>
   );
 }
