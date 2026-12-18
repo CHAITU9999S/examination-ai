@@ -1287,6 +1287,11 @@ def list_all_examinations(
     rows = db.query(Exam, User).outerjoin(
         User, User.id == Exam.created_by
     ).order_by(Exam.id.desc()).all()
+    session_counts = dict(
+        db.query(ExamSession.exam_id, func.count(ExamSession.id))
+        .group_by(ExamSession.exam_id)
+        .all()
+    )
     return {
         "total": len(rows),
         "exams": [
@@ -1300,9 +1305,7 @@ def list_all_examinations(
                 "total_questions": exam.total_questions,
                 "start_time": _utc_iso(exam.start_time),
                 "end_time": _utc_iso(exam.end_time),
-                "session_count": db.query(ExamSession.id).filter(
-                    ExamSession.exam_id == exam.id
-                ).count(),
+                "session_count": session_counts.get(exam.id, 0),
             }
             for exam, creator in rows
         ],
@@ -1825,6 +1828,19 @@ def examiner_student_activity(
     sessions = db.query(ExamSession, Exam).join(Exam, Exam.id == ExamSession.exam_id).filter(
         ExamSession.student_id == student.id
     ).order_by(ExamSession.id.desc()).limit(300).all()
+    session_ids = [session.id for session, _ in sessions]
+    events_by_session = {}
+    if session_ids:
+        events = db.query(ProctorEvent).filter(
+            ProctorEvent.session_id.in_(session_ids)
+        ).order_by(
+            ProctorEvent.session_id.asc(),
+            ProctorEvent.created_at.desc(),
+            ProctorEvent.id.desc(),
+        ).all()
+        for event in events:
+            events_by_session.setdefault(event.session_id, []).append(event)
+
     for session, exam in sessions:
         if session.started_at:
             items.append({"id": f"session-start-{session.id}", "action": "examination_started",
@@ -1834,10 +1850,7 @@ def examiner_student_activity(
             items.append({"id": f"session-submit-{session.id}", "action": "examination_submitted",
                 "details": {"exam_title": exam.title, "session_id": session.id, "status": session.status},
                 "created_at": _utc_iso(session.submitted_at)})
-        events = db.query(ProctorEvent).filter(ProctorEvent.session_id == session.id).order_by(
-            ProctorEvent.created_at.desc()
-        ).limit(100).all()
-        for event in events:
+        for event in events_by_session.get(session.id, [])[:100]:
             items.append({"id": f"proctor-{event.id}", "action": event.event_type,
                 "details": {"exam_title": exam.title, "description": event.description,
                     "suspicion_points": event.suspicion_points},
@@ -1859,10 +1872,22 @@ def examiner_student_retained_data(
     rows = db.query(ExamSession, Exam).join(Exam, Exam.id == ExamSession.exam_id).filter(
         ExamSession.student_id == student.id
     ).order_by(ExamSession.id.desc()).all()
+    session_ids = [session.id for session, _ in rows]
+    results_by_session = {
+        result.session_id: result
+        for result in db.query(Result).filter(
+            Result.session_id.in_(session_ids or [-1])
+        ).all()
+    }
     items = []
     for session, exam in rows:
-        if _session_is_completed(db, session):
-            result = db.query(Result).filter(Result.session_id == session.id).first()
+        result = results_by_session.get(session.id)
+        is_completed = (
+            session.status in {"submitted", "auto_submitted", "expired", "completed"}
+            or session.submitted_at is not None
+            or result is not None
+        )
+        if is_completed:
             items.append({
                 "session_id": session.id, "exam_id": exam.id, "exam_title": exam.title,
                 "status": session.status, "started_at": _utc_iso(session.started_at),

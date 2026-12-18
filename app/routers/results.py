@@ -828,6 +828,19 @@ def get_my_result_details(
         QuestionBank.id.in_(question_ids or [-1]),
     ).all()
     question_map = {question.id: question for question in questions}
+    option_rows_by_question = {}
+    if question_ids:
+        option_rows = db.query(
+            Option.id, Option.question_id, Option.option_text, Option.is_correct
+        ).filter(
+            Option.question_id.in_(question_ids)
+        ).order_by(
+            Option.question_id.asc(), Option.id.asc()
+        ).all()
+        for option_id, option_question_id, option_text, is_correct in option_rows:
+            option_rows_by_question.setdefault(option_question_id, []).append(
+                (option_id, option_text, is_correct)
+            )
 
     question_results = []
     for score in result.question_scores or []:
@@ -849,13 +862,7 @@ def get_my_result_details(
         else:
             outcome = "partial"
 
-        option_rows = (
-            db.query(Option.id, Option.option_text, Option.is_correct)
-            .filter(Option.question_id == question_id)
-            .order_by(Option.id)
-            .all()
-            if question is not None else []
-        )
+        option_rows = option_rows_by_question.get(question_id, []) if question is not None else []
         correct_options = [
             option_text for _, option_text, is_correct in option_rows if is_correct
         ]
