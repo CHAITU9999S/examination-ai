@@ -891,7 +891,13 @@ def generate_session_question_ids(
             attempt_limit = min(100000, max(1000, candidate_limit * 30))
             sampled_papers = set()
             for seed_salt in range(attempt_limit if candidate_limit else 0):
-                candidate = build_candidate(seed_salt)
+                try:
+                    candidate = build_candidate(seed_salt)
+                except ValueError as error:
+                    raise ValueError(
+                        "The question pool is too large for exhaustive capacity proof, and the bounded search could not generate a marks-compatible candidate. "
+                        "No marks fallback was applied because the available question combinations have not been exhausted."
+                    ) from error
                 candidate_key = frozenset(candidate)
                 if candidate_key in used_papers or candidate_key in sampled_papers:
                     continue
