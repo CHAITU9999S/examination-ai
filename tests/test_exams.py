@@ -3834,7 +3834,7 @@ def test_marks_fallback_never_counts_an_identical_question_set_as_a_new_paper(cl
     assert validation.status_code == 200, validation.json()
     payload = validation.json()
     assert payload["valid"] is False
-    assert "different non-mandatory question" in payload["generation_error"]
+    assert "non-mandatory questions" in payload["generation_error"]
     assert payload["distinct_papers_proven"] == 1
     assert payload["paper_capacity_shortfall"] == 1
     assert "marks_fallback_used" not in payload
