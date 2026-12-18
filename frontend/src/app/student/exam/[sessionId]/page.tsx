@@ -36,6 +36,25 @@ function getProctoringLimitUsageStyle(count: number, limit: number) {
   };
 }
 
+async function fetchWithTransientRetry(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  attempts = 3,
+): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const response = await fetch(input, init);
+      if (![502, 503, 504].includes(response.status) || attempt === attempts - 1) return response;
+    } catch (error) {
+      lastError = error;
+      if (!(error instanceof TypeError) || attempt === attempts - 1) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 250 : 650));
+  }
+  throw lastError instanceof Error ? lastError : new Error("The examination server is temporarily unavailable.");
+}
+
 function getRequestErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof TypeError && /fetch/i.test(error.message)) {
     return "Could not connect to the ExamGuard AI server. Check your internet connection and try again.";
@@ -291,6 +310,7 @@ export default function StudentExamPage() {
   const activePaperLoadedRef = useRef(false);
   const fullscreenExitLoggedRef = useRef(false);
   const flushCurrentQuestionRef = useRef<() => Promise<boolean>>(async () => true);
+  const navigationInFlightRef = useRef(false);
 
   const examTokenKey = `examguard_exam_token_${sessionId}`;
   const examRefreshTokenKey = `examguard_exam_refresh_${sessionId}`;
@@ -322,7 +342,7 @@ export default function StudentExamPage() {
 
     refreshInFlightRef.current = true;
     try {
-      const response = await fetch(
+      const response = await fetchWithTransientRetry(
         `${API_URL}/exam-sessions/refresh/${sessionId}`,
         {
           method: "POST",
@@ -347,11 +367,7 @@ export default function StudentExamPage() {
       sessionStorage.setItem(examRefreshTokenKey, data.refresh_token);
       setExamAccessToken(data.access_token);
     } catch (refreshError) {
-      setError(
-        refreshError instanceof Error
-          ? refreshError.message
-          : "Unable to renew the examination session token."
-      );
+      setError(getRequestErrorMessage(refreshError, "Unable to renew the examination session token."));
     } finally {
       refreshInFlightRef.current = false;
     }
@@ -579,7 +595,7 @@ export default function StudentExamPage() {
       const headers = getHeaders();
       if (!headers) return;
 
-      const response = await fetch(
+      const response = await fetchWithTransientRetry(
         `${API_URL}/exam-sessions/paper/session/${sessionId}`,
         {
           method: "GET",
@@ -650,11 +666,7 @@ export default function StudentExamPage() {
       setIsPaused(Boolean(normalizedPaper.is_paused));
     } catch (err) {
       activePaperLoadedRef.current = false;
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load examination paper."
-      );
+      setError(getRequestErrorMessage(err, "Unable to load examination paper."));
     } finally {
       setLoading(false);
     }
@@ -714,7 +726,7 @@ export default function StudentExamPage() {
     if (!headers) return;
 
     try {
-      const response = await fetch(
+      const response = await fetchWithTransientRetry(
         `${API_URL}/exam-sessions/time/${sessionId}`,
         {
           method: "GET",
@@ -750,11 +762,7 @@ export default function StudentExamPage() {
       setRemainingSeconds(Math.floor(seconds));
       setIsPaused(Boolean(data.is_paused));
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to retrieve remaining time."
-      );
+      setError(getRequestErrorMessage(err, "Unable to retrieve remaining time."));
     }
   }, [getHeaders, sessionId, prestartStage]);
 
@@ -902,7 +910,7 @@ export default function StudentExamPage() {
     const headers = getHeaders();
     if (!headers) return;
     try {
-      const response = await fetch(
+      const response = await fetchWithTransientRetry(
         `${API_URL}/exam-sessions/${sessionId}/question-timer/${questionId}`,
         { method: "GET", headers, cache: "no-store" }
       );
@@ -915,7 +923,7 @@ export default function StudentExamPage() {
       );
       setQuestionTimerLocked(Boolean(data.is_locked));
     } catch (timerError) {
-      setError(timerError instanceof Error ? timerError.message : "Unable to load question timer.");
+      setError(getRequestErrorMessage(timerError, "Unable to load question timer."));
     }
   }, [getHeaders, sessionId]);
 
@@ -946,7 +954,9 @@ export default function StudentExamPage() {
       if (!isPaused && currentQuestion) {
         const flushed = await flushCurrentQuestionRef.current();
         if (!flushed) return;
-        await pauseQuestionTimer(currentQuestion.id);
+        if (currentQuestion.question_time_limit_seconds != null) {
+          await pauseQuestionTimer(currentQuestion.id);
+        }
       }
       const action = isPaused ? "resume" : "pause";
       const response = await fetch(
@@ -977,7 +987,7 @@ export default function StudentExamPage() {
 
     try {
       const clearingAnswer = answerText.trim().length === 0;
-      const response = await fetch(
+      const response = await fetchWithTransientRetry(
         clearingAnswer
           ? `${API_URL}/answers/${sessionId}/${questionId}`
           : `${API_URL}/answers/${sessionId}`,
@@ -1010,11 +1020,7 @@ export default function StudentExamPage() {
       setError("");
       return true;
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to save answer."
-      );
+      setError(getRequestErrorMessage(err, "Unable to save answer."));
       throw err;
     } finally {
     }
@@ -1049,7 +1055,10 @@ export default function StudentExamPage() {
       if (previousSave) {
         const previousResult = await previousSave;
         if (previousResult === false) throw new Error("The previous answer save did not complete.");
+        if (pendingAnswerWritesRef.current[question.id] !== answerText) return true;
       }
+      if (!pendingTimeout && !previousSave && wasSaved &&
+          pendingAnswerWritesRef.current[question.id] !== answerText) return true;
       const saved = await saveAnswer(question.id, answerText);
       return saved !== false;
     } catch {
@@ -1067,14 +1076,13 @@ export default function StudentExamPage() {
       setShowQuestionDrawer(false);
       return;
     }
-    if (isPaused || submitting) return;
-    const currentQuestion = paper.questions[currentIndex];
-    if (!await saveCurrentQuestion()) return;
+    if (isPaused || submitting || navigationInFlightRef.current) return;
+    navigationInFlightRef.current = true;
     try {
-      if (currentQuestion) await pauseQuestionTimer(currentQuestion.id);
+      if (!await saveCurrentQuestion()) return;
       const headers = getHeaders();
       if (!headers) return;
-      const response = await fetch(API_URL + "/exam-sessions/progress/" + sessionId, {
+      const response = await fetchWithTransientRetry(API_URL + "/exam-sessions/progress/" + sessionId, {
         method: "PUT",
         headers,
         body: JSON.stringify({ current_question_index: nextIndex }),
@@ -1090,9 +1098,11 @@ export default function StudentExamPage() {
       setShowQuestionDrawer(false);
       setError("");
     } catch (navigationError) {
-      setError(navigationError instanceof Error ? navigationError.message : "Unable to move to that question.");
+      setError(getRequestErrorMessage(navigationError, "Unable to move to that question."));
+    } finally {
+      navigationInFlightRef.current = false;
     }
-  }, [paper, currentIndex, isPaused, submitting, saveCurrentQuestion, pauseQuestionTimer, getHeaders, sessionId, setError, showBlockedNotice]);
+  }, [paper, currentIndex, isPaused, submitting, saveCurrentQuestion, getHeaders, sessionId, setError, showBlockedNotice]);
 
 
   const submitExam = useCallback(async (automatic = false) => {
@@ -2151,25 +2161,20 @@ export default function StudentExamPage() {
                   </button>
                 )}
 
-                {currentIndex < paper.questions.length - 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleQuestionNavigation(currentIndex + 1)}
-                    disabled={isPaused || submitting || imageUploading}
-                    className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500 disabled:opacity-40"
-                  >
-                    Save &amp; Next
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void saveCurrentQuestion()}
-                    disabled={submitting || isPaused || imageUploading}
-                    className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50"
-                  >
-                    Save
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (paper.questions.length === 1) {
+                      void saveCurrentQuestion();
+                    } else {
+                      void handleQuestionNavigation((currentIndex + 1) % paper.questions.length);
+                    }
+                  }}
+                  disabled={isPaused || submitting || imageUploading}
+                  className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500 disabled:opacity-40"
+                >
+                  Save &amp; Next
+                </button>
               </div>
             </>
           ) : (
