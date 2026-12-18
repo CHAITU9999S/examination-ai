@@ -142,9 +142,9 @@ def _retry_missing_group_questions(client, model: str, source_text: str, targets
             break
         missing_total = sum(missing.values())
         prompt = f"""
-Generate ONLY the missing examination questions listed below from the supplied PDF source.
+Generate ONLY the missing examination questions listed below from the selected PDF Question Bank source material.
 Generate exactly these remaining counts by type and difficulty: {json.dumps(missing)}.
-Do not substitute a different type or difficulty. Each question must be distinct, relevant to the examination subject, and factually supported by the source.
+Do not substitute a different type or difficulty. Each question and its complete answer key/options must be directly supported by the supplied source text. Do not use outside knowledge or invent facts. Prefer leaving a group short over creating an unrelated or unsupported question.
 {marks_instruction}
 Return one JSON object containing a "questions" array. Each question must contain:
 question_text, question_type, difficulty, marks, expected_answer, model_answer_text, tags, options, correct_option_index, correct_option_indices, is_mandatory.
@@ -373,10 +373,11 @@ def generate_exam_questions_from_text(
             batch_mandatory_instruction = "Mark every generated question is_mandatory=false."
 
         prompt = f"""
-Create original examination questions using only the factual content in the supplied PDF text.
+Create original examination questions from the selected PDF Question Bank material only.
 Examination title: {exam.title}
 Subject: {exam.subject or "Use the source subject"}
-Every question must be directly relevant to this examination title and subject. Read and use the complete supplied source notes, including later pages, chapters, tables, worked examples, and appendices; do not focus mainly on the opening pages. Spread questions across distinct examinable topics throughout the PDF. Ignore unrelated material and ensure every answer key is directly supported by the PDF.
+Treat the supplied PDF text as the authoritative syllabus and question-bank source for this examination. Every question, expected answer, correct option, and factual claim in every option must be directly supported by that material. Do not use outside knowledge, assumptions, generic subject knowledge, or facts remembered from elsewhere to fill gaps. A question must test a concept, definition, procedure, formula, example, comparison, or other examinable detail actually present in the selected source material, and must be relevant to the examination title and subject.
+Read and use the complete supplied source notes, including later pages, chapters, tables, worked examples, and appendices; do not focus mainly on the opening pages. Distribute questions across the distinct examinable topics represented throughout the source, in proportion to their meaningful coverage. Do not repeatedly test one topic while ignoring other substantial topics. Ignore unrelated material. If the source does not contain enough evidence for a requested question type or difficulty, do not invent or force a question; leave that group short rather than weakening source relevance.
 Target reusable question pool: {pool_count} questions. This is generation batch {batch_index + 1} of {len(batches)}.
 Generate exactly {batch_count} questions in this batch.
 Supported question types: {json.dumps(type_names)}
@@ -405,7 +406,7 @@ PDF TEXT:
                 max_tokens=16000,
                 response_format={"type": "json_object"},
                 messages=[
-                    {"role": "system", "content": "You are an expert examination question setter. Follow the requested schema exactly and never invent facts."},
+                    {"role": "system", "content": "You are an expert examination question setter. Use only the supplied Question Bank source material as evidence. Every question and answer must be source-grounded, relevant, and faithful; never use outside knowledge or invent facts. Follow the requested schema exactly."},
                     {"role": "user", "content": prompt},
                 ],
             )
