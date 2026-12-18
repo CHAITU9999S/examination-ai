@@ -61,13 +61,17 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
    if(!readOnly&&!a.assignment_closed){const er=await fetch(`${API_URL}/exams/${examId}/eligible-students`,{headers:h,cache:"no-store"});const ed=await er.json().catch(()=>({}));if(er.ok)setEligible(Array.isArray(ed.students)?ed.students:[]);else if(er.status===409){setAssignmentClosed(true);setEligible([]);}else throw new Error(ed.detail||"Unable to load unassigned students.");}
    else setEligible([]);
    const completed=(Array.isArray(a.students)?a.students:[]).filter((s:Student)=>s.session_id&&["submitted","auto_submitted","expired"].includes(s.session_status||""));
-   const reviewParams=new URLSearchParams();
-   completed.forEach((student:Student)=>reviewParams.append("session_ids",String(student.session_id)));
    if(completed.length){
-    const reviewResponse=await fetch(`${API_URL}/grading/exams/${examId}/review-summaries?${reviewParams.toString()}`,{headers:h,cache:"no-store"});
-    const reviewData=await reviewResponse.json().catch(()=>({}));
-    if(!reviewResponse.ok)throw new Error(reviewData.detail||"Unable to load evaluation summaries.");
-    setReviews(reviewData.reviews&&typeof reviewData.reviews==="object"?reviewData.reviews:{});
+    const reviewBatches=await Promise.all(Array.from({length:Math.ceil(completed.length/500)},async(_,index)=>{
+     const batch=completed.slice(index*500,(index+1)*500);
+     const reviewParams=new URLSearchParams();
+     batch.forEach((student:Student)=>reviewParams.append("session_ids",String(student.session_id)));
+     const reviewResponse=await fetch(`${API_URL}/grading/exams/${examId}/review-summaries?${reviewParams.toString()}`,{headers:h,cache:"no-store"});
+     const reviewData=await reviewResponse.json().catch(()=>({}));
+     if(!reviewResponse.ok)throw new Error(reviewData.detail||"Unable to load evaluation summaries.");
+     return reviewData.reviews&&typeof reviewData.reviews==="object"?reviewData.reviews:{};
+    }));
+    setReviews(Object.assign({},...reviewBatches));
    }else setReviews({});
   }catch(err){setError(err instanceof Error?err.message:"Unable to load examination.");}
   finally{setLoading(false);}
