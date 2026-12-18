@@ -5,6 +5,11 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
+
 interface LoginResponse {
   access_token?: string;
   refresh_token?: string;
@@ -45,6 +50,11 @@ export default function LoginPage() {
   const [activeSessionPrompt, setActiveSessionPrompt] = useState<ActiveSessionPrompt | null>(null);
   const [terminationComplete, setTerminationComplete] = useState(false);
   const [terminating, setTerminating] = useState(false);
+  const deferredInstallPrompt = useRef<BeforeInstallPromptEvent | null>(null);
+  const [isAppInstalled, setIsAppInstalled] = useState(false);
+  const [installPromptAvailable, setInstallPromptAvailable] = useState(false);
+  const [showInstallHelp, setShowInstallHelp] = useState(false);
+  const [installPlatform, setInstallPlatform] = useState<"ios" | "other">("other");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -54,6 +64,52 @@ export default function LoginPage() {
     // This keeps the cold-start delay out of the login button's critical path.
     void fetch(`${API_URL}/health`, { method: "GET", cache: "no-store", keepalive: true }).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    const standalone = window.matchMedia("(display-mode: standalone)").matches
+      || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    setIsAppInstalled(standalone);
+
+    const userAgent = window.navigator.userAgent.toLowerCase();
+    const isIOS = /iphone|ipad|ipod/.test(userAgent)
+      || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    setInstallPlatform(isIOS ? "ios" : "other");
+
+    const handleBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      deferredInstallPrompt.current = event as BeforeInstallPromptEvent;
+      setInstallPromptAvailable(true);
+    };
+    const handleAppInstalled = () => {
+      deferredInstallPrompt.current = null;
+      setInstallPromptAvailable(false);
+      setIsAppInstalled(true);
+      setShowInstallHelp(false);
+    };
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+    window.addEventListener("appinstalled", handleAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", handleAppInstalled);
+    };
+  }, []);
+
+  async function handleInstallClick() {
+    const installEvent = deferredInstallPrompt.current;
+    if (!installEvent) {
+      setShowInstallHelp((visible) => !visible);
+      return;
+    }
+
+    await installEvent.prompt();
+    const choice = await installEvent.userChoice;
+    if (choice.outcome === "accepted") {
+      setShowInstallHelp(false);
+    }
+    deferredInstallPrompt.current = null;
+    setInstallPromptAvailable(false);
+  }
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -347,6 +403,34 @@ export default function LoginPage() {
             <p className="font-semibold text-slate-200">Need a new account?</p>
             <p className="mt-1">Students: contact an Examiner or Administrator. Examiners: contact an Administrator. Administrators: contact another Administrator or the Backend Operator.</p>
           </div>
+
+          {!isAppInstalled && (
+            <section className="mt-5 rounded-lg border border-blue-400/25 bg-blue-500/5 p-4" aria-label="Install ExamGuard AI">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-sm font-semibold text-slate-100">Use ExamGuard AI like an app</p>
+                  <p className="mt-1 text-xs leading-5 text-slate-400">Add it to your home screen for quick, app-style access.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  className="shrink-0 rounded-lg border border-blue-400/50 bg-blue-500/15 px-4 py-2.5 text-sm font-semibold text-blue-200 transition hover:bg-blue-500/25 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                >
+                  {installPromptAvailable ? "Install ExamGuard AI" : "How to install"}
+                </button>
+              </div>
+              {showInstallHelp && (
+                <div className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-slate-300" role="status">
+                  {installPlatform === "ios" ? (
+                    <p>On your iPhone or iPad, open this website in Safari, tap the Share button, then choose “Add to Home Screen” and confirm.</p>
+                  ) : (
+                    <p>In Chrome or Edge, open the browser menu (⋮ or …) and choose “Install app” or “Add to Home screen”. If an install icon appears in the address bar, you can use that instead.</p>
+                  )}
+                  <p className="mt-2 text-slate-400">Installation is optional. You can continue using the website in your browser.</p>
+                </div>
+              )}
+            </section>
+          )}
         </form>
 
         <p className="mt-6 text-center text-xs text-slate-500">
