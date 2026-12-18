@@ -2204,11 +2204,15 @@ def test_marks_fallback_is_applied_only_to_the_student_who_needs_it(client, db_s
     assert len({frozenset(session.selected_question_ids) for session in sessions}) == 2
     normal_session = next(
         session for session in sessions
-        if all(session.question_marks_snapshot[str(question_id)] == 3 for question_id in session.selected_question_ids)
+        if set(session.selected_question_ids) == {questions[0].id, questions[1].id}
     )
     fallback_session = next(session for session in sessions if session.id != normal_session.id)
-    assert sum(normal_session.question_marks_snapshot.values()) == 6
+    assert normal_session.question_marks_snapshot == {
+        str(questions[0].id): 3.0, str(questions[1].id): 3.0,
+    }
+    assert questions[2].id in fallback_session.selected_question_ids
     assert sum(fallback_session.question_marks_snapshot.values()) == 6
+    assert fallback_session.question_marks_snapshot[str(questions[2].id)] != 4
     assert set(fallback_session.question_marks_snapshot) == {str(question_id) for question_id in fallback_session.selected_question_ids}
 
 
