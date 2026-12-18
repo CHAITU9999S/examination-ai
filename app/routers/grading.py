@@ -963,6 +963,111 @@ def grade_subjective_answer(
     }
 
 
+@router.get("/exams/{exam_id}/review-summaries")
+def get_exam_review_summaries(
+    exam_id: int,
+    session_ids: list[int] = Query(default=[]),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return only the evaluation summary fields needed by an examination roster."""
+    require_examiner_or_admin(current_user)
+    exam = get_visible_exam(exam_id, current_user, db)
+    requested_ids = list(dict.fromkeys(session_ids))
+    if len(requested_ids) > 500:
+        raise HTTPException(status_code=400, detail="A maximum of 500 examination sessions can be summarized at once.")
+    if not requested_ids:
+        return {"reviews": {}}
+
+    sessions = db.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.id.in_(requested_ids),
+    ).all()
+    if len(sessions) != len(requested_ids):
+        raise HTTPException(status_code=404, detail="One or more examination sessions were not found for this examination.")
+
+    default_question_ids = [
+        row[0] for row in db.query(ExamQuestion.question_id).filter(
+            ExamQuestion.exam_id == exam.id
+        ).order_by(ExamQuestion.question_order.asc(), ExamQuestion.id.asc()).all()
+    ]
+    ordered_ids_by_session = {
+        session.id: list(session.selected_question_ids or []) or default_question_ids
+        for session in sessions
+    }
+    all_question_ids = {
+        question_id
+        for ordered_ids in ordered_ids_by_session.values()
+        for question_id in ordered_ids
+    }
+    questions_by_id = {
+        question.id: question
+        for question in db.query(QuestionBank).filter(
+            QuestionBank.id.in_(all_question_ids or {-1})
+        ).all()
+    }
+
+    answers_by_session_question = {}
+    answer_ids = []
+    answer_rows = db.query(Answer).filter(
+        Answer.session_id.in_(requested_ids)
+    ).all()
+    for answer in answer_rows:
+        answers_by_session_question[(answer.session_id, answer.question_id)] = answer
+        answer_ids.append(answer.id)
+
+    revisions_by_answer = {}
+    if answer_ids:
+        revisions = db.query(AnswerMarkRevision).filter(
+            AnswerMarkRevision.answer_id.in_(answer_ids)
+        ).order_by(
+            AnswerMarkRevision.answer_id.asc(),
+            AnswerMarkRevision.revision_number.asc(),
+        ).all()
+        for revision in revisions:
+            revisions_by_answer.setdefault(revision.answer_id, []).append(revision)
+
+    reviews = {}
+    for session in sessions:
+        review_items = []
+        for order, question_id in enumerate(ordered_ids_by_session[session.id], start=1):
+            question = questions_by_id.get(question_id)
+            if question is None:
+                continue
+            answer = answers_by_session_question.get((session.id, question_id))
+            revisions = revisions_by_answer.get(answer.id, []) if answer is not None else []
+            current_marks = answer.awarded_marks if answer is not None else None
+            evaluation_count = (1 + len(revisions)) if current_marks is not None else 0
+            question_type = getattr(question.question_type, "value", question.question_type)
+            evaluation_history = (
+                [{
+                    "evaluation_number": 1,
+                    "marks": revisions[0].previous_marks,
+                    "created_at": revisions[0].created_at,
+                }] + [{
+                    "evaluation_number": revision.revision_number + 1,
+                    "marks": revision.new_marks,
+                    "created_at": revision.created_at,
+                } for revision in revisions]
+                if revisions else (
+                    [{"evaluation_number": 1, "marks": current_marks, "created_at": None}]
+                    if answer is not None and current_marks is not None else []
+                )
+            )
+            review_items.append({
+                "question_order": order,
+                "answer_id": answer.id if answer is not None else None,
+                "evaluation_count": min(evaluation_count, 3),
+                "awarded_marks": current_marks,
+                "maximum_marks": get_question_maximum_marks(exam, question),
+                "evaluation_history": evaluation_history,
+                "is_objective": question_type in {"MCQ", "multi_select"},
+            })
+        reviews[str(session.student_id)] = {"questions": review_items}
+
+    return {"reviews": reviews}
+
+
 @router.get("/sessions/{session_id}/review")
 def get_session_answer_review(
     session_id: int,

@@ -61,12 +61,14 @@ export default function ExamStudentRoster({examId,readOnly=false}:{examId:string
    if(!readOnly&&!a.assignment_closed){const er=await fetch(`${API_URL}/exams/${examId}/eligible-students`,{headers:h,cache:"no-store"});const ed=await er.json().catch(()=>({}));if(er.ok)setEligible(Array.isArray(ed.students)?ed.students:[]);else if(er.status===409){setAssignmentClosed(true);setEligible([]);}else throw new Error(ed.detail||"Unable to load unassigned students.");}
    else setEligible([]);
    const completed=(Array.isArray(a.students)?a.students:[]).filter((s:Student)=>s.session_id&&["submitted","auto_submitted","expired"].includes(s.session_status||""));
-   const reviewEntries=await Promise.all(completed.map(async(s:Student)=>{
-    const response=await fetch(`${API_URL}/grading/sessions/${s.session_id}/review`,{headers:h,cache:"no-store"});
-    if(!response.ok)return [s.student_id,null] as const;
-    return [s.student_id,await response.json()] as const;
-   }));
-   setReviews(Object.fromEntries(reviewEntries.filter((x)=>x[1])));
+   const reviewParams=new URLSearchParams();
+   completed.forEach((student:Student)=>reviewParams.append("session_ids",String(student.session_id)));
+   if(completed.length){
+    const reviewResponse=await fetch(`${API_URL}/grading/exams/${examId}/review-summaries?${reviewParams.toString()}`,{headers:h,cache:"no-store"});
+    const reviewData=await reviewResponse.json().catch(()=>({}));
+    if(!reviewResponse.ok)throw new Error(reviewData.detail||"Unable to load evaluation summaries.");
+    setReviews(reviewData.reviews&&typeof reviewData.reviews==="object"?reviewData.reviews:{});
+   }else setReviews({});
   }catch(err){setError(err instanceof Error?err.message:"Unable to load examination.");}
   finally{setLoading(false);}
  },[examId,readOnly,router,getHeaders]);
