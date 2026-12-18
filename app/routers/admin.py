@@ -521,6 +521,27 @@ def _session_is_completed(db: Session, session: ExamSession) -> bool:
     )
 
 
+def _completed_session_ids(db: Session, sessions: list[ExamSession]) -> set[int]:
+    """Determine completion for many sessions with at most one result lookup."""
+    completed_ids = {
+        session.id for session in sessions
+        if (
+            session.status in {"submitted", "auto_submitted", "expired", "completed"}
+            or session.submitted_at is not None
+        )
+    }
+    remaining_ids = [
+        session.id for session in sessions if session.id not in completed_ids
+    ]
+    if remaining_ids:
+        completed_ids.update(
+            row[0] for row in db.query(Result.session_id).filter(
+                Result.session_id.in_(remaining_ids)
+            ).all()
+        )
+    return completed_ids
+
+
 def _delete_session_history(db: Session, session_ids: list[int]) -> None:
     if not session_ids:
         return
@@ -654,33 +675,45 @@ def _delete_account_preserving_history(
         own_sessions = db.query(ExamSession).filter(
             ExamSession.student_id == target.id
         ).all()
-        completed_student_sessions = [
-            item.id for item in own_sessions if _session_is_completed(db, item)
-        ]
-        unfinished_student_sessions = [
-            item.id for item in own_sessions if not _session_is_completed(db, item)
-        ]
-        _delete_session_history(db, unfinished_student_sessions)
-
-        retained_exam_ids: list[int] = []
-        deleted_exam_ids: list[int] = []
+        owned_exam_ids = []
+        owned_exam_sessions = []
         if target.role in {UserRole.ADMIN.value, UserRole.EXAMINER.value}:
             owned_exam_ids = [
                 row[0] for row in db.query(Exam.id).filter(
                     Exam.created_by == target.id
                 ).all()
             ]
-            for exam_id in owned_exam_ids:
-                exam_sessions = db.query(ExamSession).filter(
-                    ExamSession.exam_id == exam_id
+            if owned_exam_ids:
+                owned_exam_sessions = db.query(ExamSession).filter(
+                    ExamSession.exam_id.in_(owned_exam_ids)
                 ).all()
+
+        all_relevant_sessions = own_sessions + owned_exam_sessions
+        completed_session_ids = _completed_session_ids(db, all_relevant_sessions)
+        completed_student_sessions = [
+            item.id for item in own_sessions if item.id in completed_session_ids
+        ]
+        unfinished_student_sessions = [
+            item.id for item in own_sessions if item.id not in completed_session_ids
+        ]
+        _delete_session_history(db, unfinished_student_sessions)
+
+        sessions_by_exam = {}
+        for item in owned_exam_sessions:
+            sessions_by_exam.setdefault(item.exam_id, []).append(item)
+
+        retained_exam_ids: list[int] = []
+        deleted_exam_ids: list[int] = []
+        if target.role in {UserRole.ADMIN.value, UserRole.EXAMINER.value}:
+            for exam_id in owned_exam_ids:
+                exam_sessions = sessions_by_exam.get(exam_id, [])
                 completed = [
                     item.id for item in exam_sessions
-                    if _session_is_completed(db, item)
+                    if item.id in completed_session_ids
                 ]
                 unfinished = [
                     item.id for item in exam_sessions
-                    if not _session_is_completed(db, item)
+                    if item.id not in completed_session_ids
                 ]
                 _delete_session_history(db, unfinished)
                 if completed:
