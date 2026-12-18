@@ -13,6 +13,9 @@ depends_on = None
 
 
 def upgrade():
+    # Render and the GitHub migration workflow may start together after a merge.
+    # Serialize this additive migration so both runners cannot race on DDL.
+    op.execute("SELECT pg_advisory_xact_lock(1936028275, 46)")
     op.add_column("exams", sa.Column("paper_validation_fingerprint", sa.String(length=64), nullable=True))
     op.add_column("exams", sa.Column("paper_validation_at", sa.DateTime(), nullable=True))
     op.add_column("exams", sa.Column("paper_validation_by", sa.Integer(), nullable=True))
@@ -23,6 +26,7 @@ def upgrade():
         "users",
         ["paper_validation_by"],
         ["id"],
+        ondelete="SET NULL",
     )
 
 
