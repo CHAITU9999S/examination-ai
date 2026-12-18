@@ -8,7 +8,7 @@ from PIL import Image
 from pypdf import PdfReader
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, defer, selectinload
 
 from app.database import get_db
 from app.dependencies import require_role
