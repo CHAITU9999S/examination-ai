@@ -4,7 +4,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.database import get_db
 from app.services.exam_marks import get_question_maximum_marks
@@ -1064,7 +1064,14 @@ def get_exam_results_for_staff(
     if role == "examiner" and exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="You can view results only for examinations you created.")
 
-    rows = db.query(ExamSession, User, Result).join(
+    rows = db.query(
+        ExamSession,
+        User,
+        Result,
+        ExamSession.face_capture_data.isnot(None).label("face_photo_available"),
+    ).options(
+        defer(ExamSession.face_capture_data)
+    ).join(
         User, User.id == ExamSession.student_id
     ).outerjoin(
         Result, Result.session_id == ExamSession.id
@@ -1075,7 +1082,7 @@ def get_exam_results_for_staff(
         ExamSession.id.desc(),
     ).all()
     attribution_by_pair = _exam_attribution_batch(
-        [(session, exam) for session, student, result in rows],
+        [(session, exam) for session, student, result, face_photo_available in rows],
         db,
     )
     creator = db.query(User).filter(User.id == exam.created_by).first()
@@ -1093,8 +1100,8 @@ def get_exam_results_for_staff(
                 **attribution_by_pair[(exam.id, session.student_id)],
                 "session_status": session.status,
                 "submitted_at": session.submitted_at,
-                "face_photo_available": bool(session.face_capture_data),
-                "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if session.face_capture_data else None,
+                "face_photo_available": bool(face_photo_available),
+                "face_photo_url": f"/grading/sessions/{session.id}/face-photo" if face_photo_available else None,
                 "result_published": bool(result and result.is_published),
                 "result_ready": bool(result and result.evaluated_at is not None),
                 "evaluated_at": result.evaluated_at if result else None,
@@ -1105,7 +1112,7 @@ def get_exam_results_for_staff(
                 "percentage": result.percentage if result else None,
                 "grade": (result.grade or _letter_grade(result.percentage)) if result and result.evaluated_at is not None else None,
             }
-            for session, student, result in rows
+            for session, student, result, face_photo_available in rows
         ],
     }
 
@@ -1120,7 +1127,9 @@ def get_staff_result_history(
     if not current_user.is_active or role not in {"admin", "examiner"}:
         raise HTTPException(status_code=403, detail="Only active exam staff can view result history.")
 
-    query = db.query(Result, ExamSession, Exam, User).join(
+    query = db.query(Result, ExamSession, Exam, User).options(
+        defer(ExamSession.face_capture_data)
+    ).join(
         ExamSession, Result.session_id == ExamSession.id
     ).join(
         Exam, Exam.id == ExamSession.exam_id
