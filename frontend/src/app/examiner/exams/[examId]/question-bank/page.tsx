@@ -123,6 +123,7 @@ export default function ExamQuestionBankPage() {
 
   const [questions, setQuestions] = useState<BankQuestion[]>([]);
   const [examConfig, setExamConfig] = useState<ExamConfiguration | null>(null);
+  const [scheduleDraft, setScheduleDraft] = useState({ start_time: "", end_time: "" });
   const [questionMarksByGroup, setQuestionMarksByGroup] = useState<Record<string, string>>({});
   const [questionMarksLocked, setQuestionMarksLocked] = useState(false);
   const [questionSettingsDrafts, setQuestionSettingsDrafts] = useState<Record<number, QuestionSettingsDraft>>({});
@@ -254,12 +255,15 @@ export default function ExamQuestionBankPage() {
         request(`/exams/${examId}/question-marks`),
       ]);
       setStaffRole(profile.role === "admin" ? "admin" : "examiner");
+      const savedStartTime = toISTDateTimeLocal(config.start_time);
+      const savedEndTime = toISTDateTimeLocal(config.end_time);
       setExamConfig({
         ...config,
         subject: config.subject || "",
-        start_time: toISTDateTimeLocal(config.start_time),
-        end_time: toISTDateTimeLocal(config.end_time),
+        start_time: savedStartTime,
+        end_time: savedEndTime,
       });
+      setScheduleDraft({ start_time: savedStartTime, end_time: savedEndTime });
       setSubject(config.subject || "");
       const savedRules = config.selection_rules && typeof config.selection_rules === "object"
         ? config.selection_rules as Record<string, unknown>
@@ -599,18 +603,19 @@ export default function ExamQuestionBankPage() {
       }
     }
 
+    const configurationWithoutSchedule = Object.fromEntries(
+      Object.entries(examConfig).filter(([key]) => key !== "start_time" && key !== "end_time")
+    );
     setWorkingSection("configuration"); setWorking(true); setSectionError("configuration", ""); setSectionMessage("configuration", "");
     try {
       await request(`/exams/${examId}`, {
         method: "PUT",
         body: JSON.stringify({
-          ...examConfig,
+          ...configurationWithoutSchedule,
           selection_rules: selectionRules,
           total_marks: totalMarks,
           duration_minutes: useConfigOverallTimer ? (examConfig.duration_minutes == null ? null : Number(examConfig.duration_minutes)) : null,
           total_questions: totalQuestionCount,
-          start_time: examConfig.start_time ? istDateTimeToIso(examConfig.start_time) : null,
-          end_time: examConfig.end_time ? istDateTimeToIso(examConfig.end_time) : null,
         }),
       });
       setSectionMessage("configuration", "Examination configuration updated successfully.");
@@ -622,8 +627,9 @@ export default function ExamQuestionBankPage() {
 
   async function saveExamSchedule(event: FormEvent<HTMLFormElement>) {
     clearSectionFeedback("schedule");
+    if (!examConfig) return;
     event.preventDefault();
-    if (!examConfig?.start_time || !examConfig.end_time) {
+    if (!scheduleDraft.start_time || !scheduleDraft.end_time) {
       setSectionError("schedule", "Enter both the examination opening and closing times.");
       return;
     }
@@ -631,8 +637,8 @@ export default function ExamQuestionBankPage() {
     let startTime: string;
     let endTime: string;
     try {
-      startTime = istDateTimeToIso(examConfig.start_time);
-      endTime = istDateTimeToIso(examConfig.end_time);
+      startTime = istDateTimeToIso(scheduleDraft.start_time);
+      endTime = istDateTimeToIso(scheduleDraft.end_time);
     } catch (err) {
       setSectionError("schedule", err instanceof Error ? err.message : "Enter valid examination times.");
       return;
@@ -773,8 +779,6 @@ export default function ExamQuestionBankPage() {
           selection_rules: retainSupportedSelectionRules(configurationSolution.selectionRules),
           total_marks: configurationSolution.totalMarks ?? examConfig.total_marks ?? null,
           duration_minutes: examConfig.duration_minutes == null ? null : Number(examConfig.duration_minutes),
-          start_time: examConfig.start_time ? istDateTimeToIso(examConfig.start_time) : null,
-          end_time: examConfig.end_time ? istDateTimeToIso(examConfig.end_time) : null,
         }),
       });
       setConfigurationSolution(null);
@@ -1057,6 +1061,11 @@ export default function ExamQuestionBankPage() {
                 ? `${formatISTDateTime(istDateTimeToIso(examConfig.start_time))} to ${formatISTDateTime(istDateTimeToIso(examConfig.end_time))}`
                 : "Not scheduled"}
             </p>
+            {(scheduleDraft.start_time !== examConfig.start_time || scheduleDraft.end_time !== examConfig.end_time) && (
+              <p className="mt-2 text-xs text-amber-300" role="status">
+                Schedule changes are not saved yet. They will be sent to the server only when you click Save Examination Schedule.
+              </p>
+            )}
             {examConfig.start_time && examConfig.end_time &&
               new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now() && (
                 <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
@@ -1075,10 +1084,10 @@ export default function ExamQuestionBankPage() {
             <form onSubmit={saveExamSchedule} className="mt-3 grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2"><ActionProgressBar active={working && workingSection === "schedule"} label="Saving examination schedule" /></div>
               <label className="text-sm text-slate-300">Opening time (IST)
-                <input required type="datetime-local" value={examConfig.start_time} disabled={working || !examConfig.can_manage || Boolean(examConfig.published_at && examConfig.start_time && new Date(istDateTimeToIso(examConfig.start_time)).getTime() <= Date.now()) || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} onChange={(e) => setExamConfig((v) => v ? { ...v, start_time: e.target.value } : v)} className={fieldClass + " mt-2 disabled:cursor-not-allowed disabled:opacity-50"} />
+                <input required type="datetime-local" value={scheduleDraft.start_time} disabled={working || !examConfig.can_manage || Boolean(examConfig.published_at && examConfig.start_time && new Date(istDateTimeToIso(examConfig.start_time)).getTime() <= Date.now()) || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} onChange={(e) => setScheduleDraft((v) => ({ ...v, start_time: e.target.value }))} className={fieldClass + " mt-2 disabled:cursor-not-allowed disabled:opacity-50"} />
               </label>
               <label className="text-sm text-slate-300">Closing time (IST)
-                <input required type="datetime-local" value={examConfig.end_time} disabled={working || !examConfig.can_manage || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} onChange={(e) => setExamConfig((v) => v ? { ...v, end_time: e.target.value } : v)} className={fieldClass + " mt-2 disabled:cursor-not-allowed disabled:opacity-50"} />
+                <input required type="datetime-local" value={scheduleDraft.end_time} disabled={working || !examConfig.can_manage || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} onChange={(e) => setScheduleDraft((v) => ({ ...v, end_time: e.target.value }))} className={fieldClass + " mt-2 disabled:cursor-not-allowed disabled:opacity-50"} />
               </label>
               <div className="sm:col-span-2">
                 <button type="submit" disabled={working || !examConfig.can_manage || Boolean(examConfig.end_time && new Date(istDateTimeToIso(examConfig.end_time)).getTime() <= Date.now())} className="rounded-lg bg-cyan-600 px-5 py-2.5 text-sm font-semibold hover:bg-cyan-500 disabled:opacity-40">

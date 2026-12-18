@@ -2300,8 +2300,9 @@ def update_exam_configuration(
             q_type = getattr(question.question_type, "value", question.question_type)
             group_key = f"{question.difficulty}|{q_type}"
             assignment.question_time_limit_seconds = configured_time_limits.get(group_key)
-        exam.start_time = normalize_schedule_input_to_naive_utc(data.start_time)
-        exam.end_time = normalize_schedule_input_to_naive_utc(data.end_time)
+        if "start_time" in data.model_fields_set or "end_time" in data.model_fields_set:
+            exam.start_time = normalize_schedule_input_to_naive_utc(data.start_time)
+            exam.end_time = normalize_schedule_input_to_naive_utc(data.end_time)
         exam.negative_marking = data.negative_marking
         exam.proctoring_enabled = data.proctoring_enabled
         exam.gaze_tracking_sensitivity = data.gaze_tracking_sensitivity

@@ -3368,3 +3368,74 @@ def test_assignment_stream_reports_validation_errors_without_committing(client, 
     assert "event: error" in response.text
     assert "Duplicate student IDs are not allowed." in response.text
     assert db_session.query(ExamAssignment).filter_by(exam_id=exam.id).count() == 0
+
+
+def test_schedule_update_rejects_closing_time_at_or_before_opening_time(client, db_session):
+    creator = create_user(db_session, "examiner", "schedule_order_owner@test.com")
+    start = datetime.now(timezone.utc) + timedelta(hours=2)
+    end = start + timedelta(hours=1)
+    exam = Exam(
+        title="Schedule Order Validation",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        start_time=start,
+        end_time=end,
+        created_by=creator.id,
+    )
+    db_session.add(exam)
+    db_session.commit()
+    original_start = start.replace(tzinfo=None)
+    original_end = end.replace(tzinfo=None)
+
+    response = client.patch(
+        f"/exams/{exam.id}/schedule",
+        json={"start_time": start.isoformat(), "end_time": start.isoformat()},
+        headers=get_auth_headers(creator),
+    )
+
+    assert response.status_code == 400
+    assert "End time must be after start time" in response.json()["detail"]
+    db_session.refresh(exam)
+    assert exam.start_time == original_start
+    assert exam.end_time == original_end
+
+
+def test_general_configuration_save_without_schedule_fields_preserves_saved_schedule(client, db_session):
+    creator = create_user(db_session, "examiner", "configuration_schedule_preserve@test.com")
+    start = datetime.now(timezone.utc) + timedelta(hours=2)
+    end = start + timedelta(hours=1)
+    exam = Exam(
+        title="Preserve Saved Schedule",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        total_marks=1,
+        start_time=start,
+        end_time=end,
+        created_by=creator.id,
+    )
+    db_session.add(exam)
+    db_session.commit()
+    original_start = start.replace(tzinfo=None)
+    original_end = end.replace(tzinfo=None)
+
+    update_data = valid_exam_data()
+    update_data["title"] = "Updated Configuration Only"
+    update_data["total_questions"] = 1
+    update_data["total_marks"] = 1
+    update_data["selection_rules"] = {}
+    update_data.pop("start_time")
+    update_data.pop("end_time")
+
+    response = client.put(
+        f"/exams/{exam.id}",
+        json=update_data,
+        headers=get_auth_headers(creator),
+    )
+
+    assert response.status_code == 200
+    db_session.refresh(exam)
+    assert exam.title == "Updated Configuration Only"
+    assert exam.start_time == original_start
+    assert exam.end_time == original_end
