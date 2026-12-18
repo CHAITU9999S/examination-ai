@@ -2336,6 +2336,36 @@ export default function StudentExamPage() {
           </div>
         </div>
       )}
+      {blockNotice?.blocked && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="exam-blocked-title"
+          aria-describedby="exam-blocked-description"
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950 p-4"
+          onClick={(event) => event.stopPropagation()}
+          onContextMenu={(event) => event.preventDefault()}
+        >
+          <section className="w-full max-w-xl rounded-2xl border border-red-400/40 bg-slate-900 p-6 shadow-2xl">
+            <p className="text-sm font-bold uppercase tracking-wide text-red-300">Examination access blocked</p>
+            <h2 id="exam-blocked-title" className="mt-2 text-2xl font-bold">Your examination has been blocked</h2>
+            <p id="exam-blocked-description" className="mt-3 text-sm leading-6 text-slate-200">The configured suspicious-activity limit has been reached. You cannot continue this examination. Contact the examination creator to request permission to resume.</p>
+            <p className="mt-3 rounded-xl bg-slate-800 p-4 text-sm text-slate-300"><strong>Reason:</strong> {blockNotice.reason || "The configured suspicious-activity limit was reached."}</p>
+            <p className="mt-2 text-sm text-slate-300">Activity: <strong>{(blockNotice.activity_type || "suspicious activity").replaceAll("_", " ")}</strong></p>
+            {blockNotice.event_details && <div className="mt-3 rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-amber-100">
+              <p>Recorded count: {blockNotice.event_details.count ?? "—"} / {blockNotice.event_details.limit ?? "—"}</p>
+              {blockNotice.event_details.event_description && <p className="mt-1 text-slate-300">{blockNotice.event_details.event_description}</p>}
+            </div>}
+            <div className="mt-4 rounded-xl border border-white/10 p-4 text-sm">
+              <p className="font-semibold">Contact the examination creator</p>
+              <p className="mt-1 text-slate-300">{blockNotice.creator?.name || "Examination creator"}</p>
+              {blockNotice.creator?.email && <a className="mt-1 inline-block text-cyan-300 underline" href={"mailto:" + blockNotice.creator.email}>{blockNotice.creator.email}</a>}
+            </div>
+            <p className="mt-4 text-xs text-slate-400">Your saved answers are retained for examiner review. All examination controls are disabled while access is blocked.</p>
+            <button ref={blockedReturnButtonRef} type="button" autoFocus onClick={() => router.replace("/student/dashboard")} className="mt-5 w-full rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500">Return to Student Dashboard</button>
+          </section>
+        </div>
+      )}
       {showFinalPhotoCapture && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-5">
           <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-slate-900 p-6">
