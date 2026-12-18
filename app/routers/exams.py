@@ -1756,25 +1756,34 @@ def delete_exam_question_bank(
         db.delete(assignment)
     db.flush()
 
-    # Remove only unused, locally-created snapshots. A source question or
-    # any question referenced by another exam or answer is always preserved.
-    removed_question_ids = []
-    for question_id in question_ids:
-        question = db.query(QuestionBank).filter(QuestionBank.id == question_id).first()
-        if question is None or question.created_by != current_user.id:
-            continue
-        still_assigned = db.query(ExamQuestion.id).filter(
-            ExamQuestion.question_id == question_id
-        ).first()
-        has_answers = db.query(Answer.id).filter(
-            Answer.question_id == question_id
-        ).first()
-        used_as_source = db.query(QuestionBank.id).filter(
-            QuestionBank.source_question_id == question_id
-        ).first()
-        if still_assigned is None and has_answers is None and used_as_source is None:
+    # Remove only unused, locally-created snapshots. Resolve every safety
+    # dependency in batches instead of querying separately for each question.
+    candidate_questions = db.query(QuestionBank).filter(
+        QuestionBank.id.in_(question_ids or [-1]),
+        QuestionBank.created_by == current_user.id,
+    ).all()
+    candidate_ids = {question.id for question in candidate_questions}
+    still_assigned_ids = {
+        row[0] for row in db.query(ExamQuestion.question_id).filter(
+            ExamQuestion.question_id.in_(candidate_ids or {-1})
+        ).distinct().all()
+    }
+    answered_ids = {
+        row[0] for row in db.query(Answer.question_id).filter(
+            Answer.question_id.in_(candidate_ids or {-1})
+        ).distinct().all()
+    }
+    used_as_source_ids = {
+        row[0] for row in db.query(QuestionBank.source_question_id).filter(
+            QuestionBank.source_question_id.in_(candidate_ids or {-1})
+        ).distinct().all()
+    }
+    removed_question_ids = sorted(
+        candidate_ids - still_assigned_ids - answered_ids - used_as_source_ids
+    )
+    for question in candidate_questions:
+        if question.id in removed_question_ids:
             db.delete(question)
-            removed_question_ids.append(question_id)
 
     active_assignments = db.query(ExamAssignment).filter(
         ExamAssignment.exam_id == exam_id,
@@ -3327,33 +3336,38 @@ def delete_exam(
 
         # Remove exam-owned questions only when no other exam, answer,
         # reusable question, or named question bank still uses them.
-        removed_question_ids = []
-        for question_id in question_ids:
-            question = db.query(QuestionBank).filter(
-                QuestionBank.id == question_id
-            ).first()
-            if question is None or question.created_by != exam.created_by:
-                continue
-
-            still_used = (
-                db.query(ExamQuestion.id).filter(
-                    ExamQuestion.question_id == question_id
-                ).first()
-                or db.query(Answer.id).filter(
-                    Answer.question_id == question_id
-                ).first()
-                or db.query(QuestionBank.id).filter(
-                    QuestionBank.source_question_id == question_id
-                ).first()
-                or db.query(QuestionCollectionItem.id).filter(
-                    QuestionCollectionItem.question_id == question_id
-                ).first()
-            )
-            if still_used:
-                continue
-
-            db.delete(question)
-            removed_question_ids.append(question_id)
+        candidate_questions = db.query(QuestionBank).filter(
+            QuestionBank.id.in_(question_ids or [-1]),
+            QuestionBank.created_by == exam.created_by,
+        ).all()
+        candidate_ids = {question.id for question in candidate_questions}
+        still_assigned_ids = {
+            row[0] for row in db.query(ExamQuestion.question_id).filter(
+                ExamQuestion.question_id.in_(candidate_ids or {-1})
+            ).distinct().all()
+        }
+        answered_ids = {
+            row[0] for row in db.query(Answer.question_id).filter(
+                Answer.question_id.in_(candidate_ids or {-1})
+            ).distinct().all()
+        }
+        used_as_source_ids = {
+            row[0] for row in db.query(QuestionBank.source_question_id).filter(
+                QuestionBank.source_question_id.in_(candidate_ids or {-1})
+            ).distinct().all()
+        }
+        bank_reference_ids = {
+            row[0] for row in db.query(QuestionCollectionItem.question_id).filter(
+                QuestionCollectionItem.question_id.in_(candidate_ids or {-1})
+            ).distinct().all()
+        }
+        removed_question_ids = sorted(
+            candidate_ids - still_assigned_ids - answered_ids
+            - used_as_source_ids - bank_reference_ids
+        )
+        for question in candidate_questions:
+            if question.id in removed_question_ids:
+                db.delete(question)
 
         _audit_exam_action(db, current_user.id, "examination_deleted", {
             "exam_id": exam_id,
