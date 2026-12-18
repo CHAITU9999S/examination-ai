@@ -709,8 +709,6 @@ def generate_session_question_ids(
     selected_ids = None
     if exam.randomize_questions is False:
         selected_ids = build_candidate(0)
-    elif remaining_count == 0:
-        selected_ids = build_candidate(0)
     else:
         # Balance question exposure across students. Mandatory questions are
         # excluded because they intentionally appear in every paper.
@@ -733,7 +731,7 @@ def generate_session_question_ids(
         # sampling. Small and medium pools are exhausted exactly, so capacity
         # validation cannot miss a valid combination by chance.
         import random
-        from itertools import combinations, product
+        from itertools import combinations
 
         tie_breaker = random.Random(f"{exam.id}-{student_id}-balanced-paper")
         shuffled_optional_ids = list(optional_question_ids)
@@ -781,36 +779,39 @@ def generate_session_question_ids(
                 details = optional_question_details[question_id]
                 key = f"{_enum_value(details.get('difficulty'))}|{_enum_value(details.get('question_type'))}"
                 grouped_optional_ids.setdefault(key, []).append(question_id)
-            group_option_sets = []
-            raw_capacity = 1
+
+            group_specs = []
+            invalid_group_capacity = False
             for group_key, required_count in sorted(remaining_group_counts.items()):
                 if required_count <= 0:
                     continue
                 available_ids = grouped_optional_ids.get(group_key, [])
                 if required_count > len(available_ids):
-                    group_option_sets = []
-                    raw_capacity = 0
+                    invalid_group_capacity = True
                     break
-                options_for_group = list(combinations(available_ids, required_count))
-                raw_capacity *= len(options_for_group)
-                group_option_sets.append(options_for_group)
-            if not group_option_sets and remaining_count == 0:
-                candidate_combinations = [()]
-            elif not group_option_sets:
-                candidate_combinations = []
+                group_specs.append((available_ids, required_count))
+
+            if invalid_group_capacity:
+                candidate_combinations = iter(())
+            elif not group_specs and remaining_count == 0:
+                candidate_combinations = iter([()])
+            elif not group_specs:
+                candidate_combinations = iter(())
             else:
-                candidate_combinations = (
-                    tuple(question_id for group_option in grouped_selection for question_id in group_option)
-                    for grouped_selection in product(*group_option_sets)
-                )
+                def iter_group_combinations(group_index=0, selected=()):
+                    if group_index >= len(group_specs):
+                        yield selected
+                        return
+                    available_ids, required_count = group_specs[group_index]
+                    for group_selection in combinations(available_ids, required_count):
+                        yield from iter_group_combinations(
+                            group_index + 1,
+                            selected + group_selection,
+                        )
+                candidate_combinations = iter_group_combinations()
         else:
-            raw_capacity = math.comb(len(shuffled_optional_ids), remaining_count)
             candidate_combinations = combinations(shuffled_optional_ids, remaining_count)
 
-        # Exhaust finite pools up to this safety ceiling. For very large pools,
-        # randomized question ordering keeps the bounded search representative;
-        # the common limited-pool cases are always enumerated completely.
-        scan_limit = min(int(raw_capacity), 100000) if raw_capacity is not None else 100000
         valid_candidates_seen = 0
         scanned_candidates = 0
         best_score = None
@@ -827,9 +828,6 @@ def generate_session_question_ids(
         enforce_exact_marks = exam.total_marks is not None
 
         for optional_ids in candidate_combinations:
-            scanned_candidates += 1
-            if scanned_candidates > scan_limit:
-                break
             optional_ids = list(optional_ids)
             candidate_optional_set = set(optional_ids)
 
@@ -990,7 +988,7 @@ def generate_session_question_ids(
         # Reusing individual questions across students is acceptable, but
         # assigning an identical complete paper is not. All-mandatory papers
         # are the sole exception because every position is intentionally fixed.
-        if exam.randomize_questions is not False and remaining_count > 0:
+        if exam.randomize_questions is not False:
             raise ValueError(
                 "The assigned question pool cannot create a different question paper for every student. "
                 "Add more non-mandatory questions so students do not receive identical papers."
