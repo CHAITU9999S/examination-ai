@@ -26,12 +26,7 @@ from app.services.session_service import (
     get_or_create_session_question_ids,
     prepare_session_question_generation_context,
 )
-from app.services.exam_marks import (
-    get_question_maximum_marks,
-    get_question_negative_marks,
-    allocate_fallback_question_marks,
-    get_fallback_question_mark_bounds,
-)
+from app.services.exam_marks import get_question_maximum_marks, get_question_negative_marks
 from app.services.evaluation_service import evaluate_exam_session
 from app.services.exam_config import (
     validate_exam_config,
@@ -2826,56 +2821,6 @@ def _paper_validation_fingerprint(exam: Exam, db: Session) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _ai_suggest_fallback_question_marks(exam: Exam, questions: list[QuestionBank]) -> dict | None:
-    """Ask the configured AI model for a mark proposal; deterministic rules remain authoritative."""
-    if os.getenv("PYTEST_CURRENT_TEST") or not get_ai_api_key(allow_openai_fallback=True):
-        return None
-    question_context = []
-    for question in questions:
-        minimum, maximum = get_fallback_question_mark_bounds(question)
-        question_context.append({
-            "question_id": str(question.id),
-            "question_type": getattr(question.question_type, "value", question.question_type),
-            "difficulty": getattr(question.difficulty, "value", question.difficulty),
-            "question_text": (question.question_text or "")[:240],
-            "allowed_marks": {"minimum": minimum, "maximum": maximum},
-        })
-    try:
-        client = create_ai_client(allow_openai_fallback=True, timeout=15.0)
-        response = client.chat.completions.create(
-            model=get_ai_model("OPENAI_MODEL"),
-            temperature=0.1,
-            max_tokens=500,
-            response_format={"type": "json_object"},
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Allocate marks to the supplied questions for one student's examination paper. "
-                        "Return JSON only as {\\\"marks\\\":{\\\"question_id\\\":number}}. "
-                        "Every mark must stay within that question's allowed range and all marks must sum "
-                        "to the exact configured total. Prioritize higher difficulty and longer-answer work. "
-                        "Do not add or omit question IDs."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": json.dumps({
-                        "configured_total_marks": exam.total_marks,
-                        "questions": question_context,
-                    }),
-                },
-            ],
-        )
-        payload = json.loads(response.choices[0].message.content or "{}")
-        marks = payload.get("marks") if isinstance(payload, dict) else None
-        return marks if isinstance(marks, dict) else None
-    except Exception:
-        # AI is an assistive proposer only. A timeout or invalid response must
-        # never prevent the deterministic, range-checked allocation from working.
-        return None
-
-
 def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[int], persist: bool = False) -> dict:
     """Pre-generate and optionally save one valid paper for every active assignee."""
     student_ids = sorted(set(int(student_id) for student_id in student_ids))
@@ -2896,34 +2841,19 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
     used_papers = set()
     for student_id in student_ids:
         student_session = session_by_student.get(student_id)
-        if student_session is None:
-            continue
-
-        session_has_started = (
-            student_session.started_at is not None
-            or student_session.status != "not_started"
-        )
-        if not session_has_started and exam.randomize_questions is not False:
-            # Older releases could save papers before class-wide uniqueness was
-            # enforced. Revalidation must repair those existing, not-yet-started
-            # sessions instead of treating stale selections as permanent.
-            # Started attempts are immutable and are always preserved.
-            student_session.selected_question_ids = None
-            student_session.question_marks_snapshot = None
-            continue
-
-        if student_session.selected_question_ids is None:
-            if session_has_started:
+        if student_session is None or student_session.selected_question_ids is None:
+            if student_session is not None and (
+                student_session.started_at is not None or student_session.status != "not_started"
+            ):
                 raise ValueError("A student already has a started session without a saved question paper. Contact support before publishing.")
             continue
-
         try:
             selected_ids = get_or_create_session_question_ids(student_session, exam, db)
         except ValueError as error:
             raise ValueError(f"The saved paper for student {student_id} is no longer valid: {error}") from error
         paper_key = frozenset(selected_ids)
         if exam.randomize_questions is not False and paper_key in used_papers:
-            raise ValueError("Two assigned students already have identical question papers. A started attempt cannot be changed; review the affected sessions before publishing.")
+            raise ValueError("Two assigned students already have identical question papers. Revalidate the examination after correcting the question pool.")
         used_papers.add(paper_key)
         existing_papers.append(list(selected_ids))
 
@@ -3028,12 +2958,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
             student_session = session_by_student[student_id]
             selected_questions = [questions_by_id[question_id] for question_id in selected_ids]
             if fallback_marks_used:
-                ai_proposal = _ai_suggest_fallback_question_marks(exam, selected_questions)
-                marks_snapshot = allocate_fallback_question_marks(
-                    exam,
-                    selected_questions,
-                    proposed_marks=ai_proposal,
-                )
+                marks_snapshot = allocate_fallback_question_marks(exam, selected_questions)
             else:
                 marks_snapshot = {
                     str(question.id): get_question_maximum_marks(exam, question)

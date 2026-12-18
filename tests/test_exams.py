@@ -1941,6 +1941,87 @@ def test_validation_pre_generates_a_unique_saved_paper_for_each_assigned_student
     assert published.status_code == 200
 
 
+def test_revalidation_repairs_duplicate_papers_in_existing_unstarted_sessions(client, db_session):
+    creator = create_user(db_session, "examiner", "legacy_paper_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"legacy_paper_student_{index}@test.com")
+        for index in range(3)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Repair Existing Random Papers", subject="Science", duration_minutes=30,
+        total_questions=1, randomize_questions=True,
+        selection_rules={"group_counts": {"easy|MCQ": 1}},
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(question_text=f"Legacy pool question {index}", question_type="MCQ", subject="Science", difficulty="easy", marks=1, created_by=creator.id)
+        for index in range(3)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    for student in students:
+        db_session.add(ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True))
+        db_session.add(ExamSession(
+            exam_id=exam.id,
+            student_id=student.id,
+            status="not_started",
+            selected_question_ids=[questions[0].id],
+            question_marks_snapshot={str(questions[0].id): 1},
+            visited_question_ids=[],
+        ))
+    db_session.commit()
+
+    validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
+
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True
+    assert validation.json()["papers_pre_generated"] == 3
+    sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 3
+    assert all(session.question_marks_snapshot for session in sessions)
+
+
+def test_limited_question_pool_can_generate_every_mathematically_available_distinct_paper(client, db_session):
+    creator = create_user(db_session, "examiner", "limited_pool_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"limited_pool_student_{index}@test.com")
+        for index in range(6)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Limited Pool Exact Capacity", subject="Science", duration_minutes=30,
+        total_questions=2, randomize_questions=True,
+        selection_rules={"group_counts": {"easy|MCQ": 2}},
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(question_text=f"Limited pool question {index}", question_type="MCQ", subject="Science", difficulty="easy", marks=1, created_by=creator.id)
+        for index in range(4)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    for student in students:
+        db_session.add(ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True))
+    db_session.commit()
+
+    validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
+
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True
+    assert validation.json()["distinct_papers_required"] == 6
+    assert validation.json()["distinct_papers_proven"] == 6
+    sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
+    assert len(sessions) == 6
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 6
+
+
 def test_publication_requires_revalidation_after_question_content_changes(client, db_session):
     creator = create_user(db_session, "examiner", "paper_revalidation_creator@test.com")
     student = create_user(db_session, "student", "paper_revalidation_student@test.com")
