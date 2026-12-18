@@ -715,6 +715,11 @@ def generate_session_question_ids(
         selected_ids = build_candidate(0)
     elif remaining_count == 0:
         selected_ids = build_candidate(0)
+        if frozenset(selected_ids) in used_papers:
+            raise ValueError(
+                "The assigned question pool cannot create a different question paper for every student. "
+                "At least one non-mandatory question must differ between student papers."
+            )
     else:
         # Balance question exposure across students. Mandatory questions are
         # excluded because they intentionally appear in every paper.
@@ -1017,9 +1022,10 @@ def generate_session_question_ids(
 
     if selected_ids is None:
         # Reusing individual questions across students is acceptable, but
-        # assigning an identical complete paper is not. All-mandatory papers
-        # are the sole exception because every position is intentionally fixed.
-        if exam.randomize_questions is not False and remaining_count > 0:
+        # assigning an identical complete question set is never allowed. If
+        # every question is mandatory, there is no non-mandatory question that
+        # can distinguish another student's randomized paper.
+        if exam.randomize_questions is not False:
             raise ValueError(
                 "The assigned question pool cannot create a different question paper for every student. "
                 "Add more non-mandatory questions so students do not receive identical papers."
