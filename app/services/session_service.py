@@ -1,4 +1,5 @@
 import math
+import itertools
 
 
 from sqlalchemy.orm import Session, defer
@@ -804,6 +805,67 @@ def generate_session_question_ids(
         # an otherwise valid paper when the class has limited question capacity.
         if best_candidates:
             selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
+
+    if selected_ids is None and exam.randomize_questions is not False and remaining_count > 0:
+        # Sampling is fast for large pools, but it is not a proof that no
+        # unused paper exists. Exhaust valid combinations before declaring
+        # that the question pool is exhausted and invoking marks fallback.
+        ordered_optional = list(optional_questions)
+        import random
+        random.Random(f"{exam.id}-{student_id}-combination-search").shuffle(ordered_optional)
+        target_optional_marks = (
+            round((float(exam.total_marks) - mandatory_marks) * 100)
+            if exam.total_marks is not None else None
+        )
+
+        def combination_is_valid(candidate_questions):
+            candidate_group_counts = {}
+            candidate_difficulty_counts = {}
+            candidate_type_counts = {}
+            candidate_marks = 0
+            for candidate_question in candidate_questions:
+                candidate_type = _enum_value(candidate_question.question_type)
+                candidate_difficulty = _enum_value(candidate_question.difficulty)
+                group_key = f"{candidate_difficulty}|{candidate_type}"
+                candidate_group_counts[group_key] = candidate_group_counts.get(group_key, 0) + 1
+                candidate_difficulty_counts[candidate_difficulty] = candidate_difficulty_counts.get(candidate_difficulty, 0) + 1
+                candidate_type_counts[candidate_type] = candidate_type_counts.get(candidate_type, 0) + 1
+                if target_optional_marks is not None:
+                    if individual_marks:
+                        mark_value = individual_marks.get(str(candidate_question.id), candidate_question.marks or 0)
+                    else:
+                        mark_value = configured_marks.get(group_key, candidate_question.marks or 0)
+                    if isinstance(mark_value, bool) or not isinstance(mark_value, (int, float)) or not math.isfinite(mark_value):
+                        return False
+                    candidate_marks += round(float(mark_value) * 100)
+
+            if remaining_group_counts is not None and any(
+                candidate_group_counts.get(group, 0) != required
+                for group, required in remaining_group_counts.items()
+            ):
+                return False
+            if remaining_difficulty_counts is not None and any(
+                candidate_difficulty_counts.get(group, 0) != required
+                for group, required in remaining_difficulty_counts.items()
+            ):
+                return False
+            if remaining_type_counts is not None and any(
+                candidate_type_counts.get(group, 0) != required
+                for group, required in remaining_type_counts.items()
+            ):
+                return False
+            return target_optional_marks is None or candidate_marks == target_optional_marks
+
+        for combination in itertools.combinations(ordered_optional, remaining_count):
+            if not combination_is_valid(combination):
+                continue
+            candidate_ids = [question.id for question in combination]
+            candidate_paper = [question.id for question in mandatory_questions] + candidate_ids
+            if frozenset(candidate_paper) in used_papers:
+                continue
+            random.Random(f"{exam.id}-{student_id}-combination-order").shuffle(candidate_paper)
+            selected_ids = candidate_paper
+            break
 
     if selected_ids is None:
         # Reusing individual questions across students is acceptable, but
