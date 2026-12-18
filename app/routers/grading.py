@@ -120,6 +120,50 @@ def _exam_attribution(exam: Exam, student_id: int, db: Session) -> dict:
     }
 
 
+def _exam_attribution_batch(pairs: list[tuple[Exam, int]], db: Session) -> dict:
+    """Resolve creator and assignment attribution for many review rows in a few queries."""
+    exam_by_id = {exam.id: exam for exam, _ in pairs}
+    pair_keys = {(exam.id, student_id) for exam, student_id in pairs}
+    creator_ids = {exam.created_by for exam, _ in pairs if exam.created_by is not None}
+    creators = {
+        user.id: user for user in db.query(User).filter(User.id.in_(creator_ids or {-1})).all()
+    }
+    assignments_by_pair = {}
+    exam_ids = {exam_id for exam_id, _ in pair_keys}
+    student_ids = {student_id for _, student_id in pair_keys}
+    if exam_ids and student_ids:
+        assignments = db.query(ExamAssignment).filter(
+            ExamAssignment.exam_id.in_(exam_ids),
+            ExamAssignment.student_id.in_(student_ids),
+        ).order_by(ExamAssignment.id.asc()).all()
+        for assignment in assignments:
+            key = (assignment.exam_id, assignment.student_id)
+            if key in pair_keys:
+                assignments_by_pair.setdefault(key, assignment)
+
+    assigner_ids = {
+        assignment.assigned_by
+        for assignment in assignments_by_pair.values()
+        if assignment.assigned_by is not None
+    }
+    assigners = {
+        user.id: user for user in db.query(User).filter(User.id.in_(assigner_ids or {-1})).all()
+    }
+    output = {}
+    for exam_id, student_id in pair_keys:
+        exam = exam_by_id[exam_id]
+        assignment = assignments_by_pair.get((exam_id, student_id))
+        creator = creators.get(exam.created_by)
+        assigner = assigners.get(assignment.assigned_by) if assignment else None
+        output[(exam_id, student_id)] = {
+            "creator_name": creator.full_name if creator else "Unknown",
+            "creator_role": creator.role if creator else None,
+            "assigned_by_name": assigner.full_name if assigner else "Unknown",
+            "assigned_by_role": assigner.role if assigner else None,
+        }
+    return output
+
+
 def get_visible_exam(
     exam_id: int,
     current_user: User,
@@ -453,6 +497,10 @@ def get_all_pending_subjective_answers(
         Answer.id.asc(),
     ).all()
 
+    attribution_by_pair = _exam_attribution_batch(
+        [(exam, session.student_id) for answer, session, question, exam, result in rows],
+        db,
+    )
     return {
         "total_pending": len(rows),
         "answers": [
@@ -462,7 +510,7 @@ def get_all_pending_subjective_answers(
                 "student_id": session.student_id,
                 "exam_id": exam.id,
                 "exam_title": exam.title,
-                **_exam_attribution(exam, session.student_id, db),
+                **attribution_by_pair[(exam.id, session.student_id)],
                 "question_id": question.id,
                 "question_text": question.question_text,
                 "question_type": getattr(
@@ -546,6 +594,10 @@ def get_pending_subjective_answers(
         Answer.id.asc(),
     ).all()
     creator = db.query(User).filter(User.id == exam.created_by).first()
+    attribution_by_pair = _exam_attribution_batch(
+        [(exam, session.student_id) for answer, session, question in rows],
+        db,
+    )
 
     return {
         "exam_id": exam.id,
@@ -558,7 +610,7 @@ def get_pending_subjective_answers(
                 "answer_id": answer.id,
                 "session_id": session.id,
                 "student_id": session.student_id,
-                **_exam_attribution(exam, session.student_id, db),
+                **attribution_by_pair[(exam.id, session.student_id)],
                 "question_id": question.id,
                 "question_text": question.question_text,
                 "question_type": getattr(
@@ -1142,6 +1194,10 @@ def list_submitted_sessions_for_review(
         ExamSession.id.desc(),
     ).all()
 
+    attribution_by_pair = _exam_attribution_batch(
+        [(exam, session.student_id) for session, exam, student, result in rows],
+        db,
+    )
     session_ids = [session.id for session, _, _, _ in rows]
     pause_events_by_session = {}
     if session_ids:
@@ -1158,7 +1214,7 @@ def list_submitted_sessions_for_review(
                 "session_id": session.id,
                 "exam_id": exam.id,
                 "exam_title": exam.title,
-                **_exam_attribution(exam, session.student_id, db),
+                **attribution_by_pair[(exam.id, session.student_id)],
                 "student_id": student.id,
                 "student_name": student.full_name,
                 "session_status": session.status,
@@ -1588,6 +1644,10 @@ def get_previously_graded_subjective_answers(
         Answer.id.desc(),
     ).limit(1000).all()
 
+    attribution_by_pair = _exam_attribution_batch(
+        [(exam, session.student_id) for answer, session, question, exam, student, result in rows],
+        db,
+    )
     return {
         "total_graded": len(rows),
         "answers": [
@@ -1598,7 +1658,7 @@ def get_previously_graded_subjective_answers(
                 "student_name": student.full_name,
                 "exam_id": exam.id,
                 "exam_title": exam.title,
-                **_exam_attribution(exam, session.student_id, db),
+                **attribution_by_pair[(exam.id, session.student_id)],
                 "question_id": question.id,
                 "question_text": question.question_text,
                 "question_type": getattr(question.question_type, "value", question.question_type),
