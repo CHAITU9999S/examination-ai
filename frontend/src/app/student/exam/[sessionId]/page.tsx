@@ -843,39 +843,74 @@ export default function StudentExamPage() {
     }
   }, [getHeaders, loadPaper, loadRemainingTime, requestExamFullscreen, sessionId, setError]);
 
-  const captureFacePhoto = useCallback(() => {
+  const captureFacePhoto = useCallback(async () => {
     const video = captureVideoRef.current;
-    if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
-      setError("The webcam frame is not ready. Keep the camera connected and try again.");
+    const hasLiveCameraTrack = cameraStream?.getVideoTracks().some((track) => track.readyState === "live");
+    if (!video || !cameraStream || !hasLiveCameraTrack) {
+      setError("The camera is not ready. Allow camera access and keep the camera connected.");
       return;
     }
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const context = canvas.getContext("2d");
-    if (!context) { setError("Unable to capture a webcam photo on this device."); return; }
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    setError("");
+
     setFacePhotoAnalysisStatus("analyzing");
-    canvas.toBlob((photo) => {
-      if (!photo) {
-        setFacePhotoAnalysisStatus("failed");
-        setError("Unable to create the webcam photo. Please try again.");
-        return;
+    setError("");
+    try {
+      // The permission prompt can finish before this hidden capture element has
+      // decoded its first frame. Attach the active stream and wait for real
+      // video data instead of failing immediately on the first click.
+      if (video.srcObject !== cameraStream) video.srcObject = cameraStream;
+      await video.play();
+      if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) {
+        await new Promise<void>((resolve, reject) => {
+          const timeoutId = window.setTimeout(() => {
+            cleanup();
+            reject(new Error("The camera connected, but no video frame arrived. Keep the camera preview open and try again."));
+          }, 8000);
+          const cleanup = () => {
+            window.clearTimeout(timeoutId);
+            video.removeEventListener("loadeddata", checkFrame);
+            video.removeEventListener("canplay", checkFrame);
+            video.removeEventListener("playing", checkFrame);
+          };
+          const checkFrame = () => {
+            if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0) {
+              cleanup();
+              resolve();
+            }
+          };
+          video.addEventListener("loadeddata", checkFrame);
+          video.addEventListener("canplay", checkFrame);
+          video.addEventListener("playing", checkFrame);
+          checkFrame();
+        });
       }
+
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Unable to capture a webcam photo on this device.");
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const photo = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error("Unable to create the webcam photo. Please try again."));
+        }, "image/jpeg", 0.82);
+      });
       setPendingFacePhoto(photo);
       setPendingFacePhotoUrl(URL.createObjectURL(photo));
-      void analyzeFaceCapture(photo).then((result) => {
-        if (result.ok) {
-          setFacePhotoAnalysisStatus("passed");
-          setError("");
-        } else {
-          setFacePhotoAnalysisStatus("failed");
-          setError(result.reason);
-        }
-      });
-    }, "image/jpeg", 0.82);
-  }, [setError]);
+      const result = await analyzeFaceCapture(photo);
+      if (result.ok) {
+        setFacePhotoAnalysisStatus("passed");
+        setError("");
+      } else {
+        setFacePhotoAnalysisStatus("failed");
+        setError(result.reason);
+      }
+    } catch (captureError) {
+      setFacePhotoAnalysisStatus("failed");
+      setError(captureError instanceof Error ? captureError.message : "Unable to capture the webcam photo. Please try again.");
+    }
+  }, [cameraStream, setError]);
 
   const confirmFacePhoto = useCallback(() => {
     if (!pendingFacePhoto || facePhotoAnalysisStatus !== "passed") {
@@ -1877,7 +1912,7 @@ export default function StudentExamPage() {
           <aside className="eg-exam-panel h-fit space-y-3 p-4">
             <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Camera</h2><button type="button" onClick={() => setShowCameraPreview((visible) => !visible)} className="text-xs text-blue-300">{showCameraPreview ? "Hide preview" : "Show preview"}</button></div>
             <WebcamPreview enabled showPreview={showCameraPreview} compact onStreamReady={handleCameraStream} onCameraStatusChange={handleCameraStatus} />
-            <video ref={captureVideoRef} muted autoPlay playsInline className="hidden" />
+            <video ref={captureVideoRef} muted autoPlay playsInline className="h-px w-px opacity-0 pointer-events-none" aria-hidden="true" />
       {blockNotice?.blocked && (
         <div role="alertdialog" aria-modal="true" aria-labelledby="exam-blocked-title" aria-describedby="exam-blocked-description" className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950 p-4" onClick={(event) => event.stopPropagation()}>
           <section className="w-full max-w-xl rounded-2xl border border-red-400/40 bg-slate-900 p-6 shadow-2xl">
@@ -1943,7 +1978,7 @@ export default function StudentExamPage() {
       }}
 
     >
-      <video ref={captureVideoRef} muted autoPlay playsInline className="hidden" />
+      <video ref={captureVideoRef} muted autoPlay playsInline className="h-px w-px opacity-0 pointer-events-none" aria-hidden="true" />
       <header className="eg-exam-topbar sticky top-0 z-20">
         <div className="mx-auto flex w-full max-w-none flex-wrap items-center justify-between gap-4 px-3 py-4 sm:px-5">
           <div>
@@ -2120,7 +2155,7 @@ export default function StudentExamPage() {
                   ) : (
                     <span className="rounded-full bg-slate-800 px-3 py-1 text-slate-400">No separate question timer</span>
                   )}
-                  {isPaused && <span className="rounded-full bg-amber-500/20 px-3 py-1 text-amber-300">{remainingSeconds !== null ? "Paused — overall deadline continues" : "Paused — question timer stopped"}</span>}
+                  {isPaused && <span className="rounded-full bg-amber-500/20 px-3 py-1 text-amber-300">Paused — exam timers stopped</span>}
                   {questionTimerLocked && <span className="rounded-full bg-red-500/20 px-3 py-1 text-red-300">Question time expired — answer locked</span>}
                 </div>
                 <h2 className="whitespace-pre-wrap text-lg font-semibold leading-8">
