@@ -28,6 +28,12 @@ export default function WebcamPreview({
 }: WebcamPreviewProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  // Parent callbacks can change identity on ordinary renders. Keep the latest
+  // callbacks without restarting the physical camera stream on every render.
+  const onStreamReadyRef = useRef(onStreamReady);
+  const onCameraStatusChangeRef = useRef(onCameraStatusChange);
+  onStreamReadyRef.current = onStreamReady;
+  onCameraStatusChangeRef.current = onCameraStatusChange;
 
   const [status, setStatus] = useState<
     "loading" | "active" | "denied" | "unavailable" | "error" | "disabled"
@@ -42,8 +48,8 @@ export default function WebcamPreview({
       if (!enabled) {
         setStatus("disabled");
         setErrorMessage("");
-        onStreamReady?.(null);
-        onCameraStatusChange?.("unavailable");
+        onStreamReadyRef.current?.(null);
+        onCameraStatusChangeRef.current?.("unavailable");
         return;
       }
 
@@ -55,7 +61,7 @@ export default function WebcamPreview({
         setErrorMessage(
           "Your browser does not support webcam access. Use a supported browser over HTTPS."
         );
-        onCameraStatusChange?.("unavailable");
+        onCameraStatusChangeRef.current?.("unavailable");
         return;
       }
 
@@ -63,13 +69,37 @@ export default function WebcamPreview({
       setErrorMessage("");
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        let timedOut = false;
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        const cameraRequest = navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
             facingMode,
             width: { ideal: 640 },
             height: { ideal: 480 },
           },
+        });
+        // Some mobile browsers can leave getUserMedia pending even after the
+        // permission prompt was accepted. Do not leave the student on an
+        // endless "Connecting..." screen.
+        void cameraRequest.then((lateStream) => {
+          if (timedOut || !mounted) {
+            lateStream.getTracks().forEach((track) => track.stop());
+          }
+        }).catch(() => undefined);
+        const stream = await Promise.race([
+          cameraRequest,
+          new Promise<never>((_, reject) => {
+            timeoutId = setTimeout(() => {
+              timedOut = true;
+              reject(new DOMException(
+                "The browser did not finish opening the camera. Close other camera apps, reload this page, and try again.",
+                "TimeoutError"
+              ));
+            }, 15000);
+          }),
+        ]).finally(() => {
+          if (timeoutId) clearTimeout(timeoutId);
         });
 
         if (!mounted) {
@@ -84,8 +114,8 @@ export default function WebcamPreview({
         }
 
         setStatus("active");
-        onStreamReady?.(stream);
-        onCameraStatusChange?.("active");
+        onStreamReadyRef.current?.(stream);
+        onCameraStatusChangeRef.current?.("active");
       } catch (error) {
         if (!mounted) {
           return;
@@ -113,13 +143,15 @@ export default function WebcamPreview({
           cameraError.name === "TrackStartError"
         ) {
           message =
-            "The camera is currently being used by another application.";
+            "The camera is currently being used by another application. Close other camera apps and try again.";
+        } else if (cameraError.name === "TimeoutError") {
+          message = cameraError.message;
         }
 
         setStatus(nextStatus);
         setErrorMessage(message);
-        onStreamReady?.(null);
-        onCameraStatusChange?.(nextStatus);
+        onStreamReadyRef.current?.(null);
+        onCameraStatusChangeRef.current?.(nextStatus);
       }
     }
 
@@ -137,14 +169,9 @@ export default function WebcamPreview({
         videoRef.current.srcObject = null;
       }
 
-      onStreamReady?.(null);
+      onStreamReadyRef.current?.(null);
     };
-  }, [
-    enabled,
-    facingMode,
-    onCameraStatusChange,
-    onStreamReady,
-  ]);
+  }, [enabled, facingMode]);
 
   return (
     <section className={`overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm ${compact ? "text-xs" : ""}`}>
