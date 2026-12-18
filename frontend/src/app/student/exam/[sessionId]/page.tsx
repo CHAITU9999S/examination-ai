@@ -244,7 +244,6 @@ export default function StudentExamPage() {
   const [pendingImageFiles, setPendingImageFiles] = useState<Record<number, File>>({});
   const [imageUploading, setImageUploading] = useState(false);
   const [websocketStatus, setWebsocketStatus] = useState("disconnected");
-  const websocketStatusRef = useRef("disconnected");
   const previousWebsocketStatusRef = useRef("disconnected");
   const [prestartStage, setPrestartStage] = useState("face_capture");
   const [faceCaptured, setFaceCaptured] = useState(false);
@@ -637,28 +636,9 @@ export default function StudentExamPage() {
       if (normalizedPaper.status === "in_progress") activePaperLoadedRef.current = true;
       setRemainingSeconds(normalizedPaper.remaining_seconds === null || normalizedPaper.remaining_seconds === undefined ? null : Math.max(0, Number(normalizedPaper.remaining_seconds)));
 
-      const imageQuestions = questions.filter(
-        (question: ExamQuestion) => String(question.question_type).toLowerCase() === "image_upload"
-      );
-      const savedImageQuestionIds = await Promise.all(
-        imageQuestions.map(async (question: ExamQuestion) => {
-          try {
-            const answerResponse = await fetch(
-              `${API_URL}/answers/${sessionId}/${question.id}`,
-              { method: "GET", headers, cache: "no-store" }
-            );
-            if (!answerResponse.ok) return null;
-            const savedAnswer = await answerResponse.json().catch(() => null);
-            return savedAnswer?.image_path ? question.id : null;
-          } catch {
-            return null;
-          }
-        })
-      );
-      setUploadedImageQuestionIds(
-        savedImageQuestionIds.filter((id): id is number => id !== null)
-      );
-
+      // Saved student-uploaded images are restored in one batch by the
+      // answers endpoint during exam initialization. Avoid one extra request
+      // per image-upload question here.
       setCurrentIndex(Math.max(0, Math.min(
         Number(normalizedPaper.current_question_index || 0),
         Math.max(0, questions.length - 1)
@@ -675,41 +655,34 @@ export default function StudentExamPage() {
   useEffect(() => {
     if (!paper) return;
 
+    const currentQuestion = paper.questions[currentIndex];
+    if (!currentQuestion?.question_image_available) {
+      setQuestionImageUrls({});
+      return;
+    }
+
     let cancelled = false;
-    const createdUrls: string[] = [];
+    let createdUrl: string | null = null;
     const token = getExamToken();
-
     if (!token) return;
-
-    const imageQuestions = paper.questions.filter(
-      (question) => question.question_image_available
-    );
-
-    Promise.all(
-      imageQuestions.map(async (question) => {
-        const response = await fetch(
-          `${API_URL}/answers/${sessionId}/questions/${question.id}/image`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-            cache: "no-store",
-          }
-        );
-
-        if (!response.ok) return null;
-
-        const imageBlob = await response.blob();
-        const imageUrl = URL.createObjectURL(imageBlob);
-        createdUrls.push(imageUrl);
-        return [question.id, imageUrl] as const;
-      })
+    fetch(
+      `${API_URL}/answers/${sessionId}/questions/${currentQuestion.id}/image`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      }
     )
-      .then((results) => {
-        if (cancelled) return;
-        const nextUrls: Record<number, string> = {};
-        for (const result of results) {
-          if (result) nextUrls[result[0]] = result[1];
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return URL.createObjectURL(await response.blob());
+      })
+      .then((imageUrl) => {
+        if (cancelled) {
+          if (imageUrl) URL.revokeObjectURL(imageUrl);
+          return;
         }
-        setQuestionImageUrls(nextUrls);
+        createdUrl = imageUrl;
+        setQuestionImageUrls(imageUrl ? { [currentQuestion.id]: imageUrl } : {});
       })
       .catch(() => {
         if (!cancelled) setQuestionImageUrls({});
@@ -717,9 +690,9 @@ export default function StudentExamPage() {
 
     return () => {
       cancelled = true;
-      createdUrls.forEach((url) => URL.revokeObjectURL(url));
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [paper, getExamToken, sessionId]);
+  }, [paper, currentIndex, getExamToken, sessionId]);
 
   const loadRemainingTime = useCallback(async () => {
     const headers = getHeaders();
@@ -786,7 +759,7 @@ export default function StudentExamPage() {
         setPaper((current) => current ? { ...current, status: "in_progress" } : current);
         if (!activePaperLoadedRef.current) {
           activePaperLoadedRef.current = true;
-          void loadPaper();
+          await loadPaper();
         }
       }
       return data.status || null;
@@ -968,7 +941,9 @@ export default function StudentExamPage() {
       setIsPaused(Boolean(data.is_paused));
       setRemainingSeconds(data.remaining_seconds === null || data.remaining_seconds === undefined ? null : Number(data.remaining_seconds));
       setMessage(data.message || (data.is_paused ? "Exam paused." : "Exam resumed."));
-      if (!data.is_paused && currentQuestion) void loadQuestionTimer(currentQuestion.id);
+      if (!data.is_paused && currentQuestion?.question_time_limit_seconds != null) {
+        void loadQuestionTimer(currentQuestion.id);
+      }
     } catch (pauseError) {
       setError(pauseError instanceof Error ? pauseError.message : "Unable to change exam pause state.");
     } finally {
@@ -1308,9 +1283,9 @@ export default function StudentExamPage() {
 
     void initializeExam();
 
-    const timeInterval = setInterval(() => {
-      if (websocketStatusRef.current === "connected") void loadRemainingTime();
-    }, 15000);
+    // The WebSocket heartbeat already returns authoritative remaining time.
+    // Poll only while the pre-start flow is active; never poll the pre-start
+    // endpoint once the examination has begun.
     const prestartInterval = setInterval(() => {
       if (!activePaperLoadedRef.current) void loadPrestartStatus();
     }, 3000);
@@ -1324,14 +1299,13 @@ export default function StudentExamPage() {
 
     return () => {
       cancelled = true;
-      clearInterval(timeInterval);
       clearInterval(prestartInterval);
       clearInterval(tokenRefreshInterval);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       Object.values(saveTimeoutsRef.current).forEach(clearTimeout);
       saveTimeoutsRef.current = {};
     };
-  }, [examTokenKey, loadPaper, loadPrestartStatus, loadRemainingTime, refreshExamAccessToken, router, sessionId]);
+  }, [examTokenKey, loadPaper, loadPrestartStatus, refreshExamAccessToken, router, sessionId]);
 
   useEffect(() => {
     if (remainingSeconds === null || remainingSeconds <= 0 || isPaused || websocketStatus !== "connected") {
@@ -1358,27 +1332,25 @@ export default function StudentExamPage() {
   const currentQuestionId = paper?.questions[currentIndex]?.id ?? null;
 
   useEffect(() => {
-    if (!paper || !examAccessToken || isPaused) return;
+    if (!paper) return;
     const currentQuestion = paper.questions[currentIndex];
-    if (currentQuestion) setVisitedQuestionIds((current) => current.includes(currentQuestion.id) ? current : [...current, currentQuestion.id]);
-    const headers = getHeaders();
-    if (!headers) return;
-    fetch(`${API_URL}/exam-sessions/progress/${sessionId}`, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify({ current_question_index: currentIndex }),
-      cache: "no-store",
-    }).catch(() => {
-      setError("The current question position could not be saved. Your answers remain saved separately.");
-    });
-  }, [currentIndex, paper, examAccessToken, isPaused, getHeaders, sessionId]);
+    if (currentQuestion) {
+      setVisitedQuestionIds((current) =>
+        current.includes(currentQuestion.id) ? current : [...current, currentQuestion.id]
+      );
+    }
+    // Navigation persists the index in handleQuestionNavigation. Do not send
+    // a second progress update from this rendering effect.
+  }, [currentIndex, paper]);
 
   useEffect(() => {
+    const currentQuestion = paper?.questions[currentIndex];
     if (!currentQuestionId || !examAccessToken || isPaused || websocketStatus !== "connected") return;
     setQuestionRemainingSeconds(null);
     setQuestionTimerLocked(false);
+    if (currentQuestion?.question_time_limit_seconds == null) return;
     void loadQuestionTimer(currentQuestionId);
-  }, [currentQuestionId, examAccessToken, isPaused, websocketStatus, loadQuestionTimer]);
+  }, [currentQuestionId, currentIndex, paper, examAccessToken, isPaused, websocketStatus, loadQuestionTimer]);
 
   useEffect(() => {
     if (questionRemainingSeconds === null || questionRemainingSeconds <= 0 || isPaused || websocketStatus !== "connected") return;
@@ -1472,7 +1444,6 @@ export default function StudentExamPage() {
   });
 
   useEffect(() => {
-    websocketStatusRef.current = heartbeat.status;
     setWebsocketStatus(heartbeat.status);
   }, [heartbeat.status]);
 
