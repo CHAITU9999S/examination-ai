@@ -598,7 +598,10 @@ def _delete_exam_and_history(db: Session, exam_id: int) -> None:
     db.query(Exam).filter(Exam.id == exam_id).delete(synchronize_session=False)
 
     # Remove only detached questions that have no remaining use anywhere.
-    candidate_questions = db.query(QuestionBank).filter(
+    candidate_questions = db.query(QuestionBank).options(
+        defer(QuestionBank.question_image_data),
+        defer(QuestionBank.expected_answer_image_data),
+    ).filter(
         QuestionBank.id.in_(question_ids or [-1]),
         QuestionBank.created_by.is_(None),
     ).all()
@@ -665,7 +668,10 @@ def _delete_exams_and_history(db: Session, exam_ids: list[int]) -> None:
         Exam.id.in_(unique_exam_ids)
     ).delete(synchronize_session=False)
 
-    candidate_questions = db.query(QuestionBank).filter(
+    candidate_questions = db.query(QuestionBank).options(
+        defer(QuestionBank.question_image_data),
+        defer(QuestionBank.expected_answer_image_data),
+    ).filter(
         QuestionBank.id.in_(question_ids or {-1}),
         QuestionBank.created_by.is_(None),
     ).all()
@@ -825,7 +831,10 @@ def _delete_account_preserving_history(
                     QuestionCollection.id.in_(collection_ids)
                 ).delete(synchronize_session=False)
 
-            owned_questions = db.query(QuestionBank).filter(
+            owned_questions = db.query(QuestionBank).options(
+                defer(QuestionBank.question_image_data),
+                defer(QuestionBank.expected_answer_image_data),
+            ).filter(
                 QuestionBank.created_by == target.id
             ).all()
             owned_question_ids = {question.id for question in owned_questions}

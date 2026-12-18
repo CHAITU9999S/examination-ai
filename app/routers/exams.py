@@ -1767,7 +1767,10 @@ def delete_exam_question_bank(
 
     # Remove only unused, locally-created snapshots. Resolve every safety
     # dependency in batches instead of querying separately for each question.
-    candidate_questions = db.query(QuestionBank).filter(
+    candidate_questions = db.query(QuestionBank).options(
+            defer(QuestionBank.question_image_data),
+            defer(QuestionBank.expected_answer_image_data),
+        ).filter(
         QuestionBank.id.in_(question_ids or [-1]),
         QuestionBank.created_by == current_user.id,
     ).all()
@@ -3345,7 +3348,10 @@ def delete_exam(
 
         # Remove exam-owned questions only when no other exam, answer,
         # reusable question, or named question bank still uses them.
-        candidate_questions = db.query(QuestionBank).filter(
+        candidate_questions = db.query(QuestionBank).options(
+            defer(QuestionBank.question_image_data),
+            defer(QuestionBank.expected_answer_image_data),
+        ).filter(
             QuestionBank.id.in_(question_ids or [-1]),
             QuestionBank.created_by == exam.created_by,
         ).all()
