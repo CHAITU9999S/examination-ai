@@ -827,20 +827,94 @@ def list_retained_data(
     deleted_users = db.query(User).filter(
         User.is_deleted.is_(True)
     ).order_by(User.deleted_at.desc()).all()
+    deleted_user_ids = {user.id for user in deleted_users}
+    staff_ids = {
+        user.id for user in deleted_users
+        if user.role in {UserRole.ADMIN.value, UserRole.EXAMINER.value}
+    }
+
+    exams = db.query(Exam).filter(
+        Exam.created_by.in_(staff_ids or {-1})
+    ).order_by(Exam.id.desc()).all()
+    exams_by_owner = {}
+    for exam in exams:
+        exams_by_owner.setdefault(exam.created_by, []).append(exam)
+
+    owned_exam_ids = {exam.id for exam in exams}
+    relevant_sessions = db.query(ExamSession, Exam).join(
+        Exam, Exam.id == ExamSession.exam_id
+    ).filter(
+        or_(
+            ExamSession.exam_id.in_(owned_exam_ids or {-1}),
+            ExamSession.student_id.in_(deleted_user_ids or {-1}),
+        )
+    ).order_by(ExamSession.id.desc()).all()
+    session_ids = [session.id for session, _ in relevant_sessions]
+    results_by_session = {
+        result.session_id: result
+        for result in db.query(Result).filter(
+            Result.session_id.in_(session_ids or [-1])
+        ).all()
+    }
+    completed_session_ids = {
+        session.id for session, _ in relevant_sessions
+        if (
+            session.status in {"submitted", "auto_submitted", "expired", "completed"}
+            or session.submitted_at is not None
+            or session.id in results_by_session
+        )
+    }
+    completed_counts_by_exam = {}
+    student_sessions_by_owner = {}
+    for session, exam in relevant_sessions:
+        if session.id not in completed_session_ids:
+            continue
+        if exam.id in owned_exam_ids:
+            completed_counts_by_exam[exam.id] = completed_counts_by_exam.get(exam.id, 0) + 1
+        if session.student_id in deleted_user_ids:
+            student_sessions_by_owner.setdefault(session.student_id, []).append((session, exam))
+
+    retained_questions = db.query(QuestionBank).filter(
+        QuestionBank.created_by.in_(staff_ids or {-1})
+    ).order_by(QuestionBank.id.desc()).all()
+    questions_by_owner = {}
+    for question in retained_questions:
+        questions_by_owner.setdefault(question.created_by, []).append(question)
+
+    activity_rows = db.query(AdminActivityLog).filter(
+        or_(
+            AdminActivityLog.actor_user_id.in_(deleted_user_ids or {-1}),
+            AdminActivityLog.target_user_id.in_(deleted_user_ids or {-1}),
+        )
+    ).order_by(AdminActivityLog.id.desc()).all()
+    activity_by_owner = {}
+    for activity in activity_rows:
+        for owner_id in (activity.actor_user_id, activity.target_user_id):
+            if owner_id in deleted_user_ids:
+                activity_by_owner.setdefault(owner_id, []).append(activity)
+
+    revision_specs = (
+        (ExamConfigurationRevision, "exam_configuration_revision", "Examination configuration history", "changed_by"),
+        (ExamQuestionMarksRevision, "exam_question_marks_revision", "Question-paper marks history", "changed_by"),
+        (AnswerMarkRevision, "answer_mark_revision", "Answer grading history", "revised_by"),
+    )
+    revisions_by_owner = {}
+    for revision_model, kind, label, owner_field in revision_specs:
+        owner_column = getattr(revision_model, owner_field)
+        revisions = db.query(revision_model).filter(
+            owner_column.in_(deleted_user_ids or {-1})
+        ).all()
+        for revision in revisions:
+            revisions_by_owner.setdefault(
+                (revision_model, getattr(revision, owner_field)), []
+            ).append((revision, kind, label))
+
     items = []
     seen_activity_ids = set()
-
     for deleted_user in deleted_users:
         if deleted_user.role in {UserRole.ADMIN.value, UserRole.EXAMINER.value}:
-            exams = db.query(Exam).filter(
-                Exam.created_by == deleted_user.id
-            ).order_by(Exam.id.desc()).all()
-            for exam in exams:
-                completed_count = sum(
-                    1 for session in db.query(ExamSession).filter(
-                        ExamSession.exam_id == exam.id
-                    ).all() if _session_is_completed(db, session)
-                )
+            for exam in exams_by_owner.get(deleted_user.id, []):
+                completed_count = completed_counts_by_exam.get(exam.id, 0)
                 if completed_count:
                     items.append({
                         "kind": "completed_exam",
@@ -852,28 +926,19 @@ def list_retained_data(
                         "description": f"{completed_count} completed student attempt(s)",
                     })
 
-        sessions = db.query(ExamSession, Exam).join(
-            Exam, Exam.id == ExamSession.exam_id
-        ).filter(
-            ExamSession.student_id == deleted_user.id
-        ).order_by(ExamSession.id.desc()).all()
-        for session, exam in sessions:
-            if _session_is_completed(db, session):
-                items.append({
-                    "kind": "completed_submission",
-                    "id": session.id,
-                    "title": exam.title,
-                    "owner_id": deleted_user.id,
-                    "owner_name": deleted_user.full_name,
-                    "owner_role": deleted_user.role,
-                    "description": f"Completed student submission (session #{session.id})",
-                })
+        for session, exam in student_sessions_by_owner.get(deleted_user.id, []):
+            items.append({
+                "kind": "completed_submission",
+                "id": session.id,
+                "title": exam.title,
+                "owner_id": deleted_user.id,
+                "owner_name": deleted_user.full_name,
+                "owner_role": deleted_user.role,
+                "description": f"Completed student submission (session #{session.id})",
+            })
 
         if deleted_user.role in {UserRole.ADMIN.value, UserRole.EXAMINER.value}:
-            retained_questions = db.query(QuestionBank).filter(
-                QuestionBank.created_by == deleted_user.id
-            ).order_by(QuestionBank.id.desc()).all()
-            for question in retained_questions:
+            for question in questions_by_owner.get(deleted_user.id, []):
                 items.append({
                     "kind": "retained_question",
                     "id": question.id,
@@ -884,13 +949,7 @@ def list_retained_data(
                     "description": "Question retained because examination or answer records still reference it. It can be deleted after those references are removed.",
                 })
 
-        activity_rows = db.query(AdminActivityLog).filter(
-            or_(
-                AdminActivityLog.actor_user_id == deleted_user.id,
-                AdminActivityLog.target_user_id == deleted_user.id,
-            )
-        ).order_by(AdminActivityLog.id.desc()).all()
-        for activity in activity_rows:
+        for activity in activity_by_owner.get(deleted_user.id, []):
             if activity.id in seen_activity_ids:
                 continue
             seen_activity_ids.add(activity.id)
@@ -904,21 +963,14 @@ def list_retained_data(
                 "description": "Audit entry linked to this deleted account",
             })
 
-        for revision_model, kind, label in (
-            (ExamConfigurationRevision, "exam_configuration_revision", "Examination configuration history"),
-            (ExamQuestionMarksRevision, "exam_question_marks_revision", "Question-paper marks history"),
-            (AnswerMarkRevision, "answer_mark_revision", "Answer grading history"),
-        ):
-            revisions = db.query(revision_model).filter(
-                revision_model.changed_by == deleted_user.id
-                if revision_model is not AnswerMarkRevision
-                else revision_model.revised_by == deleted_user.id
-            ).all()
-            for revision in revisions:
+        for revision_model, kind, label, owner_field in revision_specs:
+            for revision, revision_kind, revision_label in revisions_by_owner.get(
+                (revision_model, deleted_user.id), []
+            ):
                 items.append({
-                    "kind": kind,
+                    "kind": revision_kind,
                     "id": revision.id,
-                    "title": label,
+                    "title": revision_label,
                     "owner_id": deleted_user.id,
                     "owner_name": deleted_user.full_name,
                     "owner_role": deleted_user.role,
