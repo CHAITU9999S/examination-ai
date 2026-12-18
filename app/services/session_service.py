@@ -568,13 +568,20 @@ def generate_session_question_ids(
             selection[0] for selection in previous_selections
             if isinstance(selection[0], list) and len(selection[0]) == question_count
         ]
+        used_papers = {frozenset(paper) for paper in previous_paper_lists}
+        cache = None
     else:
-        previous_paper_lists = [
-            selection for selection in generation_context["previous_selections"]
-            if isinstance(selection, list) and len(selection) == question_count
-        ]
-        previous_selections = [(selection,) for selection in generation_context["previous_selections"]]
-    used_papers = {frozenset(paper) for paper in previous_paper_lists}
+        cache = generation_context.get("_paper_selection_cache")
+        if cache is None:
+            previous_paper_lists = [
+                selection for selection in generation_context["previous_selections"]
+                if isinstance(selection, list) and len(selection) == question_count
+            ]
+            used_papers = {frozenset(paper) for paper in previous_paper_lists}
+        else:
+            previous_paper_lists = cache["previous_paper_lists"]
+            used_papers = cache["used_papers"]
+        previous_selections = []
 
     # Cache paper-comparison structures across all students in one bulk
     # assignment. This avoids repeatedly scanning every earlier paper for
@@ -602,7 +609,10 @@ def generate_session_question_ids(
                 "optional_index": optional_index,
                 "previous_optional_masks": previous_optional_masks,
                 "usage_counts": usage_counts_cache,
+                "usage_histogram": {},
             }
+            for usage_count in usage_counts_cache.values():
+                cache["usage_histogram"][usage_count] = cache["usage_histogram"].get(usage_count, 0) + 1
             generation_context["_paper_selection_cache"] = cache
         previous_paper_lists = cache["previous_paper_lists"]
         used_papers = cache["used_papers"]
@@ -704,13 +714,20 @@ def generate_session_question_ids(
     else:
         # Balance question exposure across students. Mandatory questions are
         # excluded because they intentionally appear in every paper.
-        usage_counts = {question_id: 0 for question_id in optional_question_ids}
-        for selection, in previous_selections:
-            if not isinstance(selection, list):
-                continue
-            for question_id in set(selection):
-                if question_id in usage_counts:
-                    usage_counts[question_id] += 1
+        if generation_context is not None:
+            usage_counts = cache["usage_counts"]
+            usage_histogram = cache["usage_histogram"]
+        else:
+            usage_counts = {question_id: 0 for question_id in optional_question_ids}
+            for selection, in previous_selections:
+                if not isinstance(selection, list):
+                    continue
+                for question_id in set(selection):
+                    if question_id in usage_counts:
+                        usage_counts[question_id] += 1
+            usage_histogram = {}
+            for usage_count in usage_counts.values():
+                usage_histogram[usage_count] = usage_histogram.get(usage_count, 0) + 1
 
         # Sample many valid, non-identical papers. The best exposure profile
         # minimizes the most-used question counts first; randomized candidate
@@ -727,9 +744,6 @@ def generate_session_question_ids(
         # finite set of possible papers during validation or student start.
         attempt_limit = min(10000, max(64, candidate_limit * 20))
         sampled_papers = set()
-        previous_optional_sets = [
-            set(paper) - mandatory_ids for paper in previous_paper_lists
-        ]
 
         for seed_salt in range(attempt_limit if candidate_limit else 0):
             candidate = build_candidate(seed_salt)
@@ -760,12 +774,17 @@ def generate_session_question_ids(
             )
 
             candidate_optional_ids = [question_id for question_id in candidate if question_id in usage_counts]
-            projected_counts = dict(
-                cache["usage_counts"] if generation_context is not None else usage_counts
-            )
+            projected_histogram = dict(usage_histogram)
             for question_id in candidate_optional_ids:
-                projected_counts[question_id] += 1
-            exposure_score = tuple(sorted(projected_counts.values(), reverse=True))
+                previous_count = usage_counts[question_id]
+                projected_histogram[previous_count] -= 1
+                if projected_histogram[previous_count] == 0:
+                    del projected_histogram[previous_count]
+                projected_histogram[previous_count + 1] = projected_histogram.get(previous_count + 1, 0) + 1
+            exposure_score = tuple(
+                (count, projected_histogram[count])
+                for count in sorted(projected_histogram, reverse=True)
+            )
 
             # Maximise the minimum dissimilarity against every previous paper
             # first, then vary positions, then balance question exposure.
@@ -883,7 +902,12 @@ def generate_session_question_ids(
                 optional_position = cache["optional_index"].get(question_id)
                 if optional_position is not None:
                     optional_mask |= 1 << optional_position
-                    cache["usage_counts"][question_id] += 1
+                    previous_count = cache["usage_counts"][question_id]
+                    cache["usage_histogram"][previous_count] -= 1
+                    if cache["usage_histogram"][previous_count] == 0:
+                        del cache["usage_histogram"][previous_count]
+                    cache["usage_counts"][question_id] = previous_count + 1
+                    cache["usage_histogram"][previous_count + 1] = cache["usage_histogram"].get(previous_count + 1, 0) + 1
             cache["previous_optional_masks"].append(optional_mask)
 
     return selected_ids
