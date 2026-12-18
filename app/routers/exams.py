@@ -3322,7 +3322,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
     return {
         "assigned_student_count": len(student_ids),
         "papers_pre_generated": len(existing_records) + len(generated),
-        "distinct_papers_proven": len(final_signatures),
+        "distinct_papers_proven": len(final_question_sets),
         "marks_fallback_used": fallback_marks_used,
     }
 
