@@ -330,3 +330,38 @@ def test_semantic_duplicate_review_compares_generated_questions_with_existing_po
     )
 
     assert [item["question_text"] for item in result] == ["What is a foreign key?"]
+
+
+def test_question_generation_prompt_enforces_question_bank_relevance_and_source_grounding(monkeypatch):
+    captured = []
+
+    class Completions:
+        @staticmethod
+        def create(**kwargs):
+            captured.append(kwargs["messages"][-1]["content"])
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({"questions": []})))],
+            )
+
+    monkeypatch.setattr(ai_question_generation, "get_ai_api_key", lambda **kwargs: "test-key")
+    monkeypatch.setattr(ai_question_generation, "get_ai_model", lambda name: "test-model")
+    monkeypatch.setattr(
+        ai_question_generation,
+        "create_ai_client",
+        lambda **kwargs: SimpleNamespace(chat=SimpleNamespace(completions=Completions())),
+    )
+
+    ai_question_generation.generate_exam_questions_from_text(
+        _exam(),
+        "Chapter 1: Cells. A cell is the basic unit of life. Chapter 2: Tissues. "
+        "A tissue is a group of similar cells performing a function.",
+    )
+
+    generation_prompts = [prompt for prompt in captured if "Target reusable question pool:" in prompt]
+    assert generation_prompts
+    prompt = generation_prompts[0]
+    assert "selected PDF Question Bank material only" in prompt
+    assert "authoritative syllabus and question-bank source" in prompt
+    assert "Do not use outside knowledge" in prompt
+    assert "Distribute questions across the distinct examinable topics" in prompt
+    assert "leave that group short" in prompt
