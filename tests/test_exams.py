@@ -3331,7 +3331,7 @@ def test_missed_unpublished_start_can_be_rescheduled_before_publication(client, 
     assert published.status_code == 200
 
 
-def test_published_exam_start_is_locked_but_end_can_change_before_schedule_end(client, db_session):
+def test_published_exam_schedule_cannot_change_without_unpublishing(client, db_session):
     creator = create_user(db_session, "examiner", "published_schedule_lock_owner@test.com")
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     start = now - timedelta(minutes=5)
@@ -3345,23 +3345,24 @@ def test_published_exam_start_is_locked_but_end_can_change_before_schedule_end(c
     db_session.commit()
 
     extended_end = datetime.now(timezone.utc) + timedelta(hours=1)
-    allowed = client.patch(
+    blocked_end_change = client.patch(
         f"/exams/{exam.id}/schedule",
         json={"start_time": start.replace(tzinfo=timezone.utc).isoformat(), "end_time": extended_end.isoformat()},
         headers=get_auth_headers(creator),
     )
-    assert allowed.status_code == 200
+    assert blocked_end_change.status_code == 409
+    assert "unpublish" in blocked_end_change.json()["detail"].casefold()
     db_session.refresh(exam)
     assert exam.start_time == start
-    assert exam.end_time.replace(tzinfo=timezone.utc) == extended_end.replace(microsecond=0) or abs((exam.end_time.replace(tzinfo=timezone.utc)-extended_end).total_seconds()) < 1
+    assert exam.end_time == end
 
     changed_start = datetime.now(timezone.utc) + timedelta(hours=2)
-    blocked = client.patch(
+    blocked_start_change = client.patch(
         f"/exams/{exam.id}/schedule",
         json={"start_time": changed_start.isoformat(), "end_time": (changed_start + timedelta(hours=1)).isoformat()},
         headers=get_auth_headers(creator),
     )
-    assert blocked.status_code == 409
+    assert blocked_start_change.status_code == 409
 
 
 def test_unpublished_exam_can_be_unpublished_before_start_and_republished(client, db_session):
