@@ -1317,6 +1317,47 @@ def test_randomized_papers_may_overlap_but_must_not_be_identical(db_session):
     assert any(set(papers[0]).intersection(paper) for paper in papers[1:])
 
 
+def test_randomized_papers_allow_high_overlap_when_question_sets_are_distinct(db_session):
+    exam = Exam(
+        title="High Overlap Distinct Papers",
+        subject="General Knowledge",
+        duration_minutes=30,
+        total_questions=3,
+        randomize_questions=True,
+        selection_rules={"group_counts": {"easy|MCQ": 3}},
+        created_by=None,
+    )
+    db_session.add(exam)
+    db_session.flush()
+    questions = [
+        QuestionBank(
+            question_text=f"High overlap question {index}",
+            question_type="MCQ",
+            subject="General Knowledge",
+            difficulty="easy",
+            marks=1,
+            negative_marks=0,
+        )
+        for index in range(4)
+    ]
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    papers = []
+    for index in range(2):
+        student = create_student(db_session, email=f"high-overlap-paper-{index}@test.com")
+        session = create_active_session(db_session, exam, student)
+        papers.append(get_or_create_session_question_ids(session, exam, db_session))
+
+    assert len({frozenset(paper) for paper in papers}) == 2
+    assert len(set(papers[0]).intersection(papers[1])) == 2
+
+
 def test_randomized_exam_rejects_an_identical_paper_when_all_combinations_are_used(db_session):
     exam = Exam(
         title="Exhausted Unique Papers",
