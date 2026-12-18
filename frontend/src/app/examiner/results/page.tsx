@@ -120,6 +120,7 @@ export default function ExaminerResultsPage() {
   const [resultsScope, setResultsScope] = useState<"student" | "exam">("student");
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const [selectedExamId, setSelectedExamId] = useState("");
+  const staticResultsContextRef = useRef<{ role: "admin" | "examiner"; userId: number; exams: OwnedExam[] } | null>(null);
 
   const loadSessions = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -132,31 +133,40 @@ export default function ExaminerResultsPage() {
 
     try {
       const headers = { Authorization: `Bearer ${token}` };
+      const cachedContext = staticResultsContextRef.current;
       const [sessionsResponse, historyResponse, profileResponse, examsResponse] = await Promise.all([
         fetch(`${API_URL}/grading/sessions`, { headers, cache: "no-store" }),
         fetch(`${API_URL}/results/staff/history`, { headers, cache: "no-store" }),
-        fetch(`${API_URL}/users/me`, { headers, cache: "no-store" }),
-        fetch(`${API_URL}/exams`, { headers, cache: "no-store" }),
+        ...(cachedContext ? [] : [
+          fetch(`${API_URL}/users/me`, { headers, cache: "no-store" }),
+          fetch(`${API_URL}/exams`, { headers, cache: "no-store" }),
+        ]),
       ]);
-      if ([sessionsResponse, historyResponse, profileResponse, examsResponse].some((response) => response.status === 401 || response.status === 403)) {
+      if ([sessionsResponse, historyResponse, profileResponse, examsResponse].some((response) => response && (response.status === 401 || response.status === 403))) {
         router.replace("/login");
         return;
       }
       const [sessionData, historyData, profile, examsData] = await Promise.all([
         sessionsResponse.json().catch(() => ({})),
         historyResponse.json().catch(() => ({})),
-        profileResponse.json().catch(() => ({})),
-        examsResponse.json().catch(() => []),
+        cachedContext ? Promise.resolve(null) : profileResponse.json().catch(() => ({})),
+        cachedContext ? Promise.resolve(null) : examsResponse.json().catch(() => []),
       ]);
-      if (!sessionsResponse.ok || !historyResponse.ok || !profileResponse.ok || !examsResponse.ok) {
+      if (!sessionsResponse.ok || !historyResponse.ok || (!cachedContext && (!profileResponse.ok || !examsResponse.ok))) {
         throw new Error("Unable to load examination result history.");
       }
-      setStaffRole(profile.role === "admin" ? "admin" : "examiner");
-      const exams = Array.isArray(examsData) ? examsData : Array.isArray(examsData?.exams) ? examsData.exams : [];
-      const scopedExams = profile.role === "admin" ? exams : exams.filter((exam: OwnedExam) => Number(exam.created_by) === Number(profile.id));
+      let context = cachedContext;
+      if (!context) {
+        const role = profile.role === "admin" ? "admin" : "examiner";
+        const exams = Array.isArray(examsData) ? examsData : Array.isArray(examsData?.exams) ? examsData.exams : [];
+        context = { role, userId: Number(profile.id), exams };
+        staticResultsContextRef.current = context;
+        setStaffRole(role);
+      }
+      const scopedExams = context.role === "admin" ? context.exams : context.exams.filter((exam: OwnedExam) => Number(exam.created_by) === context.userId);
       const scopedExamIds = new Set(scopedExams.map((exam: OwnedExam) => Number(exam.id)));
-      const scopedSessions = (Array.isArray(sessionData.sessions) ? sessionData.sessions : []).filter((session: ReviewSession) => profile.role === "admin" || scopedExamIds.has(Number(session.exam_id)));
-      const scopedHistory = (Array.isArray(historyData.results) ? historyData.results : []).filter((item: HistoricalResult) => profile.role === "admin" || scopedExamIds.has(Number(item.exam_id)));
+      const scopedSessions = (Array.isArray(sessionData.sessions) ? sessionData.sessions : []).filter((session: ReviewSession) => context.role === "admin" || scopedExamIds.has(Number(session.exam_id)));
+      const scopedHistory = (Array.isArray(historyData.results) ? historyData.results : []).filter((item: HistoricalResult) => context.role === "admin" || scopedExamIds.has(Number(item.exam_id)));
       setSessions(scopedSessions);
       setOwnedExams(scopedExams);
       setHistory(scopedHistory);
