@@ -3783,3 +3783,114 @@ def test_published_exam_blocks_assignment_and_schedule_edits(client, db_session)
     assert "unpublish" in assignment.json()["detail"].casefold()
     assert schedule.status_code == 409
     assert "unpublish" in schedule.json()["detail"].casefold()
+
+
+def test_marks_fallback_creates_distinct_question_sets_before_varying_marks(client, db_session):
+    creator = create_user(db_session, "examiner", "fallback_distinct_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"fallback_distinct_student_{index}@test.com")
+        for index in range(2)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Distinct Papers With Marks Fallback", subject="Science", duration_minutes=30,
+        total_questions=2, total_marks=6, randomize_questions=True,
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Fallback distinct question {index}",
+            question_type="short_answer", subject="Science", difficulty="medium",
+            marks=4, created_by=creator.id,
+        )
+        for index in range(3)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    for student in students:
+        db_session.add(ExamAssignment(
+            exam_id=exam.id, student_id=student.id,
+            assigned_by=creator.id, is_active=True,
+        ))
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert validation.status_code == 200
+    payload = validation.json()
+    assert payload["valid"] is True, payload
+    assert payload["marks_fallback_used"] is True
+    sessions = db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+    ).all()
+    assert len(sessions) == 2
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 2
+    assert all(sum(session.question_marks_snapshot.values()) == 6 for session in sessions)
+
+
+def test_revalidation_never_rewrites_marks_for_a_started_student_attempt(client, db_session):
+    creator = create_user(db_session, "examiner", "started_snapshot_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"started_snapshot_student_{index}@test.com")
+        for index in range(2)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Preserve Started Paper Marks", subject="Science", duration_minutes=30,
+        total_questions=2, total_marks=6, randomize_questions=True,
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Started snapshot question {index}",
+            question_type="short_answer", subject="Science", difficulty="medium",
+            marks=4, created_by=creator.id,
+        )
+        for index in range(3)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    for student in students:
+        db_session.add(ExamAssignment(
+            exam_id=exam.id, student_id=student.id,
+            assigned_by=creator.id, is_active=True,
+        ))
+    original_paper = [questions[0].id, questions[1].id]
+    original_snapshot = {str(questions[0].id): 2.5, str(questions[1].id): 3.5}
+    db_session.add(ExamSession(
+        exam_id=exam.id,
+        student_id=students[0].id,
+        status="in_progress",
+        started_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        selected_question_ids=original_paper,
+        question_marks_snapshot=original_snapshot,
+        visited_question_ids=[],
+    ))
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True, validation.json()
+    started = db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.student_id == students[0].id,
+    ).one()
+    assert started.selected_question_ids == original_paper
+    assert started.question_marks_snapshot == original_snapshot
+    other = db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.student_id == students[1].id,
+    ).one()
+    assert frozenset(other.selected_question_ids) != frozenset(original_paper)
+    assert sum(other.question_marks_snapshot.values()) == 6
