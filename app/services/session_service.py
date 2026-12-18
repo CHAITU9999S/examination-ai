@@ -853,8 +853,6 @@ def generate_session_question_ids(
             for optional_combo in itertools.combinations(combination_order, remaining_count):
                 if not combination_matches_distribution(optional_combo):
                     continue
-                if not combination_matches_timers(optional_combo):
-                    continue
                 combo_key = frozenset(tuple(mandatory_ids) + tuple(optional_combo))
                 if combo_key in used_papers:
                     continue
@@ -935,7 +933,7 @@ def generate_session_question_ids(
                     "No marks fallback was applied because question-combination capacity has not been exhausted."
                 )
             raise ValueError(
-                "The assigned question pool has no unused valid distinct question combination for this student. "
+                "The assigned question pool cannot create a different question paper for every student because no unused valid question combination remains. "
                 "Changing marks cannot make an identical question set into a different paper."
             )
         selected_ids = build_candidate(10000)
