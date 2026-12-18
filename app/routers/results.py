@@ -745,7 +745,7 @@ def get_admin_student_assigned_paper(
             "question_text": question.question_text,
             "question_type": getattr(question.question_type, "value", question.question_type),
             "difficulty": question.difficulty,
-            "maximum_marks": get_question_maximum_marks(exam, question),
+            "maximum_marks": get_question_maximum_marks(exam, question, session=session),
             "negative_marks": float(question.negative_marks or 0),
             "awarded_marks": float(answer.awarded_marks) if answer is not None and answer.awarded_marks is not None else None,
             "ai_suggested_marks": float(answer.ai_suggested_marks) if answer is not None and answer.ai_suggested_marks is not None else None,

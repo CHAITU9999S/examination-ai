@@ -3672,3 +3672,75 @@ def test_general_configuration_save_without_schedule_fields_preserves_saved_sche
     assert exam.title == "Updated Configuration Only"
     assert exam.start_time == original_start
     assert exam.end_time == original_end
+
+
+def test_published_exam_must_be_unpublished_before_question_bank_changes(client, db_session):
+    creator = create_user(db_session, "examiner", "published_bank_lock_creator@test.com")
+    exam = Exam(
+        title="Published Question Bank Lock",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        randomize_questions=True,
+        start_time=(datetime.now(timezone.utc) + timedelta(days=1)).replace(tzinfo=None),
+        end_time=(datetime.now(timezone.utc) + timedelta(days=1, hours=1)).replace(tzinfo=None),
+        published_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    db_session.add(exam)
+    db_session.commit()
+
+    response = client.delete(
+        f"/exams/{exam.id}/question-bank",
+        headers=get_auth_headers(creator),
+    )
+
+    assert response.status_code == 409
+    assert "unpublish" in response.json()["detail"].casefold()
+
+
+def test_exam_summary_uses_the_saved_per_student_fallback_marks(db_session):
+    from app.routers.exam_sessions import _build_exam_summary
+
+    creator = create_user(db_session, "examiner", "paper_summary_marks_creator@test.com")
+    student = create_user(db_session, "student", "paper_summary_marks_student@test.com")
+    exam = Exam(
+        title="Per Student Mark Summary",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=2,
+        total_marks=6,
+        randomize_questions=True,
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Summary fallback question {index}",
+            question_type="short_answer",
+            subject="Science",
+            difficulty="medium",
+            marks=4,
+            created_by=creator.id,
+        )
+        for index in range(2)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    session = ExamSession(
+        exam_id=exam.id,
+        student_id=student.id,
+        status="not_started",
+        selected_question_ids=[question.id for question in questions],
+        question_marks_snapshot={str(question.id): 3 for question in questions},
+        visited_question_ids=[],
+    )
+    db_session.add(session)
+    db_session.commit()
+
+    summary = _build_exam_summary(session, exam, db_session)
+
+    assert summary["maximum_marks"] == 6
+    assert all(
+        item["positive_marks_per_question"] == 3
+        for item in summary["marking_scheme"]
+    )

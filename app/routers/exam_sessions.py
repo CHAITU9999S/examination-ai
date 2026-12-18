@@ -399,7 +399,7 @@ def _build_exam_summary(session: ExamSession, exam: Exam, db: Session) -> dict:
     for question in questions:
         question_type = getattr(question.question_type, "value", question.question_type)
         breakdown[question_type] = breakdown.get(question_type, 0) + 1
-        question_maximum = get_question_maximum_marks(exam, question)
+        question_maximum = get_question_maximum_marks(exam, question, session=session)
         maximum_marks += question_maximum
         negative_per_question = abs(float(question.negative_marks or 0)) if exam.negative_marking else 0.0
         negative_marks += negative_per_question

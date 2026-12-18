@@ -128,6 +128,11 @@ def _ai_review_configuration_solution(exam, questions, changes):
 
 def _ensure_exam_bank_not_started(exam: Exam, db: Session, invalidate_unstarted: bool = False) -> None:
     """Prevent changes after a published start or an actual student session start."""
+    if exam.published_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Unpublish the examination before editing its question bank or paper configuration.",
+        )
     scheduled_start = normalize_to_naive_utc(exam.start_time)
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     if scheduled_start is not None and now_utc >= scheduled_start:
