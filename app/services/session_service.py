@@ -712,6 +712,15 @@ def generate_session_question_ids(
         selected_ids = build_candidate(0)
     elif remaining_count == 0:
         selected_ids = build_candidate(0)
+    elif (
+        exam.total_marks is not None
+        and remaining_group_counts is None
+        and (remaining_difficulty_counts is not None or remaining_type_counts is not None)
+    ):
+        # The exact-mark subset solver does not solve independent difficulty
+        # and type margins. Defer this case to the constrained combination
+        # search below so configured distributions are never silently ignored.
+        selected_ids = None
     else:
         # Balance question exposure across students. Mandatory questions are
         # excluded because they intentionally appear in every paper.

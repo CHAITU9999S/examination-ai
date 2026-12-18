@@ -3894,3 +3894,97 @@ def test_revalidation_never_rewrites_marks_for_a_started_student_attempt(client,
     ).one()
     assert frozenset(other.selected_question_ids) != frozenset(original_paper)
     assert sum(other.question_marks_snapshot.values()) == 6
+
+
+def test_total_marks_generation_respects_independent_type_and_difficulty_counts(client, db_session):
+    creator = create_user(db_session, "examiner", "margins_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"margins_student_{index}@test.com")
+        for index in range(2)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Exact Marks With Type And Difficulty Margins",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=2,
+        total_marks=4,
+        randomize_questions=True,
+        selection_rules={
+            "difficulty_counts": {"easy": 1, "medium": 1},
+            "question_type_counts": {"MCQ": 1, "short_answer": 1},
+        },
+        start_time=start.replace(tzinfo=None),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text="Easy MCQ",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="easy",
+            marks=2,
+            created_by=creator.id,
+        ),
+        QuestionBank(
+            question_text="Easy short answer",
+            question_type="short_answer",
+            subject="Science",
+            difficulty="easy",
+            marks=2,
+            created_by=creator.id,
+        ),
+        QuestionBank(
+            question_text="Medium MCQ",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="medium",
+            marks=2,
+            created_by=creator.id,
+        ),
+        QuestionBank(
+            question_text="Medium short answer",
+            question_type="short_answer",
+            subject="Science",
+            difficulty="medium",
+            marks=2,
+            created_by=creator.id,
+        ),
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(
+            exam_id=exam.id,
+            question_id=question.id,
+            question_order=index,
+        ))
+    for student in students:
+        db_session.add(ExamAssignment(
+            exam_id=exam.id,
+            student_id=student.id,
+            assigned_by=creator.id,
+            is_active=True,
+        ))
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True, validation.json()
+    sessions = db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+    ).all()
+    assert len(sessions) == 2
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 2
+    question_by_id = {question.id: question for question in questions}
+    for session in sessions:
+        selected = [question_by_id[question_id] for question_id in session.selected_question_ids]
+        assert sum(question.difficulty == "easy" for question in selected) == 1
+        assert sum(question.difficulty == "medium" for question in selected) == 1
+        assert sum(getattr(question.question_type, "value", question.question_type) == "MCQ" for question in selected) == 1
+        assert sum(getattr(question.question_type, "value", question.question_type) == "short_answer" for question in selected) == 1
+        assert sum(session.question_marks_snapshot.values()) == 4
