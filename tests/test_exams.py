@@ -5,6 +5,16 @@ from app.models import User, Exam, ExamAssignment, ExamQuestion, ExamSession, Qu
 from app.question_bank_models import QuestionCollection, QuestionCollectionItem
 
 
+def validate_exam_before_publish(client, exam_id, creator):
+    response = client.get(
+        f"/exams/{exam_id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert response.status_code == 200
+    assert response.json()["valid"] is True
+    return response.json()
+
+
 def create_user(db, role, email):
     user = User(
         full_name=f"Test {role.title()}",
@@ -1877,6 +1887,7 @@ def test_exam_creator_can_publish_and_publication_time_is_returned(client, db_se
     ))
     db_session.commit()
 
+    validate_exam_before_publish(client, exam.id, creator)
     response = client.post(
         f"/exams/{exam.id}/publish",
         headers=get_auth_headers(creator),
@@ -1889,6 +1900,143 @@ def test_exam_creator_can_publish_and_publication_time_is_returned(client, db_se
     listing = client.get("/exams/", headers=get_auth_headers(creator))
     listed_exam = next(item for item in listing.json() if item["id"] == exam.id)
     assert listed_exam["published_at"] == response.json()["published_at"]
+
+
+def test_validation_pre_generates_a_unique_saved_paper_for_each_assigned_student(client, db_session):
+    creator = create_user(db_session, "examiner", "prepaper_creator@test.com")
+    students = [
+        create_user(db_session, "student", "prepaper_student_one@test.com"),
+        create_user(db_session, "student", "prepaper_student_two@test.com"),
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Pre-generated Student Papers", subject="Science", duration_minutes=30,
+        total_questions=1, randomize_questions=True,
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(question_text=f"Question {index}", question_type="MCQ", subject="Science", difficulty="easy", marks=1, created_by=creator.id)
+        for index in range(2)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    for student in students:
+        db_session.add(ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True))
+    db_session.commit()
+
+    validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True
+    assert validation.json()["assigned_student_count"] == 2
+    assert validation.json()["papers_pre_generated"] == 2
+    sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
+    assert len(sessions) == 2
+    assert all(session.selected_question_ids and len(session.selected_question_ids) == 1 for session in sessions)
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 2
+
+    published = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
+    assert published.status_code == 200
+
+
+def test_publication_requires_revalidation_after_question_content_changes(client, db_session):
+    creator = create_user(db_session, "examiner", "paper_revalidation_creator@test.com")
+    student = create_user(db_session, "student", "paper_revalidation_student@test.com")
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Revalidate Changed Question", subject="Science", duration_minutes=30,
+        total_questions=1, randomize_questions=True,
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="Original validation question", question_type="MCQ", subject="Science",
+        difficulty="easy", marks=1, created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1),
+        ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True),
+    ])
+    db_session.commit()
+
+    validate_exam_before_publish(client, exam.id, creator)
+    question.question_text = "Changed after validation"
+    db_session.commit()
+
+    publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
+    assert publish.status_code == 409
+    assert "Validate the examination paper" in publish.json()["detail"]
+
+
+def test_marks_fallback_keeps_each_student_paper_at_the_configured_total(client, db_session):
+    creator = create_user(db_session, "examiner", "paper_marks_fallback_creator@test.com")
+    student = create_user(db_session, "student", "paper_marks_fallback_student@test.com")
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Per Student Marks Fallback", subject="Science", duration_minutes=30,
+        total_questions=2, total_marks=6, randomize_questions=True,
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(question_text=f"Written question {index}", question_type="short_answer", subject="Science", difficulty="medium", marks=4, created_by=creator.id)
+        for index in range(2)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    db_session.add(ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True))
+    db_session.commit()
+
+    validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True
+    session = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id, ExamSession.student_id == student.id).one()
+    assert session.question_marks_snapshot is not None
+    assert sum(session.question_marks_snapshot.values()) == 6
+    assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
+
+
+def test_validation_blocks_publication_when_distinct_papers_are_insufficient(client, db_session):
+    creator = create_user(db_session, "examiner", "paper_capacity_creator@test.com")
+    students = [
+        create_user(db_session, "student", "paper_capacity_one@test.com"),
+        create_user(db_session, "student", "paper_capacity_two@test.com"),
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Insufficient Distinct Papers", subject="Science", duration_minutes=30,
+        total_questions=2, randomize_questions=True,
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(question_text=f"Fixed question {index}", question_type="MCQ", subject="Science", difficulty="easy", marks=1, created_by=creator.id)
+        for index in range(2)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    for student in students:
+        db_session.add(ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True))
+    db_session.commit()
+
+    validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is False
+    assert "Only 1 valid distinct paper(s)" in validation.json()["generation_error"]
+    assert validation.json()["distinct_papers_proven"] == 1
+    assert validation.json()["paper_capacity_shortfall"] == 1
+    assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
+    publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
+    assert publish.status_code == 409
+    assert "Validate the examination paper" in publish.json()["detail"]
 
 
 def test_exam_cannot_be_published_without_schedule_or_enough_questions(client, db_session):
@@ -1967,6 +2115,7 @@ def test_publishing_an_exam_twice_keeps_the_original_publication_time(client, db
     ))
     db_session.commit()
 
+    validate_exam_before_publish(client, exam.id, creator)
     first = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
     second = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
 
@@ -2226,6 +2375,7 @@ def test_student_overview_uses_exact_frozen_random_paper_marks_and_count(client,
         is_active=True,
     ))
     db_session.commit()
+    validate_exam_before_publish(client, exam_id, creator)
     publish_response = client.post(f"/exams/{exam_id}/publish", headers=get_auth_headers(creator))
     assert publish_response.status_code == 200
 
@@ -3095,6 +3245,7 @@ def test_missed_unpublished_start_can_be_rescheduled_before_publication(client, 
         headers=get_auth_headers(creator),
     )
     assert schedule.status_code == 200
+    validate_exam_before_publish(client, exam.id, creator)
     published = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
     assert published.status_code == 200
 
@@ -3222,6 +3373,7 @@ def test_published_unscheduled_exam_appears_in_student_unscheduled_section(clien
     ])
     db_session.commit()
 
+    validate_exam_before_publish(client, exam.id, creator)
     publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
     assert publish.status_code == 200
     overview = client.get("/exams/student-overview", headers=get_auth_headers(student))

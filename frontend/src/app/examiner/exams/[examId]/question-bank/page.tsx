@@ -210,7 +210,7 @@ export default function ExamQuestionBankPage() {
   const setSectionError = (section: string, error: string) => setSectionFeedback((current) => ({ ...current, [section]: { error } }));
   const setSectionMessage = (section: string, message: string) => setSectionFeedback((current) => ({ ...current, [section]: { message } }));
   const clearSectionFeedback = (section: string) => setSectionFeedback((current) => ({ ...current, [section]: {} }));
-  const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[]; solutionIssueIndexes: number[]; manualAddSuggestions: { missing_count: number; question_type?: string | null; difficulty?: string | null; label: string }[] } | null>(null);
+  const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[]; solutionIssueIndexes: number[]; manualAddSuggestions: { missing_count: number; question_type?: string | null; difficulty?: string | null; label: string }[]; assignedStudentCount?: number; distinctPapersProven?: number; paperCapacityShortfall?: number; papersPreGenerated?: number } | null>(null);
   const [manualAddRemaining, setManualAddRemaining] = useState(0);
   const [configurationSolution, setConfigurationSolution] = useState<{ issueIndex: number; explanation: string; aiReview: { analysis: string; checks: string[]; available?: boolean } | null; changes: string[]; totalQuestions: number; totalMarks: number | null; selectionRules: Record<string, unknown> } | null>(null);
 
@@ -792,6 +792,10 @@ export default function ExamQuestionBankPage() {
         suggestions: Array.isArray(validation.suggestions) ? validation.suggestions : [],
         solutionIssueIndexes: Array.isArray(validation.solution_issue_indexes) ? validation.solution_issue_indexes : [],
         manualAddSuggestions: Array.isArray(validation.manual_add_suggestions) ? validation.manual_add_suggestions : [],
+        assignedStudentCount: Number(validation.assigned_student_count || 0),
+        distinctPapersProven: Number(validation.distinct_papers_proven || 0),
+        paperCapacityShortfall: Number(validation.paper_capacity_shortfall || 0),
+        papersPreGenerated: Number(validation.papers_pre_generated || 0),
       });
       setSectionMessage("validation", validation.valid
         ? "The solution was applied and the examination paper now passes validation."
@@ -815,6 +819,10 @@ export default function ExamQuestionBankPage() {
         suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
         solutionIssueIndexes: Array.isArray(data.solution_issue_indexes) ? data.solution_issue_indexes : [],
         manualAddSuggestions: Array.isArray(data.manual_add_suggestions) ? data.manual_add_suggestions : [],
+        assignedStudentCount: Number(data.assigned_student_count || 0),
+        distinctPapersProven: Number(data.distinct_papers_proven || 0),
+        paperCapacityShortfall: Number(data.paper_capacity_shortfall || 0),
+        papersPreGenerated: Number(data.papers_pre_generated || 0),
       });
     } catch (err) {
       setSectionError("validation", err instanceof Error ? err.message : "Unable to validate the question paper.");
@@ -1277,6 +1285,12 @@ export default function ExamQuestionBankPage() {
           {validationResult && (
             <div role={validationResult.valid ? "status" : "alert"} className={`mt-4 rounded-lg border p-4 text-sm ${validationResult.valid ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : "border-amber-500/30 bg-amber-500/10 text-amber-100"}`}>
               <p className="font-semibold">{validationResult.message}</p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-4">
+                <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Active assigned students</span><strong className="text-lg">{validationResult.assignedStudentCount ?? 0}</strong></div>
+                <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Distinct papers proven</span><strong className="text-lg">{validationResult.distinctPapersProven ?? 0}</strong></div>
+                <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Capacity shortfall</span><strong className="text-lg">{validationResult.paperCapacityShortfall ?? 0}</strong></div>
+                <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Papers saved before publishing</span><strong className="text-lg">{validationResult.papersPreGenerated ?? 0}</strong></div>
+              </div>
               {validationResult.issues.length > 0 && <div className="mt-3">
                 <h3 className="font-semibold">What needs attention</h3>
                 <ul className="mt-2 space-y-2">{validationResult.issues.map((issue, index) => (

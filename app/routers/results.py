@@ -577,7 +577,7 @@ def get_my_ended_exam_paper(
             "question_id": question.id,
             "question_text": question.question_text,
             "question_type": getattr(question.question_type, "value", question.question_type),
-            "maximum_marks": get_question_maximum_marks(exam, question),
+            "maximum_marks": get_question_maximum_marks(exam, question, session=session),
             "negative_marks": float(question.negative_marks or 0),
             "awarded_marks": answer.awarded_marks if answer and published_result else None,
             "student_answer": answer.answer_text if answer else None,

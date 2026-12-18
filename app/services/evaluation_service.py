@@ -156,6 +156,7 @@ def evaluate_objective_answer(
     answer: Answer | None,
     exam: Exam | None = None,
     options: list[Option] | None = None,
+    session: ExamSession | None = None,
 ):
     """
     Automatically evaluate one MCQ or multi-select answer.
@@ -176,10 +177,11 @@ def evaluate_objective_answer(
     if answer is None or not (answer.answer_text and answer.answer_text.strip()):
         return 0.0
 
-    if exam is None:
+    if session is None:
         session = db.query(ExamSession).filter(
             ExamSession.id == answer.session_id,
         ).first()
+    if exam is None:
         exam = (
             db.query(Exam).filter(Exam.id == session.exam_id).first()
             if session is not None else None
@@ -235,7 +237,7 @@ def evaluate_objective_answer(
         )
 
     if is_correct:
-        return get_question_maximum_marks(exam, question)
+        return get_question_maximum_marks(exam, question, session=session)
 
     return -negative_marks
 
@@ -334,8 +336,7 @@ def evaluate_objective_answers(
 
 
                 options=options_by_question.get(question_id, []),
-
-
+                session=session,
             )
 
             if answer is not None:
@@ -468,9 +469,8 @@ def calculate_session_result(
 
 
                     options=options_by_question.get(question_id, []),
-
-
-                )
+                session=session,
+            )
 
                 if answer is not None:
                     answer.awarded_marks = awarded_marks
@@ -516,7 +516,7 @@ def calculate_session_result(
 
         # Total marks include the configured maximum for every selected question.
         total_marks = sum(
-            get_question_maximum_marks(exam, question_map[question_id])
+            get_question_maximum_marks(exam, question_map[question_id], session=session)
             for question_id in question_ids
         )
 
@@ -553,7 +553,7 @@ def calculate_session_result(
             question_scores.append({
                 "question_id": question_id,
                 "question_type": question_type,
-                "maximum_marks": get_question_maximum_marks(exam, question),
+                "maximum_marks": get_question_maximum_marks(exam, question, session=session),
                 "awarded_marks": awarded,
                 "status": grading_status,
             })

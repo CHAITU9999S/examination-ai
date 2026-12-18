@@ -1,5 +1,6 @@
 
 from datetime import datetime, timedelta, timezone
+import hashlib
 import math
 import json
 import os
@@ -22,9 +23,15 @@ from app.services.question_validation import validate_question
 from app.dependencies import require_role
 from app.services.session_service import (
     generate_session_question_ids,
+    get_or_create_session_question_ids,
     prepare_session_question_generation_context,
 )
-from app.services.exam_marks import get_question_maximum_marks, get_question_negative_marks
+from app.services.exam_marks import (
+    get_question_maximum_marks,
+    get_question_negative_marks,
+    allocate_fallback_question_marks,
+    get_fallback_question_mark_bounds,
+)
 from app.services.evaluation_service import evaluate_exam_session
 from app.services.exam_config import (
     validate_exam_config,
@@ -144,6 +151,7 @@ def _ensure_exam_bank_not_started(exam: Exam, db: Session, invalidate_unstarted:
         ).all()
         for session in unstarted_sessions:
             session.selected_question_ids = None
+            session.question_marks_snapshot = None
 
 
 # ==========================================
@@ -1860,8 +1868,12 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
             key in selection_rules
             for key in ("group_counts", "difficulty", "difficulty_counts", "question_type_counts")
         )
+        # Preserve draft assignment flexibility when the question bank is still
+        # incomplete. Validate and pre-generate the full class before publication;
+        # for post-publication assignments, prepare the new student's paper now.
         freeze_paper_on_assignment = (
-            not uses_type_difficulty_configuration and exam.total_marks is not None
+            exam.published_at is not None
+            or (not uses_type_difficulty_configuration and exam.total_marks is not None)
         )
         student_ids = [student.id for student in students]
         existing_assignments = db.query(ExamAssignment).filter(
@@ -1881,14 +1893,11 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
             session_by_student.setdefault(student_session.student_id, student_session)
         yield _assignment_progress_event(38, "Existing assignments and sessions loaded")
 
-        generation_context = (
-            prepare_session_question_generation_context(exam, db)
-            if freeze_paper_on_assignment and students
-            else None
-        )
-        yield _assignment_progress_event(50, "Question-paper generation data prepared")
+        # Paper allocation is finalized by the shared class validator before
+        # publication. For already-published exams, the helper below allocates
+        # papers immediately when new students are assigned.
+        yield _assignment_progress_event(50, "Question-paper generation rules prepared")
 
-        generated_question_ids = {}
         total_students = max(1, len(students))
         for index, student in enumerate(students):
             assignment = assignment_by_student.get(student.id)
@@ -1907,16 +1916,7 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
                     status_code=409,
                     detail=f"{student.full_name} already has an examination session. Their revoked access cannot be restored.",
                 )
-            if freeze_paper_on_assignment and student_session is None:
-                try:
-                    generated_question_ids[student.id] = generate_session_question_ids(
-                        exam=exam,
-                        student_id=student.id,
-                        db=db,
-                        generation_context=generation_context,
-                    )
-                except ValueError as error:
-                    raise HTTPException(status_code=400, detail=str(error))
+
             progress = 51 + math.ceil(((index + 1) / total_students) * 11)
             yield _assignment_progress_event(progress, "Checking student sessions and generating individual papers")
         yield _assignment_progress_event(62, "Question-paper processing completed")
@@ -1935,22 +1935,20 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
                 assignment.is_active = True
                 assignment.assigned_by = current_user.id
 
-            selected_question_ids = generated_question_ids.get(student.id)
-            if selected_question_ids is not None and student_session is None:
-                db.add(ExamSession(
-                    exam_id=exam_id,
-                    student_id=student.id,
-                    started_at=None,
-                    expires_at=None,
-                    status="not_started",
-                    prestart_stage=None,
-                    prestart_expires_at=None,
-                    selected_question_ids=selected_question_ids,
-                    visited_question_ids=[],
-                ))
+
             progress = 63 + math.ceil(((index + 1) / total_students) * 12)
             yield _assignment_progress_event(progress, "Creating student assignments and examination sessions")
         yield _assignment_progress_event(75, "Student assignment records prepared")
+        db.flush()
+        if freeze_paper_on_assignment:
+            active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
+                ExamAssignment.exam_id == exam_id,
+                ExamAssignment.is_active.is_(True),
+            ).order_by(ExamAssignment.student_id.asc()).all()]
+            try:
+                _prepare_assigned_student_papers(exam, db, active_student_ids, persist=True)
+            except ValueError as error:
+                raise HTTPException(status_code=400, detail=str(error)) from error
 
         _audit_exam_action(db, current_user.id, "exam_assigned_to_students", {
             "exam_id": exam_id,
@@ -2775,13 +2773,280 @@ def generate_exam_configuration_solution(
     }
 
 
+
+
+def _paper_validation_fingerprint(exam: Exam, db: Session) -> str:
+    """Fingerprint every value that can change a student's generated paper."""
+    question_rows = db.query(ExamQuestion, QuestionBank).join(
+        QuestionBank, QuestionBank.id == ExamQuestion.question_id,
+    ).filter(
+        ExamQuestion.exam_id == exam.id,
+    ).order_by(ExamQuestion.question_order.asc(), ExamQuestion.id.asc()).all()
+    active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
+        ExamAssignment.exam_id == exam.id,
+        ExamAssignment.is_active.is_(True),
+    ).order_by(ExamAssignment.student_id.asc()).all()]
+    question_ids = [question.id for _, question in question_rows]
+    option_rows = db.query(Option).filter(
+        Option.question_id.in_(question_ids or [-1]),
+    ).order_by(Option.question_id.asc(), Option.id.asc()).all()
+    options_by_question = {}
+    for option in option_rows:
+        options_by_question.setdefault(option.question_id, []).append({
+            "id": option.id,
+            "text": option.option_text,
+            "is_correct": bool(option.is_correct),
+        })
+    payload = {
+        "exam": {
+            "total_questions": exam.total_questions,
+            "total_marks": exam.total_marks,
+            "randomize_questions": exam.randomize_questions,
+            "selection_rules": exam.selection_rules or {},
+            "duration_minutes": exam.duration_minutes,
+            "negative_marking": exam.negative_marking,
+        },
+        "questions": [{
+            "id": question.id,
+            "order": assignment.question_order,
+            "mandatory": bool(assignment.is_mandatory),
+            "time_limit": assignment.question_time_limit_seconds,
+            "text": question.question_text,
+            "type": getattr(question.question_type, "value", question.question_type),
+            "difficulty": getattr(question.difficulty, "value", question.difficulty),
+            "marks": question.marks,
+            "negative_marks": question.negative_marks,
+            "expected_answer": question.expected_answer,
+            "model_answer_text": question.model_answer_text,
+            "options": options_by_question.get(question.id, []),
+        } for assignment, question in question_rows],
+        "active_student_ids": active_student_ids,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _ai_suggest_fallback_question_marks(exam: Exam, questions: list[QuestionBank]) -> dict | None:
+    """Ask the configured AI model for a mark proposal; deterministic rules remain authoritative."""
+    if os.getenv("PYTEST_CURRENT_TEST") or not get_ai_api_key(allow_openai_fallback=True):
+        return None
+    question_context = []
+    for question in questions:
+        minimum, maximum = get_fallback_question_mark_bounds(question)
+        question_context.append({
+            "question_id": str(question.id),
+            "question_type": getattr(question.question_type, "value", question.question_type),
+            "difficulty": getattr(question.difficulty, "value", question.difficulty),
+            "question_text": (question.question_text or "")[:240],
+            "allowed_marks": {"minimum": minimum, "maximum": maximum},
+        })
+    try:
+        client = create_ai_client(allow_openai_fallback=True, timeout=15.0)
+        response = client.chat.completions.create(
+            model=get_ai_model("OPENAI_MODEL"),
+            temperature=0.1,
+            max_tokens=500,
+            response_format={"type": "json_object"},
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Allocate marks to the supplied questions for one student's examination paper. "
+                        "Return JSON only as {\\\"marks\\\":{\\\"question_id\\\":number}}. "
+                        "Every mark must stay within that question's allowed range and all marks must sum "
+                        "to the exact configured total. Prioritize higher difficulty and longer-answer work. "
+                        "Do not add or omit question IDs."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": json.dumps({
+                        "configured_total_marks": exam.total_marks,
+                        "questions": question_context,
+                    }),
+                },
+            ],
+        )
+        payload = json.loads(response.choices[0].message.content or "{}")
+        marks = payload.get("marks") if isinstance(payload, dict) else None
+        return marks if isinstance(marks, dict) else None
+    except Exception:
+        # AI is an assistive proposer only. A timeout or invalid response must
+        # never prevent the deterministic, range-checked allocation from working.
+        return None
+
+
+def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[int], persist: bool = False) -> dict:
+    """Pre-generate and optionally save one valid paper for every active assignee."""
+    student_ids = sorted(set(int(student_id) for student_id in student_ids))
+    if not student_ids:
+        # Still validate the paper rules when an exam has not been assigned yet.
+        generate_session_question_ids(exam=exam, student_id=2147483647, db=db)
+        return {"assigned_student_count": 0, "papers_pre_generated": 0, "distinct_papers_proven": 0, "marks_fallback_used": False}
+
+    sessions = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.student_id.in_(student_ids),
+    ).order_by(ExamSession.id.desc()).all()
+    session_by_student = {}
+    for student_session in sessions:
+        session_by_student.setdefault(student_session.student_id, student_session)
+
+    existing_papers = []
+    used_papers = set()
+    for student_id in student_ids:
+        student_session = session_by_student.get(student_id)
+        if student_session is None or student_session.selected_question_ids is None:
+            if student_session is not None and (
+                student_session.started_at is not None or student_session.status != "not_started"
+            ):
+                raise ValueError("A student already has a started session without a saved question paper. Contact support before publishing.")
+            continue
+        try:
+            selected_ids = get_or_create_session_question_ids(student_session, exam, db)
+        except ValueError as error:
+            raise ValueError(f"The saved paper for student {student_id} is no longer valid: {error}") from error
+        paper_key = frozenset(selected_ids)
+        if exam.randomize_questions is not False and paper_key in used_papers:
+            raise ValueError("Two assigned students already have identical question papers. Revalidate the examination after correcting the question pool.")
+        used_papers.add(paper_key)
+        existing_papers.append(list(selected_ids))
+
+    def generate_missing_papers(total_marks_value):
+        original_total_marks = exam.total_marks
+        exam.total_marks = total_marks_value
+        try:
+            context = prepare_session_question_generation_context(exam, db)
+            # Only active assignees count against available unique-paper capacity.
+            context["previous_selections"] = list(existing_papers)
+            generated_papers = {}
+            generated_keys = set(used_papers)
+            for assigned_student_id in student_ids:
+                existing_session = session_by_student.get(assigned_student_id)
+                if existing_session is not None and existing_session.selected_question_ids is not None:
+                    continue
+                try:
+                    selected_question_ids = generate_session_question_ids(
+                        exam=exam,
+                        student_id=assigned_student_id,
+                        db=db,
+                        generation_context=context,
+                    )
+                except ValueError as error:
+                    raise ValueError(
+                        f"Only {len(generated_keys)} valid distinct paper(s) could be prepared for {len(student_ids)} assigned student(s). {error}"
+                    ) from error
+                paper_key = frozenset(selected_question_ids)
+                if exam.randomize_questions is not False and paper_key in generated_keys:
+                    raise ValueError("The assigned question pool cannot create a different question paper for every student.")
+                generated_keys.add(paper_key)
+                generated_papers[assigned_student_id] = selected_question_ids
+            return generated_papers, generated_keys
+        finally:
+            exam.total_marks = original_total_marks
+
+    fallback_marks_used = False
+    try:
+        generated, final_paper_keys = generate_missing_papers(exam.total_marks)
+    except ValueError as error:
+        error_text = str(error).casefold()
+        can_use_marks_fallback = exam.total_marks is not None and any(
+            phrase in error_text for phrase in (
+                "total marks", "maximum marks", "marks must", "different question paper",
+                "cannot create a paper with exactly",
+            )
+        )
+        if not can_use_marks_fallback:
+            if str(error).startswith("Only "):
+                raise
+            raise ValueError(
+                f"Only {len(used_papers)} valid distinct paper(s) could be prepared for {len(student_ids)} assigned student(s). "
+                f"Add more eligible questions or adjust the configured question distribution. {error}"
+            ) from error
+        try:
+            generated, final_paper_keys = generate_missing_papers(None)
+            fallback_marks_used = True
+        except ValueError as fallback_error:
+            if str(fallback_error).startswith("Only "):
+                raise ValueError(f"{fallback_error} Per-student marks fallback did not provide enough unique papers.") from fallback_error
+            raise ValueError(
+                f"Only {len(used_papers)} valid distinct paper(s) could be prepared even after the per-student marks fallback. "
+                f"Add more eligible questions or adjust the configured question distribution. {fallback_error}"
+            ) from fallback_error
+
+    if persist:
+        selected_by_student = {}
+        for student_id in student_ids:
+            student_session = session_by_student.get(student_id)
+            selected_ids = (
+                student_session.selected_question_ids
+                if student_session is not None and student_session.selected_question_ids is not None
+                else generated.get(student_id)
+            )
+            if selected_ids is None:
+                raise ValueError(f"No question paper was prepared for assigned student {student_id}.")
+            selected_by_student[student_id] = selected_ids
+            if student_session is None:
+                student_session = ExamSession(
+                    exam_id=exam.id,
+                    student_id=student_id,
+                    started_at=None,
+                    expires_at=None,
+                    status="not_started",
+                    prestart_stage=None,
+                    prestart_expires_at=None,
+                    selected_question_ids=selected_ids,
+                    visited_question_ids=[],
+                )
+                db.add(student_session)
+                session_by_student[student_id] = student_session
+            else:
+                student_session.selected_question_ids = selected_ids
+
+        question_ids = sorted({question_id for ids in selected_by_student.values() for question_id in ids})
+        questions_by_id = {
+            question.id: question
+            for question in db.query(QuestionBank).filter(QuestionBank.id.in_(question_ids or [-1])).all()
+        }
+        from app.services.exam_marks import allocate_fallback_question_marks, get_question_maximum_marks
+        for student_id, selected_ids in selected_by_student.items():
+            student_session = session_by_student[student_id]
+            selected_questions = [questions_by_id[question_id] for question_id in selected_ids]
+            if fallback_marks_used:
+                ai_proposal = _ai_suggest_fallback_question_marks(exam, selected_questions)
+                marks_snapshot = allocate_fallback_question_marks(
+                    exam,
+                    selected_questions,
+                    proposed_marks=ai_proposal,
+                )
+            else:
+                marks_snapshot = {
+                    str(question.id): get_question_maximum_marks(exam, question)
+                    for question in selected_questions
+                }
+            if not isinstance(marks_snapshot, dict) or set(marks_snapshot) != {str(question_id) for question_id in selected_ids}:
+                raise ValueError(f"The saved mark allocation for student {student_id} does not match their question paper.")
+            if any(
+                isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0
+                for value in marks_snapshot.values()
+            ):
+                raise ValueError(f"The saved maximum marks for student {student_id} must all be positive finite numbers.")
+            student_session.question_marks_snapshot = marks_snapshot
+        db.flush()
+
+    return {
+        "assigned_student_count": len(student_ids),
+        "papers_pre_generated": len(generated) + len(existing_papers),
+        "distinct_papers_proven": len(final_paper_keys),
+        "marks_fallback_used": fallback_marks_used,
+    }
 @router.get("/{exam_id}/validate-configuration")
 def validate_exam_question_configuration(
     exam_id: int,
     db: Session = Depends(get_db),
     current_user=Depends(require_role("examiner", "admin")),
 ):
-    """Validate a paper and return practical, configuration-specific suggestions."""
+    """Validate the full class paper capacity and pre-generate each assigned paper."""
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
@@ -2801,6 +3066,10 @@ def validate_exam_question_configuration(
     rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
     group_counts = rules.get("group_counts") if isinstance(rules.get("group_counts"), dict) else {}
     required_questions = int(exam.total_questions or sum(group_counts.values()) or len(rows))
+    active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
+        ExamAssignment.exam_id == exam_id,
+        ExamAssignment.is_active.is_(True),
+    ).order_by(ExamAssignment.student_id.asc()).all()]
     issues = []
     suggestions = []
     solution_issue_indexes = []
@@ -2808,45 +3077,48 @@ def validate_exam_question_configuration(
 
     if len(rows) < required_questions:
         missing = required_questions - len(rows)
-        if not group_counts:
-            solution_issue_indexes.append(len(issues))
         issues.append(f"The paper requires {required_questions} questions, but only {len(rows)} eligible questions are assigned ({missing} missing).")
         suggestions.append(f"Add at least {missing} eligible question(s) to this examination question bank, or reduce the total question count to no more than {len(rows)}.")
-        if not group_counts:
-            manual_add_suggestions.append({
-                "missing_count": missing,
-                "question_type": None,
-                "difficulty": None,
-                "label": f"Add {missing} eligible question(s)",
-            })
+        manual_add_suggestions.append({"missing_count": missing, "question_type": None, "difficulty": None, "label": f"Add {missing} eligible question(s)"})
 
     for group_key, required in group_counts.items():
         available = available_by_group.get(group_key, 0)
-        if isinstance(required, int) and required > available:
+        if isinstance(required, int) and not isinstance(required, bool) and required > available:
             missing = required - available
             readable_group = group_key.replace("|", " ").upper()
             solution_issue_indexes.append(len(issues))
             issues.append(f"{readable_group}: {required} questions are required, but only {available} are available ({missing} missing).")
             suggestions.append(f"Add at least {missing} {readable_group} question(s), or reduce this group count to no more than {available} and review the total question count and marks.")
             difficulty, question_type = group_key.split("|", 1)
-            manual_add_suggestions.append({
-                "missing_count": missing,
-                "question_type": question_type,
-                "difficulty": difficulty,
-                "label": f"Add {missing} {readable_group} question(s)",
-            })
+            manual_add_suggestions.append({"missing_count": missing, "question_type": question_type, "difficulty": difficulty, "label": f"Add {missing} {readable_group} question(s)"})
 
+    paper_summary = {"assigned_student_count": len(active_student_ids), "papers_pre_generated": 0, "distinct_papers_proven": 0}
     generation_error = None
     if not issues:
         try:
-            generate_session_question_ids(exam=exam, student_id=2147483647, db=db)
+            paper_summary = _prepare_assigned_student_papers(exam, db, active_student_ids, persist=True)
+            exam.paper_validation_fingerprint = _paper_validation_fingerprint(exam, db)
+            exam.paper_validation_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            exam.paper_validation_by = current_user.id
+            db.commit()
         except ValueError as error:
+            db.rollback()
+            exam = db.query(Exam).filter(Exam.id == exam_id).first()
+            if exam is not None:
+                exam.paper_validation_fingerprint = None
+                exam.paper_validation_at = None
+                exam.paper_validation_by = None
+                db.commit()
             generation_error = str(error)
+            if generation_error.startswith("Only "):
+                try:
+                    paper_summary["distinct_papers_proven"] = int(generation_error.split(" ", 2)[1])
+                except (ValueError, IndexError):
+                    pass
             issues.append(generation_error)
-            if ("total marks" in generation_error.casefold() or "exactly" in generation_error.casefold() or "maximum marks" in generation_error.casefold()) and exam.total_marks is not None:
-                solution_issue_indexes.append(len(issues) - 1)
             message = generation_error.casefold()
             if "total marks" in message or "exactly" in message or "maximum marks" in message:
+                solution_issue_indexes.append(len(issues) - 1)
                 suggestions.extend([
                     "Review the Total Marks value and the maximum marks assigned to eligible questions.",
                     "If using question-group marks, ensure every selected group has a positive maximum mark and that the configured group counts add up to the requested question count.",
@@ -2865,14 +3137,32 @@ def validate_exam_question_configuration(
             if not suggestions:
                 suggestions.append("Review the question counts, difficulty/type distribution, marks, and timing settings against the available question bank, then validate again.")
 
+    if issues:
+        exam = db.query(Exam).filter(Exam.id == exam_id).first()
+        if exam is not None and exam.paper_validation_fingerprint is not None:
+            exam.paper_validation_fingerprint = None
+            exam.paper_validation_at = None
+            exam.paper_validation_by = None
+            db.commit()
+
+    valid = not issues
     return {
-        "valid": not issues,
+        "valid": valid,
         "exam_id": exam_id,
         "required_questions": required_questions,
         "available_questions": len(rows),
         "available_by_group": available_by_group,
         "selection_rules": rules,
-        "message": "The configured paper can be generated without reducing any question counts." if not issues else "The paper configuration needs changes before a student paper can be generated.",
+        "assigned_student_count": paper_summary["assigned_student_count"],
+        "distinct_papers_required": len(active_student_ids) if exam.randomize_questions is not False else (1 if active_student_ids else 0),
+        "distinct_papers_proven": paper_summary["distinct_papers_proven"],
+        "paper_capacity_shortfall": max(0, (len(active_student_ids) if exam.randomize_questions is not False else (1 if active_student_ids else 0)) - paper_summary["distinct_papers_proven"]),
+        "papers_pre_generated": paper_summary["papers_pre_generated"],
+        "message": (
+            f"Validated and saved {paper_summary['papers_pre_generated']} student paper(s). "
+            f"{paper_summary['assigned_student_count']} active student(s) are assigned; each has a saved paper before publication."
+            if valid else "The examination cannot be published yet because its question paper capacity or configuration needs changes."
+        ),
         "issues": issues,
         "solution_issue_indexes": solution_issue_indexes,
         "manual_add_suggestions": manual_add_suggestions,
@@ -3181,11 +3471,47 @@ def publish_exam(
             detail="The number of mandatory questions cannot exceed the questions in each student's paper.",
         )
 
+    current_fingerprint = _paper_validation_fingerprint(exam, db)
+    if not exam.paper_validation_fingerprint or exam.paper_validation_fingerprint != current_fingerprint:
+        raise HTTPException(
+            status_code=409,
+            detail="Validate the examination paper after the latest question-bank, settings, or student-assignment change. Every assigned student must have a saved paper before publication.",
+        )
+
+    active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
+        ExamAssignment.exam_id == exam_id,
+        ExamAssignment.is_active.is_(True),
+    ).all()]
+    saved_sessions = db.query(ExamSession).filter(
+        ExamSession.exam_id == exam_id,
+        ExamSession.student_id.in_(active_student_ids or [-1]),
+        ExamSession.selected_question_ids.isnot(None),
+    ).order_by(ExamSession.id.desc()).all()
+    saved_by_student = {}
+    for saved_session in saved_sessions:
+        saved_by_student.setdefault(saved_session.student_id, saved_session)
+    saved_sessions = list(saved_by_student.values())
+    if any(student_id not in saved_by_student for student_id in active_student_ids):
+        raise HTTPException(status_code=409, detail="One or more assigned students do not have a pre-generated paper. Run paper validation again before publishing.")
+    for saved_session in saved_sessions:
+        selected_ids = saved_session.selected_question_ids or []
+        snapshot = saved_session.question_marks_snapshot
+        if not isinstance(snapshot, dict) or set(snapshot) != {str(question_id) for question_id in selected_ids}:
+            raise HTTPException(status_code=409, detail="One or more assigned students are missing a complete saved mark allocation. Run paper validation again before publishing.")
+        if any(
+            isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0
+            for value in snapshot.values()
+        ):
+            raise HTTPException(status_code=409, detail="One or more assigned students have an invalid saved mark allocation. Run paper validation again before publishing.")
+        if exam.total_marks is not None and not math.isclose(sum(float(value) for value in snapshot.values()), float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
+            raise HTTPException(status_code=409, detail="A saved student paper does not add up to the configured Total Marks. Run paper validation again before publishing.")
+
+    if exam.randomize_questions is not False:
+        paper_keys = [frozenset(session.selected_question_ids or []) for session in saved_sessions]
+        if len(paper_keys) != len(set(paper_keys)):
+            raise HTTPException(status_code=409, detail="Two assigned students have identical question papers. Revalidate after adding more eligible questions.")
+
     exam.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    try:
-        generate_session_question_ids(exam=exam, student_id=current_user.id, db=db)
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=f"The examination cannot be published yet: {error}")
 
     _audit_exam_action(db, current_user.id, "examination_published", {
         "exam_id": exam.id,

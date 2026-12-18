@@ -1,10 +1,19 @@
-"""Examination-specific maximum-mark lookup helpers."""
+"""Examination-specific maximum-mark lookup and per-session fallback allocation."""
 
 import math
 
 
-def get_question_maximum_marks(exam, question):
-    """Return this examination's mark value without changing shared question-bank data."""
+def get_question_maximum_marks(exam, question, session=None):
+    """Return the saved per-session mark when present, otherwise exam configuration."""
+    if session is not None and isinstance(getattr(session, "question_marks_snapshot", None), dict):
+        key = str(question.id)
+        if key not in session.question_marks_snapshot:
+            raise ValueError(f"The saved maximum-mark snapshot is missing question {question.id}.")
+        value = session.question_marks_snapshot[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"The saved maximum marks for question {question.id} are invalid.")
+        return float(value)
+
     rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
     marks_by_group = rules.get("marks_by_group")
     question_type = getattr(question.question_type, "value", question.question_type)
@@ -23,6 +32,110 @@ def get_question_maximum_marks(exam, question):
                 raise ValueError(f"Invalid individual maximum marks for question {question.id}.")
             return float(value)
     return float(question.marks or 0)
+
+
+def get_fallback_question_mark_bounds(question):
+    """Return conservative per-question bounds for fallback mark allocation."""
+    ranges = {
+        "MCQ": {"easy": (1, 2), "medium": (1, 3), "hard": (2, 4)},
+        "multi_select": {"easy": (1, 3), "medium": (2, 4), "hard": (3, 5)},
+        "short_answer": {"easy": (1, 3), "medium": (2, 4), "hard": (4, 6)},
+        "long_answer": {"easy": (3, 5), "medium": (5, 8), "hard": (8, 10)},
+        "image_upload": {"easy": (2, 4), "medium": (3, 6), "hard": (5, 8)},
+    }
+    q_type = getattr(question.question_type, "value", question.question_type)
+    difficulty = getattr(question.difficulty, "value", question.difficulty)
+    bounds = ranges.get(q_type, {}).get(difficulty)
+    if bounds is None:
+        raise ValueError(f"No fallback mark range is defined for {difficulty} {q_type} questions.")
+    return bounds
+
+
+def allocate_fallback_question_marks(exam, questions, proposed_marks=None):
+    """Allocate exact per-paper marks within type/level bounds.
+
+    A validated AI proposal may be used. If it is unavailable or invalid, a
+    deterministic weighted allocation guarantees the configured total.
+    """
+    if exam.total_marks is None:
+        raise ValueError("A configured Total Marks value is required for fallback allocation.")
+    target = float(exam.total_marks)
+    target_cents = round(target * 100)
+    if target_cents <= 0 or not math.isclose(target_cents / 100, target, rel_tol=0, abs_tol=0.0001):
+        raise ValueError("Total Marks must be positive and have at most two decimal places.")
+
+    allocations = {}
+    capacities = {}
+    weights = {}
+    bounds_by_key = {}
+    for question in questions:
+        q_type = getattr(question.question_type, "value", question.question_type)
+        difficulty = getattr(question.difficulty, "value", question.difficulty)
+        minimum, maximum = get_fallback_question_mark_bounds(question)
+        key = str(question.id)
+        bounds_by_key[key] = (minimum, maximum)
+        allocations[key] = int(minimum * 100)
+        capacities[key] = int((maximum - minimum) * 100)
+        type_weight = {"MCQ": 1.0, "multi_select": 1.3, "short_answer": 1.6, "long_answer": 2.2, "image_upload": 1.8}.get(q_type, 1.0)
+        difficulty_weight = {"easy": 1.0, "medium": 1.5, "hard": 2.0}.get(difficulty, 1.0)
+        weights[key] = type_weight * difficulty_weight
+
+    # AI suggestions are accepted only after strict key, range, precision,
+    # and exact-total checks. Invalid output is ignored safely.
+    if isinstance(proposed_marks, dict) and set(proposed_marks) == set(allocations):
+        normalized = {}
+        valid = True
+        for key, value in proposed_marks.items():
+            minimum, maximum = bounds_by_key[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                valid = False
+                break
+            cents = round(float(value) * 100)
+            if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001) or cents < minimum * 100 or cents > maximum * 100:
+                valid = False
+                break
+            normalized[key] = round(cents / 100, 2)
+        if valid and math.isclose(sum(normalized.values()), target, rel_tol=0, abs_tol=0.0001):
+            return normalized
+
+    remaining = target_cents - sum(allocations.values())
+    maximum_capacity = sum(capacities.values())
+    if remaining < 0 or remaining > maximum_capacity:
+        minimum_total = sum(allocations.values()) / 100
+        maximum_total = (sum(allocations.values()) + maximum_capacity) / 100
+        raise ValueError(
+            f"The configured Total Marks ({target:g}) cannot be allocated within the fallback question ranges. "
+            f"For this paper the supported range is {minimum_total:g} to {maximum_total:g}. Add or change eligible questions, or adjust Total Marks."
+        )
+
+    # Deterministic weighted water-filling when AI is unavailable or invalid.
+    active = set(allocations)
+    while remaining > 0 and active:
+        total_weight = sum(weights[key] for key in active)
+        progressed = False
+        for key in sorted(active, key=lambda item: (-weights[item], int(item))):
+            if remaining <= 0:
+                break
+            share = max(1, int(remaining * weights[key] / total_weight))
+            addition = min(capacities[key], share, remaining)
+            if addition <= 0:
+                active.discard(key)
+                continue
+            allocations[key] += addition
+            capacities[key] -= addition
+            remaining -= addition
+            progressed = True
+            if capacities[key] <= 0:
+                active.discard(key)
+        if not progressed:
+            break
+
+    if remaining != 0:
+        raise ValueError("Fallback marks could not reach the exact configured Total Marks.")
+    snapshot = {key: round(value / 100, 2) for key, value in allocations.items()}
+    if not math.isclose(sum(snapshot.values()), target, rel_tol=0, abs_tol=0.0001):
+        raise ValueError("Fallback marks do not equal the configured Total Marks.")
+    return snapshot
 
 
 def get_question_negative_marks(exam, question):

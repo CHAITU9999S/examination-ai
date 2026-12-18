@@ -1332,7 +1332,7 @@ def get_exam_paper(
                 "value",
                 question.question_type,
             ),
-            "marks": get_question_maximum_marks(exam, question),
+            "marks": get_question_maximum_marks(exam, question, session=session),
             "negative_marks": question.negative_marks,
             "question_time_limit_seconds": (
                 exam_question.question_time_limit_seconds

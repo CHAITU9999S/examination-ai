@@ -799,7 +799,10 @@ def generate_session_question_ids(
             if len(sampled_papers) >= candidate_limit:
                 break
 
-        if best_candidates and best_minimum_dissimilarity >= 0.5:
+        # Any unused question-ID combination is a valid distinct paper.
+        # Similarity is an exposure-balancing preference, not a reason to reject
+        # an otherwise valid paper when the class has limited question capacity.
+        if best_candidates:
             selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
 
     if selected_ids is None:
