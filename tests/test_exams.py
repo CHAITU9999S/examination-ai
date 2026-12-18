@@ -3839,3 +3839,80 @@ def test_marks_fallback_never_counts_an_identical_question_set_as_a_new_paper(cl
     assert payload["distinct_papers_proven"] == 1
     assert payload["paper_capacity_shortfall"] == 1
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
+
+
+
+def test_marks_fallback_is_applied_only_to_the_student_who_needs_it(client, db_session):
+    creator = create_user(db_session, "examiner", "selective_fallback_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"selective_fallback_student_{index}@test.com")
+        for index in range(2)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Selective Per Student Marks Fallback",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=2,
+        total_marks=6,
+        randomize_questions=True,
+        selection_rules={"group_counts": {"medium|short_answer": 2}},
+        start_time=start.replace(tzinfo=None),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Selective fallback question {index}",
+            question_type="short_answer",
+            subject="Science",
+            difficulty="medium",
+            marks=marks,
+            created_by=creator.id,
+        )
+        for index, marks in enumerate((3, 3, 4))
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    for student in students:
+        db_session.add(ExamAssignment(
+            exam_id=exam.id,
+            student_id=student.id,
+            assigned_by=creator.id,
+            is_active=True,
+        ))
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True, validation.json()
+
+    sessions = db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id
+    ).all()
+    assert len(sessions) == 2
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 2
+    normal_session = next(
+        session for session in sessions
+        if set(session.selected_question_ids) == {questions[0].id, questions[1].id}
+    )
+    fallback_session = next(session for session in sessions if session.id != normal_session.id)
+    assert normal_session.question_marks_snapshot == {
+        str(questions[0].id): 3.0,
+        str(questions[1].id): 3.0,
+    }
+    assert questions[2].id in fallback_session.selected_question_ids
+    assert sum(fallback_session.question_marks_snapshot.values()) == 6
+    assert fallback_session.question_marks_snapshot != {
+        str(question_id): float(question.marks)
+        for question_id, question in (
+            (question.id, question) for question in questions
+            if question.id in fallback_session.selected_question_ids
+        )
+    }
+    assert all(2 <= value <= 4 for value in fallback_session.question_marks_snapshot.values())
