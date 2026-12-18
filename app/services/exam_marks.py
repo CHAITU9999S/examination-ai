@@ -5,7 +5,7 @@ import math
 
 def get_question_maximum_marks(exam, question, session=None):
     """Return the saved per-session mark when present, otherwise exam configuration."""
-    if session is not None and isinstance(session.question_marks_snapshot, dict):
+    if session is not None and isinstance(getattr(session, "question_marks_snapshot", None), dict):
         key = str(question.id)
         if key not in session.question_marks_snapshot:
             raise ValueError(f"The saved maximum-mark snapshot is missing question {question.id}.")
@@ -36,7 +36,13 @@ def get_question_maximum_marks(exam, question, session=None):
 
 def get_fallback_question_mark_bounds(question):
     """Return conservative per-question bounds for fallback mark allocation."""
-    bounds_by_key = {}
+    ranges = {
+        "MCQ": {"easy": (1, 2), "medium": (1, 3), "hard": (2, 4)},
+        "multi_select": {"easy": (1, 3), "medium": (2, 4), "hard": (3, 5)},
+        "short_answer": {"easy": (1, 3), "medium": (2, 4), "hard": (4, 6)},
+        "long_answer": {"easy": (3, 5), "medium": (5, 8), "hard": (8, 10)},
+        "image_upload": {"easy": (2, 4), "medium": (3, 6), "hard": (5, 8)},
+    }
     q_type = getattr(question.question_type, "value", question.question_type)
     difficulty = getattr(question.difficulty, "value", question.difficulty)
     bounds = ranges.get(q_type, {}).get(difficulty)
@@ -46,28 +52,22 @@ def get_fallback_question_mark_bounds(question):
 
 
 def allocate_fallback_question_marks(exam, questions, proposed_marks=None):
-    """Allocate exact per-paper marks within conservative type/level bounds.
+    """Allocate exact per-paper marks within type/level bounds.
 
-    This path is used only when the normal configured marks cannot produce enough
-    distinct papers. The examiner's configured paper total is never modified.
+    A validated AI proposal may be used. If it is unavailable or invalid, a
+    deterministic weighted allocation guarantees the configured total.
     """
     if exam.total_marks is None:
         raise ValueError("A configured Total Marks value is required for fallback allocation.")
     target = float(exam.total_marks)
     target_cents = round(target * 100)
-    if target_cents <= 0 or not math.isclose(target_cents / 100, target, abs_tol=0.0001):
+    if target_cents <= 0 or not math.isclose(target_cents / 100, target, rel_tol=0, abs_tol=0.0001):
         raise ValueError("Total Marks must be positive and have at most two decimal places.")
 
-    ranges = {
-        "MCQ": {"easy": (1, 2), "medium": (1, 3), "hard": (2, 4)},
-        "multi_select": {"easy": (1, 3), "medium": (2, 4), "hard": (3, 5)},
-        "short_answer": {"easy": (1, 3), "medium": (2, 4), "hard": (4, 6)},
-        "long_answer": {"easy": (3, 5), "medium": (5, 8), "hard": (8, 10)},
-        "image_upload": {"easy": (2, 4), "medium": (3, 6), "hard": (5, 8)},
-    }
     allocations = {}
     capacities = {}
     weights = {}
+    bounds_by_key = {}
     for question in questions:
         q_type = getattr(question.question_type, "value", question.question_type)
         difficulty = getattr(question.difficulty, "value", question.difficulty)
@@ -80,7 +80,8 @@ def allocate_fallback_question_marks(exam, questions, proposed_marks=None):
         difficulty_weight = {"easy": 1.0, "medium": 1.5, "hard": 2.0}.get(difficulty, 1.0)
         weights[key] = type_weight * difficulty_weight
 
-    # Accept an AI proposal only after strict key, range, precision, and total checks.
+    # AI suggestions are accepted only after strict key, range, precision,
+    # and exact-total checks. Invalid output is ignored safely.
     if isinstance(proposed_marks, dict) and set(proposed_marks) == set(allocations):
         normalized = {}
         valid = True
@@ -107,8 +108,7 @@ def allocate_fallback_question_marks(exam, questions, proposed_marks=None):
             f"For this paper the supported range is {minimum_total:g} to {maximum_total:g}. Add or change eligible questions, or adjust Total Marks."
         )
 
-    # Deterministic weighted water-filling. Each pass distributes a share of
-    # the remaining cents, while respecting each question's upper bound.
+    # Deterministic weighted water-filling when AI is unavailable or invalid.
     active = set(allocations)
     while remaining > 0 and active:
         total_weight = sum(weights[key] for key in active)
