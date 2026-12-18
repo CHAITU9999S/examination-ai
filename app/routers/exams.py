@@ -2938,19 +2938,21 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
         used_papers.add(paper_key)
         existing_papers.append(list(selected_ids))
 
-    def generate_missing_papers(total_marks_value):
+    missing_student_ids = [
+        student_id for student_id in student_ids
+        if session_by_student.get(student_id) is None
+        or session_by_student[student_id].selected_question_ids is None
+    ]
+
+    def generate_missing_papers(total_marks_value, target_student_ids, prior_papers, prior_keys):
         original_total_marks = exam.total_marks
         exam.total_marks = total_marks_value
         try:
             context = prepare_session_question_generation_context(exam, db)
-            # Only active assignees count against available unique-paper capacity.
-            context["previous_selections"] = list(existing_papers)
+            context["previous_selections"] = list(prior_papers)
             generated_papers = {}
-            generated_keys = set(used_papers)
-            for assigned_student_id in student_ids:
-                existing_session = session_by_student.get(assigned_student_id)
-                if existing_session is not None and existing_session.selected_question_ids is not None:
-                    continue
+            generated_keys = set(prior_keys)
+            for assigned_student_id in target_student_ids:
                 try:
                     selected_question_ids = generate_session_question_ids(
                         exam=exam,
@@ -2959,46 +2961,61 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                         generation_context=context,
                     )
                 except ValueError as error:
-                    raise ValueError(
-                        f"Only {len(generated_keys)} valid distinct paper(s) could be prepared for {len(student_ids)} assigned student(s). {error}"
-                    ) from error
+                    return generated_papers, generated_keys, error
                 paper_key = frozenset(selected_question_ids)
                 if exam.randomize_questions is not False and paper_key in generated_keys:
-                    raise ValueError("The assigned question pool cannot create a different question paper for every student.")
+                    return generated_papers, generated_keys, ValueError(
+                        "The assigned question pool cannot create a different question paper for every student."
+                    )
                 generated_keys.add(paper_key)
                 generated_papers[assigned_student_id] = selected_question_ids
-            return generated_papers, generated_keys
+            return generated_papers, generated_keys, None
         finally:
             exam.total_marks = original_total_marks
 
-    fallback_marks_used = False
-    try:
-        generated, final_paper_keys = generate_missing_papers(exam.total_marks)
-    except ValueError as error:
-        error_text = str(error).casefold()
-        can_use_marks_fallback = exam.total_marks is not None and any(
-            phrase in error_text for phrase in (
-                "total marks", "maximum marks", "marks must", "different question paper",
-                "cannot create a paper with exactly",
-            )
+    fallback_student_ids = set()
+    generated = {}
+    final_paper_keys = set(used_papers)
+    if missing_student_ids:
+        normal_generated, normal_keys, normal_error = generate_missing_papers(
+            exam.total_marks, missing_student_ids, existing_papers, used_papers,
         )
-        if not can_use_marks_fallback:
-            if str(error).startswith("Only "):
-                raise
-            raise ValueError(
-                f"Only {len(used_papers)} valid distinct paper(s) could be prepared for {len(student_ids)} assigned student(s). "
-                f"Add more eligible questions or adjust the configured question distribution. {error}"
-            ) from error
-        try:
-            generated, final_paper_keys = generate_missing_papers(None)
-            fallback_marks_used = True
-        except ValueError as fallback_error:
-            if str(fallback_error).startswith("Only "):
-                raise ValueError(f"{fallback_error} Per-student marks fallback did not provide enough unique papers.") from fallback_error
-            raise ValueError(
-                f"Only {len(used_papers)} valid distinct paper(s) could be prepared even after the per-student marks fallback. "
-                f"Add more eligible questions or adjust the configured question distribution. {fallback_error}"
-            ) from fallback_error
+        generated.update(normal_generated)
+        final_paper_keys = set(normal_keys)
+
+        if normal_error is not None:
+            error_text = str(normal_error).casefold()
+            can_use_marks_fallback = exam.total_marks is not None and any(
+                phrase in error_text for phrase in (
+                    "different question paper",
+                    "cannot create a paper with exactly",
+                    "cannot supply the required",
+                )
+            )
+            if not can_use_marks_fallback:
+                raise ValueError(
+                    f"Only {len(final_paper_keys)} valid distinct paper(s) could be prepared for {len(student_ids)} assigned student(s). "
+                    f"Add more eligible questions or adjust the configured question distribution. {normal_error}"
+                ) from normal_error
+
+            remaining_student_ids = [
+                student_id for student_id in missing_student_ids
+                if student_id not in normal_generated
+            ]
+            fallback_prior_papers = existing_papers + list(normal_generated.values())
+            fallback_generated, fallback_keys, fallback_error = generate_missing_papers(
+                None, remaining_student_ids, fallback_prior_papers, normal_keys,
+            )
+            generated.update(fallback_generated)
+            final_paper_keys = set(fallback_keys)
+            fallback_student_ids = set(fallback_generated)
+            if fallback_error is not None:
+                raise ValueError(
+                    f"Only {len(final_paper_keys)} valid distinct paper(s) could be prepared for {len(student_ids)} assigned student(s), even after the per-student marks fallback. "
+                    f"Add more eligible questions or adjust the configured question distribution. {fallback_error}"
+                ) from fallback_error
+
+    fallback_marks_used = bool(fallback_student_ids)
 
     if persist:
         selected_by_student = {}
@@ -3038,7 +3055,14 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
         for student_id, selected_ids in selected_by_student.items():
             student_session = session_by_student[student_id]
             selected_questions = [questions_by_id[question_id] for question_id in selected_ids]
-            if fallback_marks_used:
+            session_has_started = (
+                student_session.started_at is not None
+                or student_session.status not in (None, "not_started")
+            )
+            if session_has_started:
+                # Started attempts and their mark snapshots are immutable.
+                continue
+            if student_id in fallback_student_ids:
                 ai_proposal = _ai_suggest_fallback_question_marks(exam, selected_questions)
                 marks_snapshot = allocate_fallback_question_marks(
                     exam,

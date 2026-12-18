@@ -2083,6 +2083,55 @@ def test_marks_fallback_keeps_each_student_paper_at_the_configured_total(client,
     assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
 
 
+
+def test_marks_fallback_is_used_only_for_papers_without_a_normal_marks_combination(client, db_session):
+    creator = create_user(db_session, "examiner", "partial_marks_fallback_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"partial_marks_fallback_student_{index}@test.com")
+        for index in range(3)
+    ]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Fallback Only For Remaining Papers", subject="Science", duration_minutes=30,
+        total_questions=2, total_marks=10, randomize_questions=True,
+        selection_rules={"group_counts": {"easy|MCQ": 1, "hard|long_answer": 1}},
+        start_time=start.replace(tzinfo=None), end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(question_text="Easy MCQ one", question_type="MCQ", subject="Science", difficulty="easy", marks=1, created_by=creator.id),
+        QuestionBank(question_text="Easy MCQ two", question_type="MCQ", subject="Science", difficulty="easy", marks=2, created_by=creator.id),
+        QuestionBank(question_text="Hard long one", question_type="long_answer", subject="Science", difficulty="hard", marks=9, created_by=creator.id),
+        QuestionBank(question_text="Hard long two", question_type="long_answer", subject="Science", difficulty="hard", marks=8, created_by=creator.id),
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index))
+    for student in students:
+        db_session.add(ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True))
+    db_session.commit()
+
+    validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True, validation.json()
+
+    sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
+    assert len(sessions) == 3
+    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 3
+    question_by_id = {question.id: question for question in questions}
+    normal_mark_papers = []
+    fallback_mark_papers = []
+    for session in sessions:
+        marks = session.question_marks_snapshot
+        assert sum(marks.values()) == 10
+        if all(marks[str(question_id)] == question_by_id[question_id].marks for question_id in session.selected_question_ids):
+            normal_mark_papers.append(session)
+        else:
+            fallback_mark_papers.append(session)
+    assert len(normal_mark_papers) == 2
+    assert len(fallback_mark_papers) == 1
+
 def test_validation_blocks_publication_when_distinct_papers_are_insufficient(client, db_session):
     creator = create_user(db_session, "examiner", "paper_capacity_creator@test.com")
     students = [

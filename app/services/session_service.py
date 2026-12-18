@@ -711,6 +711,11 @@ def generate_session_question_ids(
         selected_ids = build_candidate(0)
     elif remaining_count == 0:
         selected_ids = build_candidate(0)
+        if exam.randomize_questions is not False and frozenset(selected_ids) in used_papers:
+            raise ValueError(
+                "The assigned question pool cannot create a different question paper for every student. "
+                "At least one non-mandatory question must differ between student papers."
+            )
     else:
         # Balance question exposure across students. Mandatory questions are
         # excluded because they intentionally appear in every paper.
@@ -804,6 +809,73 @@ def generate_session_question_ids(
         # an otherwise valid paper when the class has limited question capacity.
         if best_candidates:
             selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
+
+    # Sampling is a preference, never proof that the remaining combinations
+    # are exhausted. Search the actual combinations before reporting capacity
+    # failure or invoking the per-paper marks fallback.
+    if selected_ids is None and exam.randomize_questions is not False and remaining_count > 0:
+        import itertools
+        import random
+
+        exhaustive_questions = list(optional_questions)
+        random.Random(f"{exam.id}-{student_id}-exhaustive").shuffle(exhaustive_questions)
+        target_marks_cents = round(float(exam.total_marks) * 100) if exam.total_marks is not None else None
+
+        def combination_matches_rules(candidate_questions):
+            if len(mandatory_questions) + len(candidate_questions) != question_count:
+                return False
+            if remaining_group_counts is not None:
+                observed = {}
+                for question in candidate_questions:
+                    key = f"{_enum_value(question.difficulty)}|{_enum_value(question.question_type)}"
+                    observed[key] = observed.get(key, 0) + 1
+                if any(observed.get(key, 0) != int(required) for key, required in remaining_group_counts.items()):
+                    return False
+            else:
+                if remaining_difficulty_counts is not None:
+                    observed = {}
+                    for question in candidate_questions:
+                        key = _enum_value(question.difficulty)
+                        observed[key] = observed.get(key, 0) + 1
+                    if any(observed.get(key, 0) != int(required) for key, required in remaining_difficulty_counts.items()):
+                        return False
+                if remaining_type_counts is not None:
+                    observed = {}
+                    for question in candidate_questions:
+                        key = _enum_value(question.question_type)
+                        observed[key] = observed.get(key, 0) + 1
+                    if any(observed.get(key, 0) != int(required) for key, required in remaining_type_counts.items()):
+                        return False
+            if target_marks_cents is not None:
+                amount = round(mandatory_marks * 100)
+                for question in candidate_questions:
+                    q_type = _enum_value(question.question_type)
+                    difficulty = _enum_value(question.difficulty)
+                    group_key = f"{difficulty}|{q_type}"
+                    value = (
+                        individual_marks.get(str(question.id), question.marks or 0)
+                        if individual_marks else configured_marks.get(group_key, question.marks or 0)
+                    )
+                    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                        return False
+                    cents = round(float(value) * 100)
+                    if not math.isclose(cents / 100, float(value), rel_tol=0, abs_tol=0.0001):
+                        return False
+                    amount += cents
+                if amount != target_marks_cents:
+                    return False
+            return True
+
+        for optional_combination in itertools.combinations(exhaustive_questions, remaining_count):
+            if not combination_matches_rules(optional_combination):
+                continue
+            candidate_ids = [question.id for question in mandatory_questions]
+            candidate_ids.extend(question.id for question in optional_combination)
+            if frozenset(candidate_ids) in used_papers:
+                continue
+            random.Random(f"{exam.id}-{student_id}-exhaustive-order").shuffle(candidate_ids)
+            selected_ids = candidate_ids
+            break
 
     if selected_ids is None:
         # Reusing individual questions across students is acceptable, but
