@@ -327,20 +327,22 @@ PDF TEXT:
 {source_text}
 """
 
-        response = client.chat.completions.create(
-            model=model,
-            temperature=0.2,
-            max_tokens=16000,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": "You are an expert examination question setter. Follow the requested schema exactly and never invent facts."},
-                {"role": "user", "content": prompt},
-            ],
-        )
-        content = response.choices[0].message.content or "{}"
         try:
+            response = client.chat.completions.create(
+                model=model,
+                temperature=0.2,
+                max_tokens=16000,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": "You are an expert examination question setter. Follow the requested schema exactly and never invent facts."},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+            content = response.choices[0].message.content or "{}"
             payload = json.loads(content)
-        except (TypeError, json.JSONDecodeError):
+        except Exception:
+            # A failed or malformed batch must not discard questions returned
+            # by earlier batches. The targeted retry below will fill its gaps.
             payload = {}
         batch_questions = payload.get("questions") if isinstance(payload, dict) else None
         if isinstance(batch_questions, list):
