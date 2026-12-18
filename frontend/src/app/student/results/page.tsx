@@ -98,7 +98,7 @@ export default function StudentResultsPage() {
   useEffect(() => { loadResults(); }, [loadResults]);
   useEffect(() => {
     const refresh = () => { if (document.visibilityState === "visible") void loadResults(true); };
-    const timer = window.setInterval(refresh, 5000);
+    const timer = window.setInterval(refresh, 15000);
     window.addEventListener("focus", refresh);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [loadResults]);

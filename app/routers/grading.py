@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.dependencies import get_current_user
@@ -933,12 +933,25 @@ def get_session_answer_review(
                 ExamQuestion.exam_id == exam.id
             ).order_by(ExamQuestion.question_order.asc(), ExamQuestion.id.asc()).all()
         ]
-    questions = db.query(QuestionBank).filter(
+    questions = db.query(QuestionBank).options(
+        selectinload(QuestionBank.options)
+    ).filter(
         QuestionBank.id.in_(ordered_ids or [-1])
     ).all()
     question_by_id = {question.id: question for question in questions}
     answers = db.query(Answer).filter(Answer.session_id == session.id).all()
     answer_by_question = {answer.question_id: answer for answer in answers}
+    answer_ids = [answer.id for answer in answers]
+    revisions_by_answer: dict[int, list[AnswerMarkRevision]] = {}
+    if answer_ids:
+        all_revisions = db.query(AnswerMarkRevision).filter(
+            AnswerMarkRevision.answer_id.in_(answer_ids)
+        ).order_by(
+            AnswerMarkRevision.answer_id.asc(),
+            AnswerMarkRevision.revision_number.asc(),
+        ).all()
+        for revision in all_revisions:
+            revisions_by_answer.setdefault(revision.answer_id, []).append(revision)
 
     review_items = []
     for order, question_id in enumerate(ordered_ids, start=1):
@@ -946,11 +959,7 @@ def get_session_answer_review(
         if question is None:
             continue
         answer = answer_by_question.get(question_id)
-        revisions = []
-        if answer is not None:
-            revisions = db.query(AnswerMarkRevision).filter(
-                AnswerMarkRevision.answer_id == answer.id
-            ).order_by(AnswerMarkRevision.revision_number.asc()).all()
+        revisions = revisions_by_answer.get(answer.id, []) if answer is not None else []
         current_marks = answer.awarded_marks if answer is not None else None
         evaluation_count = (1 + len(revisions)) if current_marks is not None else 0
         question_type_value = getattr(question.question_type, "value", question.question_type)
