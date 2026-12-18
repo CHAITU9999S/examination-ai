@@ -595,30 +595,39 @@ def _delete_exam_and_history(db: Session, exam_id: int) -> None:
     db.query(Exam).filter(Exam.id == exam_id).delete(synchronize_session=False)
 
     # Remove only detached questions that have no remaining use anywhere.
-    for question_id in question_ids:
-        still_used = any((
-            db.query(ExamQuestion.id).filter(
-                ExamQuestion.question_id == question_id
-            ).first(),
-            db.query(Answer.id).filter(
-                Answer.question_id == question_id
-            ).first(),
-            db.query(QuestionCollectionItem.id).filter(
-                QuestionCollectionItem.question_id == question_id
-            ).first(),
-            db.query(QuestionBank.id).filter(
-                QuestionBank.source_question_id == question_id
-            ).first(),
-        ))
-        question = db.query(QuestionBank).filter(
-            QuestionBank.id == question_id,
-            QuestionBank.created_by.is_(None),
-        ).first()
-        if question is not None and not still_used:
-            db.query(Option).filter(
-                Option.question_id == question_id
-            ).delete(synchronize_session=False)
-            db.delete(question)
+    candidate_questions = db.query(QuestionBank).filter(
+        QuestionBank.id.in_(question_ids or [-1]),
+        QuestionBank.created_by.is_(None),
+    ).all()
+    candidate_ids = {question.id for question in candidate_questions}
+    still_assigned_ids = {
+        row[0] for row in db.query(ExamQuestion.question_id).filter(
+            ExamQuestion.question_id.in_(candidate_ids or {-1})
+        ).distinct().all()
+    }
+    answered_ids = {
+        row[0] for row in db.query(Answer.question_id).filter(
+            Answer.question_id.in_(candidate_ids or {-1})
+        ).distinct().all()
+    }
+    collection_ids = {
+        row[0] for row in db.query(QuestionCollectionItem.question_id).filter(
+            QuestionCollectionItem.question_id.in_(candidate_ids or {-1})
+        ).distinct().all()
+    }
+    source_ids = {
+        row[0] for row in db.query(QuestionBank.source_question_id).filter(
+            QuestionBank.source_question_id.in_(candidate_ids or {-1})
+        ).distinct().all()
+    }
+    removable_ids = candidate_ids - still_assigned_ids - answered_ids - collection_ids - source_ids
+    if removable_ids:
+        db.query(Option).filter(
+            Option.question_id.in_(removable_ids)
+        ).delete(synchronize_session=False)
+        for question in candidate_questions:
+            if question.id in removable_ids:
+                db.delete(question)
 
 
 def _anonymize_deleted_account(user: User) -> None:
@@ -742,40 +751,44 @@ def _delete_account_preserving_history(
                     QuestionCollection.id.in_(collection_ids)
                 ).delete(synchronize_session=False)
 
-            owned_question_ids = [
-                row[0] for row in db.query(QuestionBank.id).filter(
-                    QuestionBank.created_by == target.id
-                ).all()
-            ]
-            for question_id in owned_question_ids:
-                used = any((
-                    db.query(ExamQuestion.id).filter(
-                        ExamQuestion.question_id == question_id
-                    ).first(),
-                    db.query(Answer.id).filter(
-                        Answer.question_id == question_id
-                    ).first(),
-                    db.query(QuestionCollectionItem.id).filter(
-                        QuestionCollectionItem.question_id == question_id
-                    ).first(),
-                    db.query(QuestionBank.id).filter(
-                        QuestionBank.source_question_id == question_id
-                    ).first(),
-                ))
-                question = db.query(QuestionBank).filter(
-                    QuestionBank.id == question_id
-                ).first()
-                if question is None:
-                    continue
-                if used:
-                    # Keep ownership attribution on the deleted-account tombstone.
-                    # Retained questions appear in Admin > Retained Data.
-                    pass
-                else:
-                    db.query(Option).filter(
-                        Option.question_id == question_id
-                    ).delete(synchronize_session=False)
-                    db.delete(question)
+            owned_questions = db.query(QuestionBank).filter(
+                QuestionBank.created_by == target.id
+            ).all()
+            owned_question_ids = {question.id for question in owned_questions}
+            still_assigned_ids = {
+                row[0] for row in db.query(ExamQuestion.question_id).filter(
+                    ExamQuestion.question_id.in_(owned_question_ids or {-1})
+                ).distinct().all()
+            }
+            answered_ids = {
+                row[0] for row in db.query(Answer.question_id).filter(
+                    Answer.question_id.in_(owned_question_ids or {-1})
+                ).distinct().all()
+            }
+            collection_question_ids = {
+                row[0] for row in db.query(QuestionCollectionItem.question_id).filter(
+                    QuestionCollectionItem.question_id.in_(owned_question_ids or {-1})
+                ).distinct().all()
+            }
+            source_question_ids = {
+                row[0] for row in db.query(QuestionBank.source_question_id).filter(
+                    QuestionBank.source_question_id.in_(owned_question_ids or {-1})
+                ).distinct().all()
+            }
+            used_question_ids = (
+                still_assigned_ids | answered_ids
+                | collection_question_ids | source_question_ids
+            )
+            removable_question_ids = owned_question_ids - used_question_ids
+            if removable_question_ids:
+                db.query(Option).filter(
+                    Option.question_id.in_(removable_question_ids)
+                ).delete(synchronize_session=False)
+                for question in owned_questions:
+                    if question.id in removable_question_ids:
+                        db.delete(question)
+            # Questions still in use retain ownership attribution on the
+            # deleted-account tombstone for Admin > Retained Data.
 
         # Remove assignments involving this account. Revision history and
         # Admin activity logs are intentionally retained for later review.
