@@ -3418,6 +3418,19 @@ def publish_exam(
     saved_sessions = list(saved_by_student.values())
     if any(student_id not in saved_by_student for student_id in active_student_ids):
         raise HTTPException(status_code=409, detail="One or more assigned students do not have a pre-generated paper. Run paper validation again before publishing.")
+    for saved_session in saved_sessions:
+        selected_ids = saved_session.selected_question_ids or []
+        snapshot = saved_session.question_marks_snapshot
+        if not isinstance(snapshot, dict) or set(snapshot) != {str(question_id) for question_id in selected_ids}:
+            raise HTTPException(status_code=409, detail="One or more assigned students are missing a complete saved mark allocation. Run paper validation again before publishing.")
+        if any(
+            isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0
+            for value in snapshot.values()
+        ):
+            raise HTTPException(status_code=409, detail="One or more assigned students have an invalid saved mark allocation. Run paper validation again before publishing.")
+        if exam.total_marks is not None and not math.isclose(sum(float(value) for value in snapshot.values()), float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
+            raise HTTPException(status_code=409, detail="A saved student paper does not add up to the configured Total Marks. Run paper validation again before publishing.")
+
     if exam.randomize_questions is not False:
         paper_keys = [frozenset(session.selected_question_ids or []) for session in saved_sessions]
         if len(paper_keys) != len(set(paper_keys)):
