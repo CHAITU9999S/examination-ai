@@ -2083,6 +2083,73 @@ def test_marks_fallback_keeps_each_student_paper_at_the_configured_total(client,
     assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
 
 
+def test_fallback_marks_never_rewrite_an_existing_started_attempt(client, db_session):
+    creator = create_user(db_session, "examiner", "started_fallback_owner@test.com")
+    started_student = create_user(db_session, "student", "started_fallback_started@test.com")
+    new_student = create_user(db_session, "student", "started_fallback_new@test.com")
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Preserve Started Attempt During Fallback", subject="Science",
+        duration_minutes=30, total_questions=2, total_marks=6,
+        randomize_questions=True,
+        start_time=start.replace(tzinfo=None),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Started fallback question {index}",
+            question_type="short_answer", subject="Science",
+            difficulty="medium", marks=4, created_by=creator.id,
+        )
+        for index in range(3)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(
+            exam_id=exam.id, question_id=question.id, question_order=index,
+        ))
+    db_session.add_all([
+        ExamAssignment(
+            exam_id=exam.id, student_id=started_student.id,
+            assigned_by=creator.id, is_active=True,
+        ),
+        ExamAssignment(
+            exam_id=exam.id, student_id=new_student.id,
+            assigned_by=creator.id, is_active=True,
+        ),
+    ])
+    original_snapshot = {str(questions[0].id): 4, str(questions[1].id): 4}
+    started_session = ExamSession(
+        exam_id=exam.id, student_id=started_student.id,
+        started_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        status="in_progress",
+        selected_question_ids=[questions[0].id, questions[1].id],
+        question_marks_snapshot=original_snapshot.copy(),
+    )
+    db_session.add(started_session)
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True, validation.json()
+    db_session.refresh(started_session)
+    assert started_session.selected_question_ids == [questions[0].id, questions[1].id]
+    assert started_session.question_marks_snapshot == original_snapshot
+    new_session = db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.student_id == new_student.id,
+    ).one()
+    assert len(new_session.selected_question_ids) == 2
+    assert set(new_session.selected_question_ids) != set(started_session.selected_question_ids)
+    assert sum(new_session.question_marks_snapshot.values()) == 6
+
+
 def test_validation_blocks_publication_when_distinct_papers_are_insufficient(client, db_session):
     creator = create_user(db_session, "examiner", "paper_capacity_creator@test.com")
     students = [

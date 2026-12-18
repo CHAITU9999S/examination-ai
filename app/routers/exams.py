@@ -3037,6 +3037,33 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
         from app.services.exam_marks import allocate_fallback_question_marks, get_question_maximum_marks
         for student_id, selected_ids in selected_by_student.items():
             student_session = session_by_student[student_id]
+            session_has_started = (
+                student_session.started_at is not None
+                or student_session.status not in (None, "not_started")
+            )
+            # A started attempt is immutable. In particular, a later fallback
+            # allocation for newly generated papers must never rewrite the
+            # maximum marks that were already shown to this student.
+            if session_has_started:
+                saved_snapshot = student_session.question_marks_snapshot
+                if saved_snapshot is not None:
+                    if (
+                        not isinstance(saved_snapshot, dict)
+                        or set(saved_snapshot) != {str(question_id) for question_id in selected_ids}
+                        or any(
+                            isinstance(value, bool)
+                            or not isinstance(value, (int, float))
+                            or not math.isfinite(value)
+                            or value <= 0
+                            for value in saved_snapshot.values()
+                        )
+                    ):
+                        raise ValueError(
+                            f"The existing started attempt for student {student_id} has an invalid saved mark allocation. "
+                            "The attempt was not changed; contact support for review."
+                        )
+                continue
+
             selected_questions = [questions_by_id[question_id] for question_id in selected_ids]
             if fallback_marks_used:
                 ai_proposal = _ai_suggest_fallback_question_marks(exam, selected_questions)
