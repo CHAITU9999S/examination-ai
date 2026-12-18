@@ -2781,6 +2781,17 @@ def _paper_validation_fingerprint(exam: Exam, db: Session) -> str:
         ExamAssignment.exam_id == exam.id,
         ExamAssignment.is_active.is_(True),
     ).order_by(ExamAssignment.student_id.asc()).all()]
+    question_ids = [question.id for _, question in question_rows]
+    option_rows = db.query(Option).filter(
+        Option.question_id.in_(question_ids or [-1]),
+    ).order_by(Option.question_id.asc(), Option.id.asc()).all()
+    options_by_question = {}
+    for option in option_rows:
+        options_by_question.setdefault(option.question_id, []).append({
+            "id": option.id,
+            "text": option.option_text,
+            "is_correct": bool(option.is_correct),
+        })
     payload = {
         "exam": {
             "total_questions": exam.total_questions,
@@ -2800,6 +2811,9 @@ def _paper_validation_fingerprint(exam: Exam, db: Session) -> str:
             "difficulty": getattr(question.difficulty, "value", question.difficulty),
             "marks": question.marks,
             "negative_marks": question.negative_marks,
+            "expected_answer": question.expected_answer,
+            "model_answer_text": question.model_answer_text,
+            "options": options_by_question.get(question.id, []),
         } for assignment, question in question_rows],
         "active_student_ids": active_student_ids,
     }
@@ -2813,7 +2827,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
     if not student_ids:
         # Still validate the paper rules when an exam has not been assigned yet.
         generate_session_question_ids(exam=exam, student_id=2147483647, db=db)
-        return {"assigned_student_count": 0, "papers_pre_generated": 0, "distinct_papers_proven": 1}
+        return {"assigned_student_count": 0, "papers_pre_generated": 0, "distinct_papers_proven": 0, "marks_fallback_used": False}
 
     sessions = db.query(ExamSession).options(defer(ExamSession.face_capture_data)).filter(
         ExamSession.exam_id == exam.id,
