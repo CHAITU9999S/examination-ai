@@ -727,13 +727,15 @@ def _delete_account_preserving_history(
                 _delete_session_history(db, unfinished)
                 if completed:
                     retained_exam_ids.append(exam_id)
-                    # The examination is now historical, not scheduled.
-                    db.query(ExamAssignment).filter(
-                        ExamAssignment.exam_id == exam_id
-                    ).delete(synchronize_session=False)
                 else:
                     deleted_exam_ids.append(exam_id)
                     _delete_exam_and_history(db, exam_id)
+
+            # The retained examinations are now historical, not scheduled.
+            if retained_exam_ids:
+                db.query(ExamAssignment).filter(
+                    ExamAssignment.exam_id.in_(retained_exam_ids)
+                ).delete(synchronize_session=False)
 
             # Remove the deleted staff member's named banks. Keep question
             # records only when retained exams, completed answers, another
