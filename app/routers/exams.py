@@ -2941,6 +2941,11 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                     str(question.id): get_question_maximum_marks(exam, question)
                     for question in selected_questions
                 }
+            if any(
+                isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0
+                for value in marks_snapshot.values()
+            ):
+                raise ValueError(f"The saved maximum marks for student {student_id} must all be positive finite numbers.")
             if not isinstance(marks_snapshot, dict) or set(marks_snapshot) != {str(question_id) for question_id in selected_ids}:
                 raise ValueError(f"The saved mark allocation for student {student_id} does not match their question paper.")
             student_session.question_marks_snapshot = marks_snapshot
