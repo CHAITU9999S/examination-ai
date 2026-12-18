@@ -5,6 +5,16 @@ from app.models import User, Exam, ExamAssignment, ExamQuestion, ExamSession, Qu
 from app.question_bank_models import QuestionCollection, QuestionCollectionItem
 
 
+def validate_exam_before_publish(client, exam_id, creator):
+    response = client.get(
+        f"/exams/{exam_id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert response.status_code == 200
+    assert response.json()["valid"] is True
+    return response.json()
+
+
 def create_user(db, role, email):
     user = User(
         full_name=f"Test {role.title()}",
@@ -1877,6 +1887,7 @@ def test_exam_creator_can_publish_and_publication_time_is_returned(client, db_se
     ))
     db_session.commit()
 
+    validate_exam_before_publish(client, exam.id, creator)
     response = client.post(
         f"/exams/{exam.id}/publish",
         headers=get_auth_headers(creator),
@@ -1967,6 +1978,7 @@ def test_publishing_an_exam_twice_keeps_the_original_publication_time(client, db
     ))
     db_session.commit()
 
+    validate_exam_before_publish(client, exam.id, creator)
     first = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
     second = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
 
@@ -2226,6 +2238,7 @@ def test_student_overview_uses_exact_frozen_random_paper_marks_and_count(client,
         is_active=True,
     ))
     db_session.commit()
+    validate_exam_before_publish(client, exam_id, creator)
     publish_response = client.post(f"/exams/{exam_id}/publish", headers=get_auth_headers(creator))
     assert publish_response.status_code == 200
 
@@ -3095,6 +3108,7 @@ def test_missed_unpublished_start_can_be_rescheduled_before_publication(client, 
         headers=get_auth_headers(creator),
     )
     assert schedule.status_code == 200
+    validate_exam_before_publish(client, exam.id, creator)
     published = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
     assert published.status_code == 200
 
@@ -3222,6 +3236,7 @@ def test_published_unscheduled_exam_appears_in_student_unscheduled_section(clien
     ])
     db_session.commit()
 
+    validate_exam_before_publish(client, exam.id, creator)
     publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
     assert publish.status_code == 200
     overview = client.get("/exams/student-overview", headers=get_auth_headers(student))

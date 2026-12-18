@@ -3340,8 +3340,11 @@ def publish_exam(
         ExamSession.exam_id == exam_id,
         ExamSession.student_id.in_(active_student_ids or [-1]),
         ExamSession.selected_question_ids.isnot(None),
-    ).all()
-    saved_by_student = {session.student_id: session for session in saved_sessions}
+    ).order_by(ExamSession.id.desc()).all()
+    saved_by_student = {}
+    for saved_session in saved_sessions:
+        saved_by_student.setdefault(saved_session.student_id, saved_session)
+    saved_sessions = list(saved_by_student.values())
     if any(student_id not in saved_by_student for student_id in active_student_ids):
         raise HTTPException(status_code=409, detail="One or more assigned students do not have a pre-generated paper. Run paper validation again before publishing.")
     if exam.randomize_questions is not False:
