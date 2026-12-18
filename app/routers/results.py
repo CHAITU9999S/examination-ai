@@ -305,6 +305,9 @@ def get_my_published_results(
         Result,
         ExamSession,
         Exam,
+        ExamSession.face_capture_data.isnot(None).label("face_photo_available"),
+    ).options(
+        defer(ExamSession.face_capture_data)
     ).join(
         ExamSession,
         Result.session_id == ExamSession.id,
@@ -319,7 +322,7 @@ def get_my_published_results(
         Result.id.desc(),
     ).all()
 
-    exam_ids = list({exam.id for _, _, exam in rows})
+    exam_ids = list({exam.id for _, _, exam, face_photo_available in rows})
     cohort_marks_by_exam: dict[int, list[float]] = {}
     if exam_ids:
         cohort_rows = db.query(
@@ -335,7 +338,7 @@ def get_my_published_results(
         for cohort_exam_id, cohort_marks in cohort_rows:
             cohort_marks_by_exam.setdefault(cohort_exam_id, []).append(float(cohort_marks or 0))
     percentile_by_result_id = {}
-    for result, session, exam in rows:
+    for result, session, exam, face_photo_available in rows:
         cohort_marks = cohort_marks_by_exam.get(exam.id, [])
         percentile_by_result_id[result.id] = (
             round(sum(1 for marks in cohort_marks if marks <= float(result.obtained_marks or 0)) / len(cohort_marks) * 100, 2)
@@ -359,7 +362,7 @@ def get_my_published_results(
                 "percentile": percentile_by_result_id.get(result.id, 0.0),
                 "face_photo_url": f"/results/sessions/{session.id}/face-photo" if face_photo_available else None,
             }
-            for result, session, exam in rows
+            for result, session, exam, face_photo_available in rows
         ]
     }
 
@@ -1056,7 +1059,7 @@ def get_my_result_details(
         "submitted_at": session.submitted_at,
         "published_at": result.published_at,
         "last_updated_at": result.evaluated_at,
-        "face_photo_url": f"/results/sessions/{session.id}/face-photo" if session.face_capture_data else None,
+        "face_photo_url": f"/results/sessions/{session.id}/face-photo" if face_photo_available else None,
         "total_marks": result.total_marks,
         "obtained_marks": result.obtained_marks,
         "percentage": result.percentage,
