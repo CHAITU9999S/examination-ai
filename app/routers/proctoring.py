@@ -595,6 +595,48 @@ def _exam_attribution(exam: Exam, student_id: int, db: Session) -> dict:
     }
 
 
+def _exam_attribution_batch(pairs: list[tuple[Exam, int]], db: Session) -> dict:
+    exam_by_id = {exam.id: exam for exam, _ in pairs}
+    pair_keys = {(exam.id, student_id) for exam, student_id in pairs}
+    creator_ids = {exam.created_by for exam, _ in pairs if exam.created_by is not None}
+    creators = {
+        user.id: user for user in db.query(User).filter(User.id.in_(creator_ids or {-1})).all()
+    }
+    exam_ids = {exam_id for exam_id, _ in pair_keys}
+    student_ids = {student_id for _, student_id in pair_keys}
+    assignments_by_pair = {}
+    if exam_ids and student_ids:
+        assignments = db.query(ExamAssignment).filter(
+            ExamAssignment.exam_id.in_(exam_ids),
+            ExamAssignment.student_id.in_(student_ids),
+        ).order_by(ExamAssignment.id.asc()).all()
+        for assignment in assignments:
+            key = (assignment.exam_id, assignment.student_id)
+            if key in pair_keys:
+                assignments_by_pair.setdefault(key, assignment)
+    assigner_ids = {
+        assignment.assigned_by
+        for assignment in assignments_by_pair.values()
+        if assignment.assigned_by is not None
+    }
+    assigners = {
+        user.id: user for user in db.query(User).filter(User.id.in_(assigner_ids or {-1})).all()
+    }
+    output = {}
+    for exam_id, student_id in pair_keys:
+        exam = exam_by_id[exam_id]
+        assignment = assignments_by_pair.get((exam_id, student_id))
+        creator = creators.get(exam.created_by)
+        assigner = assigners.get(assignment.assigned_by) if assignment else None
+        output[(exam_id, student_id)] = {
+            "creator_name": creator.full_name if creator else "Unknown",
+            "creator_role": creator.role if creator else None,
+            "assigned_by_name": assigner.full_name if assigner else "Unknown",
+            "assigned_by_role": assigner.role if assigner else None,
+        }
+    return output
+
+
 # ==========================================
 # LIST FLAGGED EXAMINATION SESSIONS
 # ==========================================
@@ -635,21 +677,78 @@ def list_flagged_proctoring_sessions(
         ExamSession.id.desc(),
     ).limit(250).all()
 
-    flagged_sessions = []
-    for session, exam, student in rows:
-        event_rows = db.query(
+    session_ids = [session.id for session, _, _ in rows]
+    event_counts_by_session = {}
+    block_rows_by_session = {}
+    events_by_session = {}
+    decision_users_by_id = {}
+
+    if session_ids:
+        count_rows = db.query(
+            ProctorEvent.session_id,
             ProctorEvent.event_type,
             func.count(ProctorEvent.id),
         ).filter(
-            ProctorEvent.session_id == session.id,
+            ProctorEvent.session_id.in_(session_ids)
         ).group_by(
+            ProctorEvent.session_id,
             ProctorEvent.event_type,
         ).all()
+        for session_id, event_type, count in count_rows:
+            event_counts_by_session.setdefault(session_id, {})[event_type] = int(count)
 
-        event_counts = {
-            event_type: int(count)
-            for event_type, count in event_rows
+        block_rows = db.query(ExamBlockRequest).filter(
+            ExamBlockRequest.session_id.in_(session_ids)
+        ).order_by(
+            ExamBlockRequest.session_id.asc(),
+            ExamBlockRequest.created_at.asc(),
+            ExamBlockRequest.id.asc(),
+        ).all()
+        decision_ids = {
+            block.decided_by for block in block_rows if block.decided_by is not None
         }
+        decision_users_by_id = {
+            user.id: user for user in db.query(User).filter(
+                User.id.in_(decision_ids or {-1})
+            ).all()
+        }
+        for block in block_rows:
+            block_rows_by_session.setdefault(block.session_id, []).append(block)
+
+        ranked_events = db.query(
+            ProctorEvent.id.label("event_id"),
+            func.row_number().over(
+                partition_by=ProctorEvent.session_id,
+                order_by=(ProctorEvent.created_at.desc(), ProctorEvent.id.desc()),
+            ).label("event_rank"),
+        ).filter(
+            ProctorEvent.session_id.in_(session_ids)
+        ).subquery()
+        preview_rows = db.query(
+            ProctorEvent,
+            ProctorEvent.snapshot_data.isnot(None).label("snapshot_available"),
+        ).join(
+            ranked_events, ranked_events.c.event_id == ProctorEvent.id
+        ).filter(
+            ranked_events.c.event_rank <= 20
+        ).order_by(
+            ProctorEvent.session_id.asc(),
+            ProctorEvent.created_at.desc(),
+            ProctorEvent.id.desc(),
+        ).all()
+        for event, snapshot_available in preview_rows:
+            events_by_session.setdefault(event.session_id, []).append(
+                (event, bool(snapshot_available))
+            )
+
+    attribution_by_pair = _exam_attribution_batch(
+        [(exam, student.id) for session, exam, student in rows],
+        db,
+    )
+
+    flagged_sessions = []
+    for session, exam, student in rows:
+        event_counts = event_counts_by_session.get(session.id, {})
         tab_switch_count = event_counts.get("tab_switch", 0)
         threshold = (
             int(exam.max_tab_switch_warnings)
@@ -664,9 +763,7 @@ def list_flagged_proctoring_sessions(
         score = float(session.suspicion_score or 0)
         # A session is flagged by the actual recorded activity type, not only
         # by its aggregate score. A block request is itself a reviewable flag.
-        block_rows = db.query(ExamBlockRequest).filter(
-            ExamBlockRequest.session_id == session.id,
-        ).order_by(ExamBlockRequest.created_at.asc(), ExamBlockRequest.id.asc()).all()
+        block_rows = block_rows_by_session.get(session.id, [])
 
         flagged_types = []
         if block_rows:
@@ -713,7 +810,7 @@ def list_flagged_proctoring_sessions(
 
         block_history = []
         for block in block_rows:
-            decision_user = db.query(User).filter(User.id == block.decided_by).first() if block.decided_by else None
+            decision_user = decision_users_by_id.get(block.decided_by) if block.decided_by else None
             block_history.append({
                 "request_id": block.id,
                 "activity_type": block.activity_type,
@@ -728,26 +825,13 @@ def list_flagged_proctoring_sessions(
         # The flagged-session list displays snapshot availability, not the
         # snapshot bytes. Select a boolean so large base64 images stay in Postgres
         # until an examiner opens the dedicated proctoring-history view.
-        events = db.query(
-            ProctorEvent.id,
-            ProctorEvent.event_type,
-            ProctorEvent.description,
-            ProctorEvent.suspicion_points,
-            ProctorEvent.cumulative_suspicion_score,
-            ProctorEvent.created_at,
-            ProctorEvent.snapshot_data.isnot(None).label("snapshot_available"),
-        ).filter(
-            ProctorEvent.session_id == session.id,
-        ).order_by(
-            ProctorEvent.created_at.desc(),
-            ProctorEvent.id.desc(),
-        ).limit(20).all()
+        events = events_by_session.get(session.id, [])
 
         flagged_sessions.append({
             "session_id": session.id,
             "exam_id": exam.id,
             "exam_title": exam.title,
-            **_exam_attribution(exam, student.id, db),
+            **attribution_by_pair[(exam.id, student.id)],
             "student_id": student.id,
             "student_name": student.full_name,
             "session_status": session.status,
@@ -769,11 +853,11 @@ def list_flagged_proctoring_sessions(
                     "suspicion_points": event.suspicion_points,
                     "cumulative_suspicion_score": event.cumulative_suspicion_score,
                     "created_at": event.created_at,
-                    "snapshot_available": bool(event.snapshot_available),
+                    "snapshot_available": snapshot_available,
                 }
-                for event in events
+                for event, snapshot_available in events
             ],
-            "webcam_snapshots_available": any(event.snapshot_available for event in events),
+            "webcam_snapshots_available": any(snapshot_available for _, snapshot_available in events),
         })
 
     return {
