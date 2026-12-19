@@ -2169,7 +2169,7 @@ def test_publication_requires_revalidation_after_active_student_assignments_chan
 
     publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
     assert publish.status_code == 409
-    assert "validate the latest configuration" in publish.json()["detail"].casefold()
+    assert "validate the examination paper" in publish.json()["detail"].casefold()
 
     revalidation = client.get(
         f"/exams/{exam.id}/validate-configuration",
