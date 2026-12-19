@@ -2054,6 +2054,65 @@ def test_publication_requires_revalidation_after_question_content_changes(client
     assert "Validate the examination paper" in publish.json()["detail"]
 
 
+def test_publication_requires_revalidation_after_active_student_assignments_change(client, db_session):
+    creator = create_user(db_session, "examiner", "assignment_revalidation_creator@test.com")
+    first_student = create_user(db_session, "student", "assignment_revalidation_first@test.com")
+    second_student = create_user(db_session, "student", "assignment_revalidation_second@test.com")
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    exam = Exam(
+        title="Revalidate Changed Student Assignments",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        randomize_questions=True,
+        start_time=start.replace(tzinfo=None),
+        end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    question = QuestionBank(
+        question_text="Assignment fingerprint question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=1,
+        created_by=creator.id,
+    )
+    db_session.add_all([exam, question])
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1),
+        ExamAssignment(
+            exam_id=exam.id,
+            student_id=first_student.id,
+            assigned_by=creator.id,
+            is_active=True,
+        ),
+    ])
+    db_session.commit()
+
+    validate_exam_before_publish(client, exam.id, creator)
+
+    db_session.add(ExamAssignment(
+        exam_id=exam.id,
+        student_id=second_student.id,
+        assigned_by=creator.id,
+        is_active=True,
+    ))
+    db_session.commit()
+
+    publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
+    assert publish.status_code == 409
+    assert "validate the latest configuration" in publish.json()["detail"].casefold()
+
+    revalidation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+    assert revalidation.status_code == 200
+    assert revalidation.json()["valid"] is True
+    assert revalidation.json()["assigned_student_count"] == 2
+
+
 def test_marks_fallback_keeps_each_student_paper_at_the_configured_total(client, db_session):
     creator = create_user(db_session, "examiner", "paper_marks_fallback_creator@test.com")
     student = create_user(db_session, "student", "paper_marks_fallback_student@test.com")

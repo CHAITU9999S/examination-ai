@@ -2884,7 +2884,14 @@ def _paper_validation_fingerprint(exam: Exam, db: Session) -> str:
             "text": option.option_text,
             "is_correct": bool(option.is_correct),
         })
+    active_student_ids = [
+        row[0] for row in db.query(ExamAssignment.student_id).filter(
+            ExamAssignment.exam_id == exam.id,
+            ExamAssignment.is_active.is_(True),
+        ).order_by(ExamAssignment.student_id.asc()).all()
+    ]
     payload = {
+        "active_student_ids": active_student_ids,
         "exam": {
             "total_questions": exam.total_questions,
             "total_marks": exam.total_marks,
@@ -3822,6 +3829,15 @@ def publish_exam(
         )
 
     if exam.published_at is not None:
+        current_fingerprint = _paper_validation_fingerprint(exam, db)
+        if (
+            not exam.paper_validation_fingerprint
+            or exam.paper_validation_fingerprint != current_fingerprint
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="The examination settings, question bank, or active student assignments changed after validation. Unpublish before the scheduled start, validate the latest configuration, and publish again.",
+            )
         published_at = exam.published_at
         if published_at.tzinfo is None:
             published_at = published_at.replace(tzinfo=timezone.utc)

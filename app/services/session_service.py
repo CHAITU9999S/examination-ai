@@ -1024,13 +1024,10 @@ def generate_session_question_ids(
                 elif tie_breaker.random() < 0.05:
                     best_candidates[tie_breaker.randrange(len(best_candidates))] = candidate
 
-            # Do not stop at the balancing window while only fallback-mark
-            # candidates have been seen. Exact-mark options always take priority.
-            if scanned_candidates >= 100000 and (
-                (best_candidates and best_score[0] == 0 and best_score[1] == 0)
-                or (preflight_candidate_is_unused and preflight_candidate_is_exact)
-            ):
-                break
+            # Scan the complete mathematical combination space. A fixed scan
+            # cutoff silently under-reports the question bank's real capacity
+            # and can prevent valid papers beyond the first 100,000 combinations
+            # from ever entering the persistent pool.
 
         if best_candidates:
             selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
