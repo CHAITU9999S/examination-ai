@@ -896,6 +896,8 @@ export default function ExamQuestionBankPage() {
         manualAddSuggestions: Array.isArray(data.manual_add_suggestions) ? data.manual_add_suggestions : [],
         assignedStudentCount: Number(data.assigned_student_count || 0),
         distinctPapersProven: Number(data.distinct_papers_proven || 0),
+        maximumPaperCapacity: Number(data.maximum_paper_capacity ?? data.distinct_papers_proven ?? 0),
+        distinctPapersRequired: Number(data.distinct_papers_required || 0),
         paperCapacityShortfall: Number(data.paper_capacity_shortfall || 0),
         papersPreGenerated: Number(data.papers_pre_generated || 0),
       });
@@ -1361,7 +1363,7 @@ export default function ExamQuestionBankPage() {
           {validationResult && (
             <div role={validationResult.valid ? "status" : "alert"} className={`mt-4 rounded-lg border p-4 text-sm ${validationResult.valid ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : "border-amber-500/30 bg-amber-500/10 text-amber-100"}`}>
               <p className="font-semibold">{validationResult.message}</p>
-              <div className="mt-3 grid gap-2 sm:grid-cols-4">
+              <div className="mt-3 grid gap-2 sm:grid-cols-5">
                 <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Active assigned students</span><strong className="text-lg">{validationResult.assignedStudentCount ?? 0}</strong></div>
                 <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Maximum distinct random papers</span><strong className="text-lg">{validationResult.maximumPaperCapacity ?? validationResult.distinctPapersProven ?? 0}</strong></div>
                 <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Papers required for assigned students</span><strong className="text-lg">{validationResult.distinctPapersRequired ?? validationResult.assignedStudentCount ?? 0}</strong></div>
