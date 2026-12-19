@@ -2213,6 +2213,7 @@ def revoke_exam_assignment(
             # attempts keep their exact question and marks snapshots forever.
             student_session.selected_question_ids = None
             student_session.question_marks_snapshot = None
+            release_unstarted_paper_allocations(exam_id, db, [student_id])
     _audit_exam_action(db, current_user.id, "exam_student_access_revoked", {
         "exam_id": exam_id,
         "student_id": student_id,
@@ -3520,7 +3521,17 @@ def validate_exam_question_configuration(
     generation_error = None
     if not issues:
         try:
-            paper_summary = _prepare_assigned_student_papers(exam, db, active_student_ids, persist=False)
+            # Validation must remain possible for an already-published exam.
+            # Papers are intentionally not persisted before the scheduled start,
+            # so temporarily omit the publication marker while proving capacity.
+            publication_marker = exam.published_at
+            exam.published_at = None
+            try:
+                paper_summary = _prepare_assigned_student_papers(
+                    exam, db, active_student_ids, persist=False
+                )
+            finally:
+                exam.published_at = publication_marker
             paper_summary["maximum_paper_capacity"] = calculate_maximum_paper_capacity(exam, db)
             paper_summary["distinct_papers_proven"] = paper_summary["maximum_paper_capacity"]
             exam.paper_validation_fingerprint = _paper_validation_fingerprint(exam, db)
@@ -3985,6 +3996,19 @@ def unpublish_exam(
     if started_session is not None:
         raise HTTPException(status_code=409, detail="An examination cannot be unpublished after a student session has started.")
 
+    current_fingerprint = _paper_validation_fingerprint(exam, db)
+    if (
+        not exam.paper_validation_fingerprint
+        or exam.paper_validation_fingerprint != current_fingerprint
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Validate the examination paper after the latest question-bank, "
+                "settings, or student-assignment change before unpublishing."
+            ),
+        )
+
     exam.published_at = None
     _audit_exam_action(db, current_user.id, "examination_unpublished", {
         "exam_id": exam.id,
@@ -4115,6 +4139,12 @@ def delete_exam(
             db.query(AnswerMarkRevision).filter(
                 AnswerMarkRevision.answer_id.in_(answer_ids)
             ).delete(synchronize_session=False)
+
+        # Remove exam-owned paper rows explicitly, including for databases
+        # where foreign-key cascade enforcement is not enabled.
+        db.query(ExamPaperPool).filter(
+            ExamPaperPool.exam_id == exam_id
+        ).delete(synchronize_session=False)
 
         if session_ids:
             # Block requests reference both the examination and its session;

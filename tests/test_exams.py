@@ -3405,7 +3405,25 @@ def test_student_access_can_be_revoked_after_schedule_start_until_schedule_end(c
     db_session.add(exam)
     db_session.flush()
     assignment = ExamAssignment(exam_id=exam.id, student_id=student.id, assigned_by=creator.id, is_active=True)
-    db_session.add(assignment)
+    session = ExamSession(
+        exam_id=exam.id,
+        student_id=student.id,
+        status="not_started",
+        selected_question_ids=[101],
+        question_marks_snapshot={"101": 1},
+    )
+    db_session.add_all([assignment, session])
+    db_session.flush()
+    paper = ExamPaperPool(
+        exam_id=exam.id,
+        signature="a" * 64,
+        question_ids=[101],
+        marks_snapshot={"101": 1},
+        status="allocated",
+        allocated_student_id=student.id,
+        allocated_session_id=session.id,
+    )
+    db_session.add(paper)
     db_session.commit()
 
     response = client.delete(
@@ -3413,6 +3431,12 @@ def test_student_access_can_be_revoked_after_schedule_start_until_schedule_end(c
     )
     assert response.status_code == 200
     assert assignment.is_active is False
+    db_session.refresh(session)
+    db_session.refresh(paper)
+    assert session.selected_question_ids is None
+    assert paper.status == "available"
+    assert paper.allocated_student_id is None
+    assert paper.allocated_session_id is None
 
 
 def test_missed_unpublished_start_can_be_rescheduled_before_publication(client, db_session):
@@ -3504,6 +3528,7 @@ def test_unpublished_exam_can_be_unpublished_before_start_and_republished(client
     ])
     db_session.commit()
 
+    validate_exam_before_publish(client, exam.id, creator)
     response = client.post(f"/exams/{exam.id}/unpublish", headers=get_auth_headers(creator))
     assert response.status_code == 200
     db_session.refresh(exam)
@@ -4109,8 +4134,20 @@ def test_exam_deletion_removes_dependent_block_requests(client, db_session):
         reason="Suspicious activity threshold reached",
     )
     db_session.add(block_request)
+    db_session.flush()
+    paper = ExamPaperPool(
+        exam_id=exam_id,
+        signature="b" * 64,
+        question_ids=[999],
+        marks_snapshot={"999": 1},
+        status="locked",
+        allocated_student_id=student.id,
+        allocated_session_id=session.id,
+    )
+    db_session.add(paper)
     db_session.commit()
     block_request_id = block_request.id
+    paper_id = paper.id
 
     deleted = client.delete(
         f"/exams/{exam_id}",
@@ -4123,6 +4160,9 @@ def test_exam_deletion_removes_dependent_block_requests(client, db_session):
     ).first() is None
     assert db_session.query(ExamSession).filter(
         ExamSession.id == session.id
+    ).first() is None
+    assert db_session.query(ExamPaperPool).filter(
+        ExamPaperPool.id == paper_id
     ).first() is None
 
 

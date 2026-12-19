@@ -102,7 +102,7 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
     synthetic_student_id = 2_147_000_000
     try:
         exam.total_marks = None
-        while synthetic_student_id > 1_000_000_000:
+        while True:
             try:
                 selected_ids = generate_session_question_ids(
                     exam=exam,
