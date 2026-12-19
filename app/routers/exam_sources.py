@@ -35,12 +35,20 @@ def _owned_exam(db: Session, exam_id: int, user):
         raise HTTPException(status_code=404, detail="Examination not found.")
     if exam.created_by != user.id:
         raise HTTPException(status_code=403, detail="You can only add PDF questions to your own examinations.")
-    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first():
-        raise HTTPException(status_code=409, detail="The examination question pool is locked after a student session has been created.")
     scheduled_start = normalize_to_naive_utc(exam.start_time)
-    from datetime import datetime, timezone
-    if scheduled_start is not None and datetime.now(timezone.utc).replace(tzinfo=None) >= scheduled_start:
-        raise HTTPException(status_code=409, detail="The examination has started. Its question pool can no longer be changed.")
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    post_start_addition = bool(
+        exam.published_at is not None
+        and scheduled_start is not None
+        and now_utc >= scheduled_start
+    )
+    has_sessions = db.query(ExamSession.id).filter(ExamSession.exam_id == exam_id).first() is not None
+    if has_sessions and not post_start_addition:
+        raise HTTPException(status_code=409, detail="The examination question pool is locked after a student session has been created.")
+    if scheduled_start is not None and now_utc >= scheduled_start and not post_start_addition:
+        raise HTTPException(status_code=409, detail="Only a published examination can accept question additions after its scheduled start.")
+    if exam.published_at is not None and not post_start_addition:
+        raise HTTPException(status_code=409, detail="Unpublish the examination before changing its question sources.")
     return exam
 
 
@@ -170,6 +178,12 @@ async def generate_questions_from_exam_pdfs(
     current_user=Depends(require_role("examiner")),
 ):
     exam = _owned_exam(db, exam_id, current_user)
+    scheduled_start = normalize_to_naive_utc(exam.start_time)
+    post_start_addition = bool(
+        exam.published_at is not None
+        and scheduled_start is not None
+        and datetime.now(timezone.utc).replace(tzinfo=None) >= scheduled_start
+    )
     if source_mode not in {"pdf", "both"}:
         raise HTTPException(status_code=400, detail="Source mode must be PDF only or both PDF and Question Bank.")
     try:
@@ -370,7 +384,7 @@ async def generate_questions_from_exam_pdfs(
                     q_type == "multi_select" and index in (item.get("correct_option_indices") or [])
                 )
                 db.add(Option(question_id=question.id, option_text=str(option_text), is_correct=bool(correct)))
-            is_mandatory = mandatory_enabled and ai_marked_mandatory
+            is_mandatory = mandatory_enabled and ai_marked_mandatory and not post_start_addition
             if is_mandatory:
                 if mandatory_requested is not None and mandatory_created >= mandatory_remaining:
                     is_mandatory = False
@@ -387,11 +401,18 @@ async def generate_questions_from_exam_pdfs(
             created_ids.append(question.id)
 
         rules = dict(rules)
-        if mandatory_enabled and mandatory_requested is None:
+        if mandatory_enabled and mandatory_requested is None and not post_start_addition:
             rules["mandatory_question_count"] = manual_mandatory_count + mandatory_created
         rules["pdf_source_ids"] = list(dict.fromkeys(list(rules.get("pdf_source_ids") or []) + selected_ids + new_pdf_ids))
         rules["question_source_mode"] = source_mode
         exam.selection_rules = rules
+        if post_start_addition and created_ids:
+            db.flush()
+            from app.routers.exams import _reallocate_unstarted_assigned_papers
+            try:
+                _reallocate_unstarted_assigned_papers(exam, db)
+            except ValueError as error:
+                raise HTTPException(status_code=409, detail=str(error)) from error
         db.add(AdminActivityLog(
             actor_user_id=current_user.id,
             action="ai_questions_generated_from_pdf",

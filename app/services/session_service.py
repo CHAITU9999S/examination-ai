@@ -964,10 +964,15 @@ def generate_session_question_ids(
                     (candidate_mask & previous_mask).bit_count()
                     for previous_mask in previous_optional_masks
                 )
-                if (maximum_overlap / remaining_count) > maximum_allowed_overlap:
+                overlap_ratio = maximum_overlap / remaining_count
+                # Relax overlap in ordered 5% bands: 0%, 5%, 10%, 15%, 20%, 25%.
+                # The score below always prefers the lowest non-empty band.
+                overlap_step = int(math.ceil(max(0.0, overlap_ratio - 1e-10) / 0.05))
+                if overlap_step > 5:
                     continue
-                minimum_dissimilarity = 1.0 - (maximum_overlap / remaining_count)
+                minimum_dissimilarity = 1.0 - overlap_ratio
             else:
+                overlap_step = 0
                 minimum_dissimilarity = 1.0
 
             position_collisions = sum(
@@ -1003,6 +1008,7 @@ def generate_session_question_ids(
 
             diversity_score = candidate_diversity_score(optional_ids)
             score = (
+                overlap_step,
                 0 if exact_marks_match else 1,
                 tuple(-value for value in diversity_score),
                 -minimum_dissimilarity,
@@ -1021,17 +1027,15 @@ def generate_session_question_ids(
             # Do not stop at the balancing window while only fallback-mark
             # candidates have been seen. Exact-mark options always take priority.
             if scanned_candidates >= 100000 and (
-                (best_candidates and best_score[0] == 0)
+                (best_candidates and best_score[0] == 0 and best_score[1] == 0)
                 or (preflight_candidate_is_unused and preflight_candidate_is_exact)
             ):
                 break
 
-        if best_candidates and best_score[0] == 0:
+        if best_candidates:
             selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
         elif preflight_candidate_is_unused and preflight_candidate_is_exact:
             selected_ids = preflight_candidate
-        elif best_candidates:
-            selected_ids = best_candidates[tie_breaker.randrange(len(best_candidates))]
         elif target_optional_marks is not None and valid_candidates_seen == 0:
             raise ValueError(
                 f"The assigned question bank cannot create a paper with exactly "

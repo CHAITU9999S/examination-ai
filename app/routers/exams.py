@@ -17,7 +17,7 @@ from app.database import get_db
 from app.question_bank_models import QuestionCollectionItem
 from app.models import (
     AdminActivityLog, Exam, ExamQuestion, ExamSession, QuestionBank, Option, Answer,
-    AnswerMarkRevision, ExamPaperMarkRevision, Result, ProctorEvent, ExamAssignment, ExamConfigurationRevision, ExamQuestionMarksRevision, ExamBlockRequest, User,
+    AnswerMarkRevision, ExamPaperMarkRevision, Result, ProctorEvent, ExamAssignment, ExamConfigurationRevision, ExamQuestionMarksRevision, ExamBlockRequest, ExamPaperPool, User,
 )
 from app.schemas import ExamCreate, ExamScheduleUpdate, QuestionCreate, UserRole
 from app.services.question_validation import validate_question
@@ -40,6 +40,7 @@ from app.services.exam_config import (
     normalize_schedule_input_to_naive_utc,
 )
 from app.services.ai_provider import create_ai_client, get_ai_api_key, get_ai_model
+from app.services.paper_pool_service import allocate_exam_papers_to_students, calculate_maximum_paper_capacity, release_unstarted_paper_allocations
 
 
 router = APIRouter(
@@ -2123,6 +2124,11 @@ def list_exam_assignments(
         "exam_id": exam_id,
         "exam_end_time": exam.end_time,
         "assignment_closed": bool(exam.end_time is not None and now >= exam.end_time),
+        "paper_pool_counts": {
+            "generated": db.query(ExamPaperPool).filter(ExamPaperPool.exam_id == exam_id).count(),
+            "allocated": db.query(ExamPaperPool).filter(ExamPaperPool.exam_id == exam_id, ExamPaperPool.status.in_(("allocated", "locked"))).count(),
+            "remaining": db.query(ExamPaperPool).filter(ExamPaperPool.exam_id == exam_id, ExamPaperPool.status == "available").count(),
+        },
         "students": [
             {
                 "student_id": user.id,
@@ -2956,17 +2962,25 @@ def _ai_suggest_fallback_question_marks(exam: Exam, questions: list[QuestionBank
         return None
 
 
-def _paper_mark_signature(question_ids, marks_snapshot):
-    """Build a stable identity from question IDs and their per-paper maximum marks."""
-    return tuple(
-        (int(question_id), round(float(marks_snapshot[str(question_id)]) * 100))
-        for question_id in sorted(set(question_ids))
-    )
+def _paper_mark_signature(question_ids, marks_snapshot=None):
+    """Identify a paper by its question IDs, independent of order or marks."""
+    return tuple(sorted({int(question_id) for question_id in question_ids}))
 
 
 def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[int], persist: bool = False) -> dict:
-    """Prepare a unique question set per student, then use varied marks only as a last resort."""
+    """Prepare a unique question-ID set per student; marks never create paper identity."""
     student_ids = list(dict.fromkeys(int(student_id) for student_id in student_ids))
+    if persist and exam.randomize_questions is not False:
+        counts = allocate_exam_papers_to_students(exam, db, student_ids)
+        return {
+            "assigned_student_count": len(student_ids),
+            "papers_pre_generated": counts["allocated"],
+            "distinct_papers_proven": counts["generated"],
+            "marks_fallback_used": False,
+            "papers_generated": counts["generated"],
+            "papers_allocated": counts["allocated"],
+            "papers_remaining": counts["remaining"],
+        }
     if persist and exam.randomize_questions is not False:
         random.SystemRandom().shuffle(student_ids)
     else:
@@ -3422,6 +3436,7 @@ def _reallocate_unstarted_assigned_papers(exam: Exam, db: Session) -> dict:
         ExamSession.exam_id == exam.id,
         ExamSession.student_id.in_(active_student_ids),
     ).all()
+    release_unstarted_paper_allocations(exam.id, db, active_student_ids)
     for student_session in sessions:
         has_started = bool(
             student_session.started_at is not None
@@ -3494,6 +3509,8 @@ def validate_exam_question_configuration(
     if not issues:
         try:
             paper_summary = _prepare_assigned_student_papers(exam, db, active_student_ids, persist=False)
+            paper_summary["maximum_paper_capacity"] = calculate_maximum_paper_capacity(exam, db)
+            paper_summary["distinct_papers_proven"] = paper_summary["maximum_paper_capacity"]
             exam.paper_validation_fingerprint = _paper_validation_fingerprint(exam, db)
             exam.paper_validation_at = datetime.now(timezone.utc).replace(tzinfo=None)
             exam.paper_validation_by = current_user.id
@@ -3553,6 +3570,7 @@ def validate_exam_question_configuration(
         "assigned_student_count": paper_summary["assigned_student_count"],
         "distinct_papers_required": len(active_student_ids) if exam.randomize_questions is not False else (1 if active_student_ids else 0),
         "distinct_papers_proven": paper_summary["distinct_papers_proven"],
+        "maximum_paper_capacity": paper_summary.get("maximum_paper_capacity", paper_summary["distinct_papers_proven"]),
         "paper_capacity_shortfall": max(0, (len(active_student_ids) if exam.randomize_questions is not False else (1 if active_student_ids else 0)) - paper_summary["distinct_papers_proven"]),
         "papers_pre_generated": paper_summary["papers_pre_generated"],
         "marks_fallback_used": bool(paper_summary.get("marks_fallback_used", False)),

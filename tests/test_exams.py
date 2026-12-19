@@ -3835,11 +3835,12 @@ def test_random_papers_reuse_question_ids_only_after_capacity_is_exhausted_and_v
 
     assert validation.status_code == 200, validation.json()
     payload = validation.json()
-    assert payload["valid"] is True, payload
+    assert payload["valid"] is False, payload
     assert payload["assigned_student_count"] == 2
     assert payload["papers_pre_generated"] == 0
-    assert payload["distinct_papers_proven"] == 2
-    assert payload["marks_fallback_used"] is True
+    assert payload["distinct_papers_proven"] == 1
+    assert payload["marks_fallback_used"] is False
+    assert "distinct paper" in " ".join(payload.get("issues", [])).casefold()
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
 
 
@@ -3917,10 +3918,11 @@ def test_all_distinct_question_combinations_are_used_before_reusing_a_paper_with
 
     assert validation.status_code == 200, validation.json()
     payload = validation.json()
-    assert payload["valid"] is True, payload
+    assert payload["valid"] is False, payload
     assert payload["papers_pre_generated"] == 0
-    assert payload["distinct_papers_proven"] == 4
-    assert payload["marks_fallback_used"] is True
+    assert payload["distinct_papers_proven"] == 1
+    assert payload["marks_fallback_used"] is False
+    assert "distinct paper" in " ".join(payload.get("issues", [])).casefold()
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
 
 

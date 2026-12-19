@@ -334,6 +334,8 @@ class Exam(Base):
     paper_validation_fingerprint = Column(String(64), nullable=True)
     paper_validation_at = Column(DateTime(), nullable=True)
     paper_validation_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # Fingerprint of the exact question/configuration snapshot used for the paper pool.
+    paper_pool_fingerprint = Column(String(64), nullable=True)
 
     negative_marking = Column(Boolean, nullable=True)
 
@@ -973,4 +975,30 @@ class ExamBlockRequest(Base):
 
     __table_args__ = (
         Index("ix_exam_block_requests_exam_student_status", "exam_id", "student_id", "status"),
+    )
+
+
+# -----------------------------------------
+# PERSISTENT RANDOM EXAMINATION PAPER POOL
+# -----------------------------------------
+
+class ExamPaperPool(Base):
+    __tablename__ = "exam_paper_pool"
+
+    id = Column(Integer, primary_key=True, index=True)
+    exam_id = Column(Integer, ForeignKey("exams.id", ondelete="CASCADE"), nullable=False, index=True)
+    signature = Column(String(64), nullable=False)
+    question_ids = Column(JSON, nullable=False)
+    marks_snapshot = Column(JSON, nullable=False)
+    # available -> allocated -> locked; locked papers are never recycled.
+    status = Column(String(20), nullable=False, default="available", server_default="available", index=True)
+    allocated_student_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    allocated_session_id = Column(Integer, ForeignKey("exam_sessions.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_at = Column(DateTime(), nullable=False, default=utc_now_naive, server_default=text("CURRENT_TIMESTAMP"))
+    allocated_at = Column(DateTime(), nullable=True)
+    locked_at = Column(DateTime(), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("exam_id", "signature", name="uq_exam_paper_pool_exam_signature"),
+        Index("ix_exam_paper_pool_exam_status", "exam_id", "status"),
     )

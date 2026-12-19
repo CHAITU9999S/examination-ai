@@ -34,6 +34,7 @@ interface Student {
   full_name: string;
   email: string;
 }
+interface PaperPoolCounts { generated: number; allocated: number; remaining: number; }
 interface AssignedStudent extends Student {
   student_id: number;
   is_active: boolean;
@@ -138,6 +139,7 @@ export default function ExamQuestionBankPage() {
   const [staffRole, setStaffRole] = useState<"admin" | "examiner">("examiner");
   const [students, setStudents] = useState<Student[]>([]);
   const [assignedStudents, setAssignedStudents] = useState<AssignedStudent[]>([]);
+  const [paperPoolCounts, setPaperPoolCounts] = useState<PaperPoolCounts>({ generated: 0, allocated: 0, remaining: 0 });
   const [selectedStudents, setSelectedStudents] = useState<number[]>([]);
   const [questionText, setQuestionText] = useState("");
   const [questionType, setQuestionType] = useState<QuestionType>("MCQ");
@@ -366,6 +368,7 @@ export default function ExamQuestionBankPage() {
       ]);
       setStudents(Array.isArray(eligible.students) ? eligible.students : []);
       setAssignedStudents(Array.isArray(assigned.students) ? assigned.students : []);
+      setPaperPoolCounts(assigned.paper_pool_counts || { generated: 0, allocated: 0, remaining: 0 });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load the examination.");
     } finally {
@@ -1248,6 +1251,7 @@ export default function ExamQuestionBankPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Current Question Bank</h2><button type="button" onClick={() => navigateToView("edit")} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/5">← Back to Examination Form</button></div>
+              {examConfig?.randomize_questions && <div className="mt-3 grid gap-2 sm:grid-cols-3"><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Generated papers</span><strong className="text-xl">{paperPoolCounts.generated}</strong></div><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Allocated papers</span><strong className="text-xl">{paperPoolCounts.allocated}</strong></div><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Remaining papers</span><strong className="text-xl">{paperPoolCounts.remaining}</strong></div></div>}
               <ActionProgressBar active={working && workingSection === "questions"} label="Saving question bank changes" />
               <p className="mt-1 text-sm text-slate-400">{questions.length} question(s). Edit question marks, penalties, and mandatory selections, then save all pending changes together.</p>
               {examConfig?.randomize_questions && Boolean(examConfig?.selection_rules?.mandatory_questions_enabled) && <p className="mt-2 text-xs text-cyan-200">{questions.filter((question) => question.is_mandatory).length} mandatory question(s) selected. These exact questions will appear in every student's paper; other questions are randomised.</p>}
@@ -1332,7 +1336,7 @@ export default function ExamQuestionBankPage() {
               <p className="font-semibold">{validationResult.message}</p>
               <div className="mt-3 grid gap-2 sm:grid-cols-4">
                 <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Active assigned students</span><strong className="text-lg">{validationResult.assignedStudentCount ?? 0}</strong></div>
-                <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Distinct papers proven</span><strong className="text-lg">{validationResult.distinctPapersProven ?? 0}</strong></div>
+                <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Maximum distinct paper capacity</span><strong className="text-lg">{validationResult.distinctPapersProven ?? 0}</strong></div>
                 <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Capacity shortfall</span><strong className="text-lg">{validationResult.paperCapacityShortfall ?? 0}</strong></div>
                 <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Papers saved before publishing</span><strong className="text-lg">{validationResult.papersPreGenerated ?? 0}</strong></div>
               </div>
@@ -1396,6 +1400,7 @@ export default function ExamQuestionBankPage() {
         <section className={cardClass}>
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Student Assignation History & Management</h2><button type="button" onClick={() => navigateToView("edit")} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/5">← Back to Examination Form</button></div>
           <ActionProgressBar active={working && workingSection === "assignments"} label="Saving student assignments" />
+          {examConfig?.randomize_questions && <div className="mt-3 grid gap-2 sm:grid-cols-3"><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Generated papers</span><strong className="text-xl">{paperPoolCounts.generated}</strong></div><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Allocated papers</span><strong className="text-xl">{paperPoolCounts.allocated}</strong></div><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Remaining papers</span><strong className="text-xl">{paperPoolCounts.remaining}</strong></div></div>}
           <p className="mt-1 text-sm text-slate-400">Assign students at any time before the scheduled closing time. If no schedule has been set, you can assign students first and schedule the examination later. Assigned students will not see it until publication.</p>
           <div className="mt-3 grid gap-2 md:grid-cols-2">
             {students.map((student) => (

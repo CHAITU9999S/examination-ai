@@ -46,6 +46,7 @@ from app.services.session_service import (
     get_or_create_session_question_ids,
 )
 from app.services.evaluation_service import evaluate_exam_session
+from app.services.paper_pool_service import allocate_exam_papers_to_students
 from app.services.exam_marks import get_question_maximum_marks
 
 
@@ -532,6 +533,17 @@ def start_exam(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Exam has not started yet.",
         )
+
+    if exam.randomize_questions is not False:
+        active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
+            ExamAssignment.exam_id == exam_id,
+            ExamAssignment.is_active.is_(True),
+        ).all()]
+        try:
+            allocate_exam_papers_to_students(exam, db, active_student_ids)
+            db.flush()
+        except ValueError as error:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
 
     session = db.query(ExamSession).filter(
         ExamSession.exam_id == exam_id,

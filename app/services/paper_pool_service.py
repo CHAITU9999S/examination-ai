@@ -1,0 +1,327 @@
+"""Persistent generation, allocation, and lifecycle management for randomized exam papers."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import random
+from datetime import datetime
+
+from sqlalchemy.orm import Session
+
+from app.models import Exam, ExamPaperPool, ExamQuestion, ExamSession, QuestionBank
+from app.services.session_service import generate_session_question_ids, prepare_session_question_generation_context
+from app.services.exam_marks import allocate_fallback_question_marks, get_question_maximum_marks
+
+
+def paper_signature(question_ids: list[int] | tuple[int, ...]) -> str:
+    """Identify a paper by its sorted question IDs, independent of order or marks."""
+    canonical = ",".join(str(value) for value in sorted({int(item) for item in question_ids}))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _session_has_started(session: ExamSession) -> bool:
+    return bool(
+        session.started_at is not None
+        or session.status not in (None, "not_started")
+        or session.prestart_stage is not None
+        or session.prestart_expires_at is not None
+    )
+
+
+def _configuration_fingerprint(exam: Exam, db: Session) -> str:
+    rows = db.query(ExamQuestion, QuestionBank).join(
+        QuestionBank, QuestionBank.id == ExamQuestion.question_id
+    ).filter(ExamQuestion.exam_id == exam.id).order_by(ExamQuestion.question_id.asc()).all()
+    payload = {
+        "exam_id": exam.id,
+        "randomize": exam.randomize_questions,
+        "total_questions": exam.total_questions,
+        "total_marks": exam.total_marks,
+        "selection_rules": exam.selection_rules if isinstance(exam.selection_rules, dict) else {},
+        "questions": [
+            {
+                "id": assignment.question_id,
+                "order": assignment.question_order,
+                "timer": assignment.question_time_limit_seconds,
+                "mandatory": bool(assignment.is_mandatory),
+                "type": getattr(question.question_type, "value", question.question_type),
+                "difficulty": getattr(question.difficulty, "value", question.difficulty),
+                "marks": question.marks,
+            }
+            for assignment, question in rows
+        ],
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    ).hexdigest()
+
+
+def _marks_snapshot(exam: Exam, selected_ids: list[int], question_by_id: dict, mandatory_ids: set[int], seed: str) -> dict:
+    selected_questions = [question_by_id[question_id] for question_id in selected_ids]
+    snapshot = {
+        str(question_id): get_question_maximum_marks(exam, question_by_id[question_id])
+        for question_id in selected_ids
+    }
+    if exam.total_marks is not None and not math.isclose(
+        sum(float(value) for value in snapshot.values()),
+        float(exam.total_marks), rel_tol=0, abs_tol=0.0001,
+    ):
+        fixed_marks = {
+            str(question.id): get_question_maximum_marks(exam, question)
+            for question in selected_questions if question.id in mandatory_ids
+        }
+        snapshot = allocate_fallback_question_marks(
+            exam, selected_questions, variation_seed=seed, fixed_marks=fixed_marks
+        )
+    if not isinstance(snapshot, dict) or set(snapshot) != {str(value) for value in selected_ids}:
+        raise ValueError("A generated paper has an invalid maximum-marks snapshot.")
+    if exam.total_marks is not None and not math.isclose(
+        sum(float(value) for value in snapshot.values()),
+        float(exam.total_marks), rel_tol=0, abs_tol=0.0001,
+    ):
+        raise ValueError("A generated paper does not match the configured Total Marks.")
+    return snapshot
+
+
+def _candidate_generation_context(exam: Exam, db: Session, existing_sets: list[list[int]]) -> dict:
+    context = prepare_session_question_generation_context(exam, db)
+    context["previous_selections"] = [list(values) for values in existing_sets]
+    context["preferred_total_marks"] = exam.total_marks
+    return context
+
+
+def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[int]], persist: bool) -> tuple[list[tuple[list[int], dict]], int]:
+    """Enumerate all valid distinct question-ID sets, optionally persisting them."""
+    context = _candidate_generation_context(exam, db, existing_sets)
+    question_by_id = {question.id: question for question in context["questions"]}
+    mandatory_ids = set(context.get("mandatory_ids") or ())
+    signatures = {paper_signature(values) for values in existing_sets if values}
+    candidates = []
+    original_total_marks = exam.total_marks
+    synthetic_student_id = 2_147_000_000
+    try:
+        exam.total_marks = None
+        while synthetic_student_id > 1_000_000_000:
+            try:
+                selected_ids = generate_session_question_ids(
+                    exam=exam,
+                    student_id=synthetic_student_id,
+                    db=db,
+                    generation_context=context,
+                )
+            except ValueError as error:
+                message = str(error).casefold()
+                if signatures and any(token in message for token in (
+                    "different question paper", "identical complete paper", "cannot create a different"
+                )):
+                    break
+                raise
+            signature = paper_signature(selected_ids)
+            if signature in signatures:
+                break
+            exam.total_marks = original_total_marks
+            try:
+                snapshot = _marks_snapshot(
+                    exam, list(selected_ids), question_by_id, mandatory_ids,
+                    f"paper-pool:{exam.id}:{signature}",
+                )
+            except ValueError:
+                # The generator has already marked this question-ID set as used
+                # in its in-memory context; it cannot be counted as valid capacity.
+                exam.total_marks = None
+                synthetic_student_id -= 1
+                continue
+            candidates.append((list(selected_ids), snapshot))
+            signatures.add(signature)
+            exam.total_marks = None
+            synthetic_student_id -= 1
+    finally:
+        exam.total_marks = original_total_marks
+    return candidates, len(signatures)
+
+
+def calculate_maximum_paper_capacity(exam: Exam, db: Session) -> int:
+    """Calculate maximum valid distinct paper capacity without writing papers or sessions."""
+    if exam.randomize_questions is False:
+        return 1
+    persisted_sets = [list(row[0] or []) for row in db.query(ExamPaperPool.question_ids).filter(
+        ExamPaperPool.exam_id == exam.id
+    ).all()]
+    saved_sets = [list(row[0] or []) for row in db.query(ExamSession.selected_question_ids).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.selected_question_ids.isnot(None),
+    ).all()]
+    _, capacity = _generate_candidate_sets(exam, db, persisted_sets + saved_sets, persist=False)
+    return capacity
+
+
+def ensure_exam_paper_pool(exam: Exam, db: Session) -> list[ExamPaperPool]:
+    """Persist every valid distinct randomized paper and append candidates after question additions."""
+    if exam.randomize_questions is False:
+        return []
+    db.query(Exam.id).filter(Exam.id == exam.id).with_for_update().first()
+    pool_rows = db.query(ExamPaperPool).filter(
+        ExamPaperPool.exam_id == exam.id
+    ).order_by(ExamPaperPool.id.asc()).all()
+    by_signature = {row.signature: row for row in pool_rows}
+
+    # Backfill previously saved session papers before extending the pool.
+    sessions = db.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.selected_question_ids.isnot(None),
+    ).all()
+    question_rows = db.query(QuestionBank).join(
+        ExamQuestion, ExamQuestion.question_id == QuestionBank.id
+    ).filter(ExamQuestion.exam_id == exam.id).all()
+    question_by_id = {question.id: question for question in question_rows}
+    for session in sessions:
+        ids = [int(value) for value in (session.selected_question_ids or [])]
+        if not ids:
+            continue
+        signature = paper_signature(ids)
+        row = by_signature.get(signature)
+        if row is None:
+            snapshot = session.question_marks_snapshot
+            if not isinstance(snapshot, dict) or set(snapshot) != {str(value) for value in ids}:
+                snapshot = {str(value): get_question_maximum_marks(exam, question_by_id[value]) for value in ids}
+            row = ExamPaperPool(
+                exam_id=exam.id, signature=signature, question_ids=ids, marks_snapshot=snapshot,
+                status="locked" if _session_has_started(session) else "allocated",
+                allocated_student_id=session.student_id, allocated_session_id=session.id,
+                allocated_at=datetime.utcnow(), locked_at=datetime.utcnow() if _session_has_started(session) else None,
+            )
+            db.add(row)
+            by_signature[signature] = row
+        elif row.allocated_student_id not in (None, session.student_id):
+            if _session_has_started(session):
+                raise ValueError(
+                    "Two started examination sessions refer to the same randomized paper. "
+                    "A started paper cannot be reassigned or duplicated."
+                )
+            session.selected_question_ids = None
+            session.question_marks_snapshot = None
+            continue
+        row.allocated_student_id = session.student_id
+        row.allocated_session_id = session.id
+        row.status = "locked" if _session_has_started(session) else "allocated"
+        row.allocated_at = row.allocated_at or datetime.utcnow()
+        if row.status == "locked":
+            row.locked_at = row.locked_at or datetime.utcnow()
+    db.flush()
+
+    fingerprint = _configuration_fingerprint(exam, db)
+    if exam.paper_pool_fingerprint == fingerprint and by_signature:
+        return db.query(ExamPaperPool).filter(ExamPaperPool.exam_id == exam.id).order_by(ExamPaperPool.id.asc()).all()
+
+    existing_sets = [list(row.question_ids or []) for row in by_signature.values()]
+    candidates, _ = _generate_candidate_sets(exam, db, existing_sets, persist=False)
+    for ids, snapshot in candidates:
+        signature = paper_signature(ids)
+        if signature in by_signature:
+            continue
+        row = ExamPaperPool(
+            exam_id=exam.id, signature=signature, question_ids=ids,
+            marks_snapshot=snapshot, status="available",
+        )
+        db.add(row)
+        by_signature[signature] = row
+    if not by_signature:
+        raise ValueError("No valid randomized examination papers could be generated from the assigned question bank.")
+    exam.paper_pool_fingerprint = fingerprint
+    db.flush()
+    return db.query(ExamPaperPool).filter(ExamPaperPool.exam_id == exam.id).order_by(ExamPaperPool.id.asc()).all()
+
+
+def allocate_exam_papers_to_students(exam: Exam, db: Session, student_ids: list[int]) -> dict:
+    """Allocate one unique stored paper per active student, preserving saved/started papers."""
+    student_ids = list(dict.fromkeys(int(value) for value in student_ids))
+    if not student_ids:
+        return {"generated": 0, "allocated": 0, "remaining": 0}
+    pool_rows = ensure_exam_paper_pool(exam, db)
+    sessions = db.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.student_id.in_(student_ids),
+    ).order_by(ExamSession.id.asc()).all()
+    session_by_student = {}
+    for session in sessions:
+        session_by_student.setdefault(session.student_id, session)
+    for student_id in student_ids:
+        if student_id not in session_by_student:
+            session = ExamSession(exam_id=exam.id, student_id=student_id, status="not_started", selected_question_ids=None, visited_question_ids=[])
+            db.add(session)
+            db.flush()
+            session_by_student[student_id] = session
+
+    rows_by_signature = {row.signature: row for row in pool_rows}
+    pending = []
+    for student_id in student_ids:
+        session = session_by_student[student_id]
+        ids = list(session.selected_question_ids or [])
+        if not ids:
+            reserved = next((row for row in pool_rows if row.allocated_student_id == student_id and row.status in {"allocated", "locked"}), None)
+            if reserved is None:
+                pending.append(student_id)
+                continue
+            # Reassignment restores the same student's previously reserved paper.
+            session.selected_question_ids = list(reserved.question_ids or [])
+            session.question_marks_snapshot = dict(reserved.marks_snapshot or {})
+            session.visited_question_ids = session.visited_question_ids or []
+            reserved.allocated_session_id = session.id
+            reserved.status = "locked" if _session_has_started(session) else "allocated"
+            if reserved.status == "locked":
+                reserved.locked_at = reserved.locked_at or datetime.utcnow()
+            continue
+        row = rows_by_signature.get(paper_signature(ids))
+        if row is None:
+            raise ValueError("A saved student paper is missing from the persistent paper pool; it cannot be safely reassigned.")
+        if row.allocated_student_id not in (None, student_id):
+            raise ValueError("A saved randomized paper is already allocated to another student.")
+        row.allocated_student_id = student_id
+        row.allocated_session_id = session.id
+        row.status = "locked" if _session_has_started(session) else "allocated"
+        row.allocated_at = row.allocated_at or datetime.utcnow()
+        if row.status == "locked":
+            row.locked_at = row.locked_at or datetime.utcnow()
+
+    available = [row for row in pool_rows if row.status == "available" and row.allocated_student_id is None]
+    random.SystemRandom().shuffle(available)
+    if len(available) < len(pending):
+        raise ValueError("No random papers available. All generated random examination papers have already been allocated. You cannot assign this examination to another student.")
+    for student_id, row in zip(pending, available):
+        session = session_by_student[student_id]
+        row.status = "allocated"
+        row.allocated_student_id = student_id
+        row.allocated_session_id = session.id
+        row.allocated_at = datetime.utcnow()
+        session.selected_question_ids = list(row.question_ids)
+        session.question_marks_snapshot = dict(row.marks_snapshot or {})
+        session.visited_question_ids = session.visited_question_ids or []
+    db.flush()
+    refreshed = db.query(ExamPaperPool).filter(ExamPaperPool.exam_id == exam.id).all()
+    return {
+        "generated": len(refreshed),
+        "allocated": sum(1 for row in refreshed if row.status in {"allocated", "locked"}),
+        "remaining": sum(1 for row in refreshed if row.status == "available"),
+    }
+
+
+def release_unstarted_paper_allocations(exam_id: int, db: Session, student_ids: list[int] | None = None) -> int:
+    """Return unstarted allocations to the pool; started papers become permanently locked."""
+    query = db.query(ExamPaperPool).filter(ExamPaperPool.exam_id == exam_id, ExamPaperPool.status == "allocated")
+    if student_ids is not None:
+        query = query.filter(ExamPaperPool.allocated_student_id.in_(student_ids or [-1]))
+    released = 0
+    for row in query.all():
+        session = db.query(ExamSession).filter(ExamSession.id == row.allocated_session_id).first() if row.allocated_session_id else None
+        if session is not None and _session_has_started(session):
+            row.status = "locked"
+            row.locked_at = row.locked_at or datetime.utcnow()
+            continue
+        row.status = "available"
+        row.allocated_student_id = None
+        row.allocated_session_id = None
+        row.allocated_at = None
+        released += 1
+    db.flush()
+    return released
