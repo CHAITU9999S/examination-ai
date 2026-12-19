@@ -99,6 +99,20 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
     signatures = {paper_signature(values) for values in existing_sets if values}
     candidates = []
     original_total_marks = exam.total_marks
+    # All papers in one exam must have the same maximum. A configured total
+    # marks value is authoritative; otherwise derive the common total from an
+    # existing valid paper, then from the first candidate.
+    reference_total_marks = (
+        float(original_total_marks) if original_total_marks is not None else None
+    )
+    if reference_total_marks is None:
+        for existing_ids in existing_sets:
+            if existing_ids and all(question_id in question_by_id for question_id in existing_ids):
+                reference_total_marks = sum(
+                    float(get_question_maximum_marks(exam, question_by_id[question_id]))
+                    for question_id in existing_ids
+                )
+                break
     synthetic_student_id = 2_147_000_000
     try:
         exam.total_marks = None
@@ -129,6 +143,18 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
             except ValueError:
                 # The generator has already marked this question-ID set as used
                 # in its in-memory context; it cannot be counted as valid capacity.
+                exam.total_marks = None
+                synthetic_student_id -= 1
+                continue
+            candidate_total_marks = sum(float(value) for value in snapshot.values())
+            if reference_total_marks is None:
+                reference_total_marks = candidate_total_marks
+            elif not math.isclose(
+                candidate_total_marks, reference_total_marks,
+                rel_tol=0, abs_tol=0.0001,
+            ):
+                # A paper with a different maximum is not a valid paper for
+                # this examination, even if its question set is otherwise unique.
                 exam.total_marks = None
                 synthetic_student_id -= 1
                 continue

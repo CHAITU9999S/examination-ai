@@ -1081,16 +1081,12 @@ def add_exam_question(
             ),
         ))
         db.flush()
-        scheduled_start = normalize_to_naive_utc(exam.start_time)
-        if (
-            exam.published_at is not None
-            and scheduled_start is not None
-            and datetime.now(timezone.utc).replace(tzinfo=None) >= scheduled_start
-        ):
-            try:
-                _reallocate_unstarted_assigned_papers(exam, db)
-            except ValueError as error:
-                raise HTTPException(status_code=409, detail=str(error)) from error
+        # Adding a question expands the candidate space but must not reshuffle
+        # papers immediately. Successful post-start validation performs that
+        # operation while preserving every already-started student's paper.
+        exam.paper_validation_fingerprint = None
+        exam.paper_validation_at = None
+        exam.paper_validation_by = None
         _audit_exam_action(db, current_user.id, "exam_question_added", {
             "exam_id": exam_id,
             "question_id": question.id,
@@ -1967,29 +1963,27 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
         yield _assignment_progress_event(75, "Student assignment records prepared")
         db.flush()
         scheduled_start = normalize_to_naive_utc(exam.start_time)
-        if (
-            exam.published_at is not None
-            and (scheduled_start is None or now_utc < scheduled_start)
-        ):
-            active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
-                ExamAssignment.exam_id == exam_id,
-                ExamAssignment.is_active.is_(True),
-            ).order_by(ExamAssignment.student_id.asc()).all()]
-            # Validate the enlarged cohort against the already-published
-            # configuration without creating or assigning papers early.
-            publication_marker = exam.published_at
-            exam.published_at = None
-            try:
-                _prepare_assigned_student_papers(
-                    exam, db, active_student_ids, persist=False
+        active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
+            ExamAssignment.exam_id == exam_id,
+            ExamAssignment.is_active.is_(True),
+        ).order_by(ExamAssignment.student_id.asc()).all()]
+        has_assigned_questions = db.query(ExamQuestion.id).filter(
+            ExamQuestion.exam_id == exam_id
+        ).first() is not None
+        if exam.randomize_questions is not False and has_assigned_questions:
+            maximum_capacity = calculate_maximum_paper_capacity(exam, db)
+            if len(active_student_ids) > maximum_capacity:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Cannot assign {len(active_student_ids)} students: the current "
+                        f"question bank and settings support at most {maximum_capacity} "
+                        "distinct papers (maximum permitted pairwise overlap is 25%)."
+                    ),
                 )
-            except ValueError as error:
-                detail = str(error)
-                if "distinct paper" in detail.casefold() or "different question paper" in detail.casefold():
-                    detail = "The available random-paper capacity is insufficient for the current assigned-student count. Add eligible questions or reduce the number of assigned students."
-                raise HTTPException(status_code=409, detail=detail) from error
-            finally:
-                exam.published_at = publication_marker
+        exam.paper_validation_fingerprint = None
+        exam.paper_validation_at = None
+        exam.paper_validation_by = None
 
         if (
             exam.published_at is not None
@@ -3532,11 +3526,35 @@ def validate_exam_question_configuration(
                 )
             finally:
                 exam.published_at = publication_marker
-            paper_summary["maximum_paper_capacity"] = calculate_maximum_paper_capacity(exam, db)
+            paper_summary["maximum_paper_capacity"] = (
+                calculate_maximum_paper_capacity(exam, db)
+                if exam.randomize_questions is not False
+                else len(active_student_ids)
+            )
             paper_summary["distinct_papers_proven"] = paper_summary["maximum_paper_capacity"]
+            if (
+                exam.randomize_questions is not False
+                and len(active_student_ids) > paper_summary["maximum_paper_capacity"]
+            ):
+                issues.append(
+                    f"{len(active_student_ids)} students are assigned, but the current "
+                    f"question bank can produce only {paper_summary['maximum_paper_capacity']} "
+                    "distinct papers with no more than 25% question overlap."
+                )
             exam.paper_validation_fingerprint = _paper_validation_fingerprint(exam, db)
             exam.paper_validation_at = datetime.now(timezone.utc).replace(tzinfo=None)
             exam.paper_validation_by = current_user.id
+
+            scheduled_start = normalize_to_naive_utc(exam.start_time)
+            now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+            if (
+                exam.published_at is not None
+                and scheduled_start is not None
+                and now_utc >= scheduled_start
+                and exam.randomize_questions is not False
+            ):
+                _reallocate_unstarted_assigned_papers(exam, db)
+                exam.paper_validation_fingerprint = _paper_validation_fingerprint(exam, db)
             db.commit()
         except ValueError as error:
             db.rollback()

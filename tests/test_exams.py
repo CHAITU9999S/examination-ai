@@ -2390,6 +2390,13 @@ def test_unconfigured_random_papers_are_frozen_when_students_are_assigned(client
             difficulty="easy",
             marks=2,
         ),
+        QuestionBank(
+            question_text="Fixed MCQ question four",
+            question_type="MCQ",
+            subject="General Knowledge",
+            difficulty="easy",
+            marks=2,
+        ),
     ]
     db_session.add_all(questions)
     db_session.commit()

@@ -546,6 +546,11 @@ def generate_session_question_ids(
         and not isinstance(question_type_counts, dict)
         and not rules.get("difficulty")
         and exam.total_marks is None
+        and not (
+            generation_context is not None
+            and generation_context.get("preferred_total_marks") is not None
+            and math.comb(len(optional_questions), remaining_count) <= 100_000
+        )
     ):
         eligible_optional_questions = optional_questions
         if rules.get("marks_mode") == "question_groups":
