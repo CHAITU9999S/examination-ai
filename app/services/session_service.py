@@ -844,10 +844,10 @@ def generate_session_question_ids(
             round((float(preferred_total_marks) - mandatory_marks) * 100)
             if preferred_total_marks is not None else None
         )
-        enforce_exact_marks = exam.total_marks is not None
+        enforce_exact_marks = False  # Individual marks may be adjusted within configured bounds to reach Total Marks.
         preflight_candidate = build_candidate(0)
         preflight_candidate_is_unused = frozenset(preflight_candidate) not in used_papers
-        maximum_allowed_overlap = 0.25
+        maximum_allowed_overlap = 0.25  # Prefer zero overlap; relax only as needed, up to 25%.
         preflight_overlap_allowed = True
         if previous_optional_masks and remaining_count:
             preflight_optional_mask = 0
