@@ -74,7 +74,7 @@ export default function ExaminerExamQuestionSourcesPage() {
       ]);
       if (!pdfResponse.ok) throw new Error(pdfData.detail || "Unable to load the shared PDF library.");
       if (!examResponse.ok) throw new Error(examData.detail || "Unable to load this examination.");
-      if (!examData.can_edit) throw new Error("Only the examination creator can choose question sources.");
+      if (!examData.can_manage) throw new Error("Only the examination creator can add new AI-generated questions.");
       setPdfs(Array.isArray(pdfData) ? pdfData : []);
       if (profileResponse.ok) setCurrentUserId(Number(profile.id));
       setExamTitle(examData.title || "Examination");

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.database import SessionLocal
-from app.models import Answer, ExamSession, ExamBlockRequest, ProctorEvent
+from app.models import Answer, Exam, ExamAssignment, ExamSession, ExamBlockRequest, ProctorEvent
 from app.services.exam_config import normalize_to_naive_utc
 from app.services.evaluation_service import evaluate_exam_session
 from app.services.ai_grading_queue import process_ai_grading_jobs
@@ -271,6 +271,63 @@ def submit_expired_exam_sessions():
         db.close()
 
 
+def allocate_due_exam_papers():
+    """Allocate papers to every active assignee when a published schedule opens.
+
+    The operation is idempotent: saved papers are preserved, and only missing
+    unstarted sessions receive a paper. A row lock serializes allocation for
+    each examination so concurrent scheduler instances cannot duplicate papers.
+    """
+    if SessionLocal is None:
+        return
+    db = SessionLocal()
+    try:
+        now = datetime.utcnow()
+        due_exams = db.query(Exam).filter(
+            Exam.published_at.isnot(None),
+            Exam.start_time.isnot(None),
+            Exam.start_time <= now,
+            Exam.end_time.isnot(None),
+            Exam.end_time > now,
+        ).order_by(Exam.id.asc()).all()
+        if not due_exams:
+            return
+
+        # Import lazily to avoid a router/scheduler import cycle during startup.
+        from app.routers.exams import _prepare_assigned_student_papers
+
+        for candidate in due_exams:
+            exam = db.query(Exam).filter(
+                Exam.id == candidate.id
+            ).with_for_update().first()
+            if exam is None:
+                continue
+            student_ids = [row[0] for row in db.query(
+                ExamAssignment.student_id
+            ).filter(
+                ExamAssignment.exam_id == exam.id,
+                ExamAssignment.is_active.is_(True),
+            ).order_by(ExamAssignment.student_id.asc()).all()]
+            if not student_ids:
+                continue
+            try:
+                _prepare_assigned_student_papers(
+                    exam, db, student_ids, persist=True
+                )
+                db.commit()
+            except ValueError as error:
+                db.rollback()
+                print(
+                    f"Could not allocate papers for examination {exam.id} "
+                    f"at scheduled start: {error}"
+                )
+    except Exception as error:
+        db.rollback()
+        print("Scheduled examination paper allocation error:", str(error))
+    finally:
+        db.close()
+
+
 def start_exam_scheduler():
     """
     Starts the background scheduler.
@@ -278,6 +335,16 @@ def start_exam_scheduler():
 
     if scheduler.running:
         return
+
+    scheduler.add_job(
+        allocate_due_exam_papers,
+        trigger="interval",
+        seconds=10,
+        id="scheduled_exam_paper_allocation",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
 
     scheduler.add_job(
         submit_expired_exam_sessions,

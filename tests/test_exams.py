@@ -1902,7 +1902,7 @@ def test_exam_creator_can_publish_and_publication_time_is_returned(client, db_se
     assert listed_exam["published_at"] == response.json()["published_at"]
 
 
-def test_validation_pre_generates_a_unique_saved_paper_for_each_assigned_student(client, db_session):
+def test_validation_proves_unique_paper_capacity_without_saving_student_papers(client, db_session):
     creator = create_user(db_session, "examiner", "prepaper_creator@test.com")
     students = [
         create_user(db_session, "student", "prepaper_student_one@test.com"),
@@ -1931,11 +1931,9 @@ def test_validation_pre_generates_a_unique_saved_paper_for_each_assigned_student
     assert validation.status_code == 200
     assert validation.json()["valid"] is True
     assert validation.json()["assigned_student_count"] == 2
-    assert validation.json()["papers_pre_generated"] == 2
-    sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
-    assert len(sessions) == 2
-    assert all(session.selected_question_ids and len(session.selected_question_ids) == 1 for session in sessions)
-    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 2
+    assert validation.json()["papers_pre_generated"] == 0
+    assert validation.json()["distinct_papers_proven"] == 2
+    assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
 
     published = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
     assert published.status_code == 200
@@ -1979,10 +1977,12 @@ def test_revalidation_repairs_duplicate_papers_in_existing_unstarted_sessions(cl
 
     assert validation.status_code == 200
     assert validation.json()["valid"] is True, validation.json()
-    assert validation.json()["papers_pre_generated"] == 3
+    assert validation.json()["papers_pre_generated"] == 0
+    assert validation.json()["distinct_papers_proven"] == 3
+    # Legacy unstarted papers are inspected but are not rewritten by validation.
     sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
-    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 3
-    assert all(session.question_marks_snapshot for session in sessions)
+    assert len(sessions) == 3
+    assert all(session.selected_question_ids == [questions[0].id] for session in sessions)
 
 
 def test_limited_question_pool_can_generate_every_mathematically_available_distinct_paper(client, db_session):
@@ -2014,12 +2014,13 @@ def test_limited_question_pool_can_generate_every_mathematically_available_disti
     validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
 
     assert validation.status_code == 200
-    assert validation.json()["valid"] is True
+    assert validation.json()["valid"] is False
     assert validation.json()["distinct_papers_required"] == 6
-    assert validation.json()["distinct_papers_proven"] == 6
-    sessions = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).all()
-    assert len(sessions) == 6
-    assert len({frozenset(session.selected_question_ids) for session in sessions}) == 6
+    assert validation.json()["distinct_papers_proven"] == 2
+    assert validation.json()["paper_capacity_shortfall"] == 4
+    assert "Only 2 valid distinct paper(s)" in validation.json()["generation_error"]
+    assert validation.json()["papers_pre_generated"] == 0
+    assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
 
 
 def test_publication_requires_revalidation_after_question_content_changes(client, db_session):
@@ -2077,10 +2078,13 @@ def test_marks_fallback_keeps_each_student_paper_at_the_configured_total(client,
     validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
     assert validation.status_code == 200
     assert validation.json()["valid"] is True
-    session = db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id, ExamSession.student_id == student.id).one()
-    assert session.question_marks_snapshot is not None
-    assert sum(session.question_marks_snapshot.values()) == 6
-    assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
+    # Validation proves paper capacity but must not allocate a paper or
+    # persist per-student mark snapshots before the scheduled start.
+    session = db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.student_id == student.id,
+    ).first()
+    assert session is None
 
 
 def test_validation_blocks_publication_when_distinct_papers_are_insufficient(client, db_session):
@@ -2279,27 +2283,13 @@ def test_unconfigured_random_papers_are_frozen_when_students_are_assigned(client
     assert len(sessions) == 2
     assert all(session.status == "not_started" for session in sessions)
     assert all(session.started_at is None for session in sessions)
-    assert all(len(session.selected_question_ids) == 2 for session in sessions)
-
-    question_marks = {question.id: question.marks for question in questions}
-    question_by_id = {question.id: question for question in questions}
+    # Assignment creates session placeholders only. Actual papers are
+    # generated and uniquely reserved at the scheduled start/entry stage.
+    assert all(session.selected_question_ids is None for session in sessions)
+    assert all(session.question_marks_snapshot is None for session in sessions)
     session_by_student = {session.student_id: session for session in sessions}
     first_session = session_by_student[first_student.id]
-    second_session = session_by_student[second_student.id]
-    assert all(
-        sum(question_marks[question_id] for question_id in session.selected_question_ids) == 4
-        for session in sessions
-    )
-    # Without explicit type/difficulty counts, any mix is valid.
-    # The paper must still contain the configured number of unique pool questions.
-    assert all(
-        len(session.selected_question_ids) == 2
-        and len(set(session.selected_question_ids)) == 2
-        and set(session.selected_question_ids).issubset(question_by_id)
-        for session in sessions
-    )
-    assert set(first_session.selected_question_ids) != set(second_session.selected_question_ids)
-    first_paper = list(first_session.selected_question_ids)
+    first_paper = first_session.selected_question_ids
     revoke_response = client.delete(
         f"/exams/{exam_id}/assignments/{first_student.id}",
         headers=get_auth_headers(creator),
@@ -2383,12 +2373,8 @@ def test_unconfigured_paper_allows_single_type_when_other_types_are_available(cl
         ExamSession.student_id == student.id,
     ).one()
     question_by_id = {question.id: question for question in questions}
-    assert len(session.selected_question_ids) == 2
-    assert set(session.selected_question_ids) == {questions[0].id, questions[1].id}
-    assert {
-        question_by_id[question_id].question_type
-        for question_id in session.selected_question_ids
-    } == {"MCQ"}
+    assert session.selected_question_ids is None
+    assert session.question_marks_snapshot is None
     assert db_session.query(ExamAssignment).filter(
         ExamAssignment.exam_id == exam_id,
         ExamAssignment.student_id == student.id,
@@ -3275,7 +3261,7 @@ def test_exam_can_be_assigned_before_schedule_and_unpublished_schedule_can_be_re
     assert session.prestart_expires_at == exam.end_time
 
 
-def test_student_access_cannot_be_revoked_at_or_after_schedule_start(client, db_session):
+def test_student_access_can_be_revoked_after_schedule_start_until_schedule_end(client, db_session):
     creator = create_user(db_session, "examiner", "revoke_deadline_owner@test.com")
     student = create_user(db_session, "student", "revoke_deadline_student@test.com")
     now = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -3293,8 +3279,8 @@ def test_student_access_cannot_be_revoked_at_or_after_schedule_start(client, db_
     response = client.delete(
         f"/exams/{exam.id}/assignments/{student.id}", headers=get_auth_headers(creator),
     )
-    assert response.status_code == 409
-    assert assignment.is_active is True
+    assert response.status_code == 200
+    assert assignment.is_active is False
 
 
 def test_missed_unpublished_start_can_be_rescheduled_before_publication(client, db_session):
@@ -3747,7 +3733,7 @@ def test_exam_summary_uses_the_saved_per_student_fallback_marks(db_session):
     )
 
 
-def test_published_exam_blocks_assignment_and_schedule_edits(client, db_session):
+def test_published_exam_allows_assignment_but_blocks_schedule_edits(client, db_session):
     creator = create_user(db_session, "examiner", "published_assignment_lock_creator@test.com")
     student = create_user(db_session, "student", "published_assignment_lock_student@test.com")
     start = datetime.now(timezone.utc) + timedelta(days=1)
@@ -3763,6 +3749,22 @@ def test_published_exam_blocks_assignment_and_schedule_edits(client, db_session)
         created_by=creator.id,
     )
     db_session.add(exam)
+    db_session.flush()
+    question = QuestionBank(
+        question_text="Published assignment capacity question",
+        question_type="MCQ",
+        subject="Science",
+        difficulty="easy",
+        marks=1,
+        created_by=creator.id,
+    )
+    db_session.add(question)
+    db_session.flush()
+    db_session.add(ExamQuestion(
+        exam_id=exam.id,
+        question_id=question.id,
+        question_order=1,
+    ))
     db_session.commit()
 
     assignment = client.post(
@@ -3779,8 +3781,7 @@ def test_published_exam_blocks_assignment_and_schedule_edits(client, db_session)
         headers=get_auth_headers(creator),
     )
 
-    assert assignment.status_code == 409
-    assert "unpublish" in assignment.json()["detail"].casefold()
+    assert assignment.status_code == 200
     assert schedule.status_code == 409
     assert "unpublish" in schedule.json()["detail"].casefold()
 
@@ -3836,19 +3837,10 @@ def test_random_papers_reuse_question_ids_only_after_capacity_is_exhausted_and_v
     payload = validation.json()
     assert payload["valid"] is True, payload
     assert payload["assigned_student_count"] == 2
-    assert payload["papers_pre_generated"] == 2
+    assert payload["papers_pre_generated"] == 0
     assert payload["distinct_papers_proven"] == 2
     assert payload["marks_fallback_used"] is True
-
-    sessions = db_session.query(ExamSession).filter(
-        ExamSession.exam_id == exam.id
-    ).order_by(ExamSession.student_id.asc()).all()
-    assert len(sessions) == 2
-    assert frozenset(sessions[0].selected_question_ids) == frozenset(sessions[1].selected_question_ids)
-    assert sessions[0].question_marks_snapshot != sessions[1].question_marks_snapshot
-    for session in sessions:
-        assert sum(session.question_marks_snapshot.values()) == 6
-        assert all(2 <= value <= 4 for value in session.question_marks_snapshot.values())
+    assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
 
 
 
@@ -3926,28 +3918,10 @@ def test_all_distinct_question_combinations_are_used_before_reusing_a_paper_with
     assert validation.status_code == 200, validation.json()
     payload = validation.json()
     assert payload["valid"] is True, payload
-    assert payload["papers_pre_generated"] == 4
+    assert payload["papers_pre_generated"] == 0
     assert payload["distinct_papers_proven"] == 4
     assert payload["marks_fallback_used"] is True
-
-    sessions = db_session.query(ExamSession).filter(
-        ExamSession.exam_id == exam.id
-    ).order_by(ExamSession.student_id.asc()).all()
-    assert len(sessions) == 4
-    paper_sets = [frozenset(session.selected_question_ids) for session in sessions]
-    assert len(set(paper_sets)) == 3
-    for session in sessions:
-        snapshot = session.question_marks_snapshot
-        assert snapshot[str(mandatory.id)] == 2
-        assert sum(snapshot.values()) == 8
-        assert all(2 <= snapshot[str(question.id)] <= 4 for question in optional_questions if str(question.id) in snapshot)
-
-    repeated_set = next(paper_set for paper_set in set(paper_sets) if paper_sets.count(paper_set) == 2)
-    repeated_sessions = [
-        session for session in sessions
-        if frozenset(session.selected_question_ids) == repeated_set
-    ]
-    assert repeated_sessions[0].question_marks_snapshot != repeated_sessions[1].question_marks_snapshot
+    assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
 
 
 

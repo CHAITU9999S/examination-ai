@@ -10,6 +10,7 @@ from app.models import (
     ExamSession,
     QuestionBank,
 )
+from app.question_bank_models import QuestionCollectionItem
 from app.services.paper_generator import generate_paper
 from app.services.exam_marks import get_question_maximum_marks, get_fallback_question_mark_bounds
 
@@ -406,6 +407,10 @@ def generate_session_question_ids(
     when the same available questions and configuration are used.
     """
 
+    # This function also contains deterministic local imports later in the
+    # selection pipeline; initialize the module here before ordering uses it.
+    import random
+
     if not isinstance(student_id, int) or isinstance(student_id, bool):
         raise ValueError("Student ID must be a valid integer.")
 
@@ -744,7 +749,11 @@ def generate_session_question_ids(
         import random
         from itertools import combinations, product
 
-        tie_breaker = random.Random(f"{exam.id}-{student_id}-balanced-paper")
+        tie_breaker = random.Random(
+            f"{exam.id}-common-paper"
+            if exam.randomize_questions is False
+            else f"{exam.id}-{student_id}-balanced-paper"
+        )
         shuffled_optional_ids = list(optional_question_ids)
         tie_breaker.shuffle(shuffled_optional_ids)
 
@@ -838,6 +847,21 @@ def generate_session_question_ids(
         enforce_exact_marks = exam.total_marks is not None
         preflight_candidate = build_candidate(0)
         preflight_candidate_is_unused = frozenset(preflight_candidate) not in used_papers
+        maximum_allowed_overlap = 0.25
+        preflight_overlap_allowed = True
+        if previous_optional_masks and remaining_count:
+            preflight_optional_mask = 0
+            for question_id in preflight_candidate:
+                if question_id in optional_index:
+                    preflight_optional_mask |= 1 << optional_index[question_id]
+            preflight_maximum_overlap = max(
+                (preflight_optional_mask & previous_mask).bit_count()
+                for previous_mask in previous_optional_masks
+            )
+            preflight_overlap_allowed = (
+                preflight_maximum_overlap / remaining_count
+            ) <= maximum_allowed_overlap
+        preflight_candidate_is_unused = preflight_candidate_is_unused and preflight_overlap_allowed
         preflight_optional_ids = [
             question_id for question_id in preflight_candidate
             if question_id not in mandatory_ids
@@ -940,6 +964,8 @@ def generate_session_question_ids(
                     (candidate_mask & previous_mask).bit_count()
                     for previous_mask in previous_optional_masks
                 )
+                if (maximum_overlap / remaining_count) > maximum_allowed_overlap:
+                    continue
                 minimum_dissimilarity = 1.0 - (maximum_overlap / remaining_count)
             else:
                 minimum_dissimilarity = 1.0
@@ -1032,9 +1058,118 @@ def generate_session_question_ids(
             )
         selected_ids = build_candidate(10000)
 
-    if exam.randomize_questions is False:
-        question_order = {question_id: index for index, question_id in enumerate(question_ids)}
-        selected_ids.sort(key=lambda question_id: question_order[question_id])
+    # Question selection and question ordering are separate controls. Apply
+    # the configured ordering to the selected set in both randomized and
+    # common-paper examinations.
+    ordering = str(rules.get("question_ordering") or "question_bank_order").strip().casefold().replace("-", "_").replace(" ", "_")
+    supported_orderings = {
+        "question_bank_order", "question_bank_order_random",
+        "type_wise_order", "type_wise_order_random",
+        "level_wise_order", "level_wise_order_random",
+        "type_first_then_level", "type_first_then_level_random",
+        "level_first_then_type", "level_first_then_type_random",
+        "fully_random_order", "manual_order",
+    }
+    if ordering not in supported_orderings:
+        raise ValueError("Choose a supported question ordering method.")
+
+    bank_order = {question_id: index for index, question_id in enumerate(question_ids)}
+    question_source_ids = {
+        question.id: (question.source_question_id or question.id)
+        for question in questions
+    }
+    source_ids = list(set(question_source_ids.values()))
+    bank_rows = db.query(
+        QuestionCollectionItem.question_id,
+        QuestionCollectionItem.collection_id,
+    ).filter(
+        QuestionCollectionItem.question_id.in_(source_ids or [-1])
+    ).order_by(
+        QuestionCollectionItem.collection_id.asc(),
+    ).all()
+    bank_by_source = {}
+    for source_id, collection_id in bank_rows:
+        bank_by_source.setdefault(source_id, collection_id)
+    bank_by_question = {
+        question_id: bank_by_source.get(source_id, 0)
+        for question_id, source_id in question_source_ids.items()
+    }
+
+    type_rank = {
+        "MCQ": 0, "multi_select": 1, "short_answer": 2,
+        "long_answer": 3, "image_upload": 4,
+    }
+    level_rank = {"easy": 0, "medium": 1, "hard": 2}
+    rng = random.Random(f"{exam.id}:{student_id}:question-order:{ordering}")
+
+    def randomize_groups(groups):
+        ordered = []
+        for group_key in sorted(groups):
+            group_values = list(groups[group_key])
+            rng.shuffle(group_values)
+            ordered.extend(group_values)
+        return ordered
+
+    if ordering == "manual_order":
+        manual_order = rules.get("manual_question_order")
+        if not isinstance(manual_order, dict):
+            raise ValueError("Manual question ordering requires a serial number for every question.")
+        serials = []
+        for question_id in selected_ids:
+            serial = manual_order.get(str(question_id), manual_order.get(question_id))
+            if isinstance(serial, bool) or not isinstance(serial, int) or serial < 1:
+                raise ValueError(f"Assign a positive manual serial number to question {question_id}.")
+            serials.append((serial, question_id))
+        if len({serial for serial, _ in serials}) != len(serials):
+            raise ValueError("Manual question serial numbers must be unique.")
+        selected_ids = [question_id for _, question_id in sorted(serials)]
+    elif ordering == "fully_random_order":
+        rng.shuffle(selected_ids)
+    elif ordering == "question_bank_order":
+        selected_ids.sort(key=lambda question_id: (bank_by_question.get(question_id, 0), bank_order[question_id]))
+    elif ordering == "question_bank_order_random":
+        grouped = {}
+        for question_id in selected_ids:
+            grouped.setdefault(bank_by_question.get(question_id, 0), []).append(question_id)
+        selected_ids = randomize_groups(grouped)
+    elif ordering.startswith("type_wise"):
+        grouped = {}
+        for question_id in selected_ids:
+            question_type = str(question_details[question_id]["question_type"])
+            grouped.setdefault((type_rank.get(question_type, 99), question_type), []).append(question_id)
+        if ordering.endswith("_random"):
+            selected_ids = randomize_groups(grouped)
+        else:
+            selected_ids = [question_id for key in sorted(grouped) for question_id in sorted(grouped[key], key=lambda qid: bank_order[qid])]
+    elif ordering.startswith("level_wise"):
+        grouped = {}
+        for question_id in selected_ids:
+            level = str(question_details[question_id]["difficulty"]).casefold()
+            grouped.setdefault((level_rank.get(level, 99), level), []).append(question_id)
+        if ordering.endswith("_random"):
+            selected_ids = randomize_groups(grouped)
+        else:
+            selected_ids = [question_id for key in sorted(grouped) for question_id in sorted(grouped[key], key=lambda qid: bank_order[qid])]
+    elif ordering.startswith("type_first_then_level"):
+        grouped = {}
+        for question_id in selected_ids:
+            q_type = str(question_details[question_id]["question_type"])
+            level = str(question_details[question_id]["difficulty"]).casefold()
+            grouped.setdefault((type_rank.get(q_type, 99), q_type, level_rank.get(level, 99), level), []).append(question_id)
+        if ordering.endswith("_random"):
+            selected_ids = randomize_groups(grouped)
+        else:
+            selected_ids = [question_id for key in sorted(grouped) for question_id in sorted(grouped[key], key=lambda qid: bank_order[qid])]
+    elif ordering.startswith("level_first_then_type"):
+        grouped = {}
+        for question_id in selected_ids:
+            q_type = str(question_details[question_id]["question_type"])
+            level = str(question_details[question_id]["difficulty"]).casefold()
+            grouped.setdefault((level_rank.get(level, 99), level, type_rank.get(q_type, 99), q_type), []).append(question_id)
+        if ordering.endswith("_random"):
+            selected_ids = randomize_groups(grouped)
+        else:
+            selected_ids = [question_id for key in sorted(grouped) for question_id in sorted(grouped[key], key=lambda qid: bank_order[qid])]
 
     # If question-group timers are enabled, every question in the generated
     # paper must have a timer. Reject an incomplete timer configuration before

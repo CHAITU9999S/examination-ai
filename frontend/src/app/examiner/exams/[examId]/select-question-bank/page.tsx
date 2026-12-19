@@ -32,6 +32,7 @@ type Exam = {
   subject?: string | null;
   total_questions: number;
   can_edit: boolean;
+  can_manage?: boolean;
   current_question_count?: number;
   selection_rules?: Record<string, unknown> | null;
 };
@@ -84,8 +85,8 @@ export default function SelectBankForExamPage() {
       if (!banksResponse.ok || !examResponse.ok) {
         throw new Error(bankData.detail || examData.detail || "Unable to load question banks.");
       }
-      if (!examData.can_edit) {
-        throw new Error("Only the examination creator can select its questions.");
+      if (!examData.can_manage) {
+        throw new Error("Only the examination creator can add questions to this examination.");
       }
       if (!currentQuestionsResponse.ok) {
         throw new Error(currentQuestions.detail || "Unable to load the current examination question pool.");
