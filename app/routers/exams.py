@@ -16,7 +16,7 @@ from app.database import get_db
 from app.question_bank_models import QuestionCollectionItem
 from app.models import (
     AdminActivityLog, Exam, ExamQuestion, ExamSession, QuestionBank, Option, Answer,
-    AnswerMarkRevision, Result, ProctorEvent, ExamAssignment, ExamConfigurationRevision, ExamQuestionMarksRevision, ExamBlockRequest, User,
+    AnswerMarkRevision, ExamPaperMarkRevision, Result, ProctorEvent, ExamAssignment, ExamConfigurationRevision, ExamQuestionMarksRevision, ExamBlockRequest, User,
 )
 from app.schemas import ExamCreate, ExamScheduleUpdate, QuestionCreate, UserRole
 from app.services.question_validation import validate_question
@@ -3962,6 +3962,14 @@ def delete_exam(
             ).delete(synchronize_session=False)
 
         if session_ids:
+            # Block requests reference both the examination and its session;
+            # remove them before deleting their triggering proctor events.
+            db.query(ExamBlockRequest).filter(
+                ExamBlockRequest.exam_id == exam_id
+            ).delete(synchronize_session=False)
+            db.query(ExamPaperMarkRevision).filter(
+                ExamPaperMarkRevision.session_id.in_(session_ids)
+            ).delete(synchronize_session=False)
             db.query(Result).filter(
                 Result.session_id.in_(session_ids)
             ).delete(synchronize_session=False)
