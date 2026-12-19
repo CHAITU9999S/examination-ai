@@ -2136,18 +2136,24 @@ def test_publication_requires_revalidation_after_active_student_assignments_chan
         end_time=(start + timedelta(hours=1)).replace(tzinfo=None),
         created_by=creator.id,
     )
-    question = QuestionBank(
-        question_text="Assignment fingerprint question",
-        question_type="MCQ",
-        subject="Science",
-        difficulty="easy",
-        marks=1,
-        created_by=creator.id,
-    )
-    db_session.add_all([exam, question])
+    questions = [
+        QuestionBank(
+            question_text=f"Assignment fingerprint question {index}",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="easy",
+            marks=1,
+            created_by=creator.id,
+        )
+        for index in range(2)
+    ]
+    db_session.add_all([exam, *questions])
     db_session.flush()
     db_session.add_all([
-        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=1),
+        *[
+            ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+            for index, question in enumerate(questions, start=1)
+        ],
         ExamAssignment(
             exam_id=exam.id,
             student_id=first_student.id,
