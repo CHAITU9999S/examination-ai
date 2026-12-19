@@ -535,9 +535,16 @@ def copy_selected_bank_questions_to_exam(
         raise HTTPException(status_code=404, detail="Examination not found.")
     if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the examination creator can change its questions.")
-    _ensure_exam_bank_not_started(exam, db)
-    if db.query(ExamSession.id).filter(ExamSession.exam_id == exam.id, (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started")).first():
-        raise HTTPException(status_code=409, detail="Questions cannot change after a student exam session has started.")
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    scheduled_start = normalize_to_naive_utc(exam.start_time)
+    post_start_addition = db.query(ExamSession.id).filter(
+        ExamSession.exam_id == exam.id,
+        (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started"),
+    ).first() is not None or (
+        scheduled_start is not None and now_utc >= scheduled_start
+    )
+    if exam.published_at is not None and not post_start_addition:
+        raise HTTPException(status_code=409, detail="Unpublish the examination before changing its question bank.")
     question_ids = data.question_ids
     if len(question_ids) != len(set(question_ids)):
         raise HTTPException(status_code=400, detail="Choose each question only once.")
@@ -663,6 +670,13 @@ def copy_selected_bank_questions_to_exam(
         else:
             source_rules["question_source_mode"] = "bank"
         exam.selection_rules = source_rules
+        db.flush()
+        if post_start_addition and questions_to_add:
+            from app.routers.exams import _reallocate_unstarted_assigned_papers
+            try:
+                _reallocate_unstarted_assigned_papers(exam, db)
+            except ValueError as error:
+                raise HTTPException(status_code=409, detail=str(error)) from error
         db.add(AdminActivityLog(actor_user_id=current_user.id, action="exam_questions_copied_from_banks", details={"exam_id": exam.id, "source_question_ids": [question.id for question in questions_to_add], "question_count": len(questions_to_add)}))
         db.commit()
     except Exception:
@@ -670,6 +684,8 @@ def copy_selected_bank_questions_to_exam(
         raise
     return {
         "message": (
+            f"{len(questions_to_add)} question(s) added. Started papers were preserved and unstarted papers were reallocated."
+            if post_start_addition and questions_to_add else
             f"{len(questions_to_add)} question(s) added to this examination."
             if questions_to_add else
             "All selected questions are already present in this examination."
@@ -851,8 +867,12 @@ def update_bank_question(
     linked_exam_ids = {row[0] for row in db.query(ExamSession.exam_id).filter(
         ExamSession.exam_id.in_({linked_row.exam_id for linked_row in linked_rows} or {-1})
     ).distinct().all()}
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
     for linked_row in linked_rows:
-        if linked_row.exam_id in linked_exam_ids:
+        linked_exam = db.query(Exam).filter(Exam.id == linked_row.exam_id).first()
+        scheduled_start = normalize_to_naive_utc(linked_exam.start_time) if linked_exam else None
+        schedule_has_started = scheduled_start is not None and now_utc >= scheduled_start
+        if linked_row.exam_id in linked_exam_ids or schedule_has_started:
             raise HTTPException(status_code=409, detail="This question is used by an examination that already has student sessions and cannot be changed safely.")
         linked_row.question_id = _copy_question_for_exam(db, question, current_user.id).id
 

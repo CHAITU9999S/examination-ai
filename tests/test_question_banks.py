@@ -141,7 +141,7 @@ def test_creator_cannot_edit_another_users_question_bank(client, db_session):
 
 
 
-def test_question_bank_questions_cannot_be_copied_after_exam_start(client, db_session):
+def test_new_question_bank_questions_can_be_added_after_exam_start(client, db_session):
     creator = create_user(db_session, "examiner", "bank_copy_after_start@test.com")
     exam = Exam(
         title="Started Destination Exam",
@@ -180,10 +180,13 @@ def test_question_bank_questions_cannot_be_copied_after_exam_start(client, db_se
         headers=auth_headers(creator),
     )
 
-    assert response.status_code == 409
-    assert response.json()["detail"] == (
-        "The examination has started. Its question bank can no longer be changed."
-    )
+    assert response.status_code == 201
+    assert response.json()["question_count"] == 1
+    copied_questions = db_session.query(ExamQuestion).filter(
+        ExamQuestion.exam_id == exam.id
+    ).all()
+    assert len(copied_questions) == 1
+    assert copied_questions[0].question_order == 1
 
 def test_admin_cannot_create_question_bank_but_examiner_creation_is_logged(client, db_session):
     admin = create_user(db_session, "admin", "bank_creation_log_admin@test.com")

@@ -1,6 +1,7 @@
 
 from datetime import datetime, timedelta, timezone
 import hashlib
+import random
 import math
 import json
 import os
@@ -987,15 +988,15 @@ def add_exam_question(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the examination creator can add questions.",
         )
-    _ensure_exam_bank_not_started(exam, db, invalidate_unstarted=True)
-    if db.query(ExamSession.id).filter(
-        ExamSession.exam_id == exam_id,
-        (ExamSession.started_at.isnot(None)) | (ExamSession.status != "not_started"),
-    ).first() is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Questions cannot be added after an exam session has been created.",
-        )
+    scheduled_start = normalize_to_naive_utc(exam.start_time)
+    if exam.published_at is not None and (
+        scheduled_start is None
+        or datetime.now(timezone.utc).replace(tzinfo=None) < scheduled_start
+    ):
+        raise HTTPException(status_code=409, detail="Unpublish the examination before changing its question bank.")
+    # Adding new questions is the only permitted question-bank change after
+    # the scheduled start. Existing questions and every saved/started paper
+    # remain untouched; selection and evaluation settings stay frozen.
     question_type = getattr(data.question_type, "value", data.question_type)
     options = data.options or []
     try:
@@ -1078,6 +1079,17 @@ def add_exam_question(
                 f"{question.difficulty}|{question_type}"
             ),
         ))
+        db.flush()
+        scheduled_start = normalize_to_naive_utc(exam.start_time)
+        if (
+            exam.published_at is not None
+            and scheduled_start is not None
+            and datetime.now(timezone.utc).replace(tzinfo=None) >= scheduled_start
+        ):
+            try:
+                _reallocate_unstarted_assigned_papers(exam, db)
+            except ValueError as error:
+                raise HTTPException(status_code=409, detail=str(error)) from error
         _audit_exam_action(db, current_user.id, "exam_question_added", {
             "exam_id": exam_id,
             "question_id": question.id,
@@ -1855,8 +1867,6 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
             raise HTTPException(status_code=404, detail="Exam not found.")
         if current_user.role != UserRole.ADMIN.value and exam.created_by != current_user.id:
             raise HTTPException(status_code=403, detail="Only the exam creator can assign students.")
-        if exam.published_at is not None:
-            raise HTTPException(status_code=409, detail="Unpublish the examination before changing its student assignments.")
         scheduled_end = normalize_to_naive_utc(exam.end_time)
         now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
         if scheduled_end is not None and now_utc >= scheduled_end:
@@ -1875,13 +1885,9 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
             key in selection_rules
             for key in ("group_counts", "difficulty", "difficulty_counts", "question_type_counts")
         )
-        # Preserve draft assignment flexibility when the question bank is still
-        # incomplete. Validate and pre-generate the full class before publication;
-        # for post-publication assignments, prepare the new student's paper now.
-        freeze_paper_on_assignment = (
-            exam.published_at is not None
-            or (not uses_type_difficulty_configuration and exam.total_marks is not None)
-        )
+        # Assignment changes the class size but never allocates papers before
+        # the published schedule opens. Capacity is checked again at publication.
+        freeze_paper_on_assignment = False
         student_ids = [student.id for student in students]
         existing_assignments = db.query(ExamAssignment).filter(
             ExamAssignment.exam_id == exam_id,
@@ -1918,12 +1924,9 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
                     or student_session.status != "not_started"
                 )
             )
-            if assignment is not None and not assignment.is_active and student_has_started_session:
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"{student.full_name} already has an examination session. Their revoked access cannot be restored.",
-                )
-
+            # A revoked student's existing paper and attempt are retained.
+            # Reassignment restores access to that same paper rather than
+            # consuming another random paper.
             progress = 51 + math.ceil(((index + 1) / total_students) * 11)
             yield _assignment_progress_event(progress, "Checking student sessions and generating individual papers")
         yield _assignment_progress_event(62, "Question-paper processing completed")
@@ -1942,11 +1945,68 @@ def _assign_exam_to_students_with_progress(exam_id, data, db, current_user):
                 assignment.is_active = True
                 assignment.assigned_by = current_user.id
 
+            # Keep the durable student-session record for assignment/status
+            # reporting, but deliberately leave its paper fields empty. The
+            # question paper is generated and reserved only when the student
+            # enters after the published schedule has started.
+            if student_session is None:
+                db.add(ExamSession(
+                    exam_id=exam_id,
+                    student_id=student.id,
+                    started_at=None,
+                    expires_at=None,
+                    status="not_started",
+                    selected_question_ids=None,
+                    question_marks_snapshot=None,
+                    visited_question_ids=[],
+                ))
 
             progress = 63 + math.ceil(((index + 1) / total_students) * 12)
             yield _assignment_progress_event(progress, "Creating student assignments and examination sessions")
         yield _assignment_progress_event(75, "Student assignment records prepared")
         db.flush()
+        scheduled_start = normalize_to_naive_utc(exam.start_time)
+        if (
+            exam.published_at is not None
+            and (scheduled_start is None or now_utc < scheduled_start)
+        ):
+            active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
+                ExamAssignment.exam_id == exam_id,
+                ExamAssignment.is_active.is_(True),
+            ).order_by(ExamAssignment.student_id.asc()).all()]
+            # Validate the enlarged cohort against the already-published
+            # configuration without creating or assigning papers early.
+            publication_marker = exam.published_at
+            exam.published_at = None
+            try:
+                _prepare_assigned_student_papers(
+                    exam, db, active_student_ids, persist=False
+                )
+            except ValueError as error:
+                detail = str(error)
+                if "distinct paper" in detail.casefold() or "different question paper" in detail.casefold():
+                    detail = "The available random-paper capacity is insufficient for the current assigned-student count. Add eligible questions or reduce the number of assigned students."
+                raise HTTPException(status_code=409, detail=detail) from error
+            finally:
+                exam.published_at = publication_marker
+
+        if (
+            exam.published_at is not None
+            and scheduled_start is not None
+            and now_utc >= scheduled_start
+        ):
+            active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
+                ExamAssignment.exam_id == exam_id,
+                ExamAssignment.is_active.is_(True),
+            ).order_by(ExamAssignment.student_id.asc()).all()]
+            try:
+                _prepare_assigned_student_papers(exam, db, active_student_ids, persist=True)
+            except ValueError as error:
+                detail = str(error)
+                if "distinct paper" in detail.casefold() or "different question paper" in detail.casefold():
+                    detail = "No random papers available. All generated random examination papers have already been allocated. You cannot assign this examination to another student."
+                raise HTTPException(status_code=409, detail=detail) from error
+
         if freeze_paper_on_assignment:
             active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
                 ExamAssignment.exam_id == exam_id,
@@ -2105,9 +2165,6 @@ def revoke_exam_assignment(
             status_code=403,
             detail="Only the examination creator can remove student access.",
         )
-    if exam.published_at is not None:
-        raise HTTPException(status_code=409, detail="Unpublish the examination before changing its student assignments.")
-
     assignment = db.query(ExamAssignment).filter(
         ExamAssignment.exam_id == exam_id,
         ExamAssignment.student_id == student_id,
@@ -2129,10 +2186,27 @@ def revoke_exam_assignment(
 
     scheduled_start = normalize_to_naive_utc(exam.start_time)
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    if scheduled_start is not None and now_utc >= scheduled_start:
-        raise HTTPException(status_code=409, detail="Student access can only be revoked before the scheduled start time.")
+    scheduled_end = normalize_to_naive_utc(exam.end_time)
+    if scheduled_end is not None and now_utc >= scheduled_end:
+        raise HTTPException(status_code=409, detail="Student access cannot be revoked after the examination schedule has ended.")
 
     assignment.is_active = False
+    student_session = db.query(ExamSession).filter(
+        ExamSession.exam_id == exam_id,
+        ExamSession.student_id == student_id,
+    ).order_by(ExamSession.id.desc()).first()
+    if student_session is not None:
+        session_started = bool(
+            student_session.started_at is not None
+            or student_session.status not in (None, "not_started")
+            or student_session.prestart_stage is not None
+            or student_session.prestart_expires_at is not None
+        )
+        if not session_started:
+            # Release an unstarted paper back into the available pool. Started
+            # attempts keep their exact question and marks snapshots forever.
+            student_session.selected_question_ids = None
+            student_session.question_marks_snapshot = None
     _audit_exam_action(db, current_user.id, "exam_student_access_revoked", {
         "exam_id": exam_id,
         "student_id": student_id,
@@ -2793,10 +2867,6 @@ def _paper_validation_fingerprint(exam: Exam, db: Session) -> str:
     ).filter(
         ExamQuestion.exam_id == exam.id,
     ).order_by(ExamQuestion.question_order.asc(), ExamQuestion.id.asc()).all()
-    active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
-        ExamAssignment.exam_id == exam.id,
-        ExamAssignment.is_active.is_(True),
-    ).order_by(ExamAssignment.student_id.asc()).all()]
     question_ids = [question.id for _, question in question_rows]
     option_rows = db.query(Option).filter(
         Option.question_id.in_(question_ids or [-1]),
@@ -2831,7 +2901,6 @@ def _paper_validation_fingerprint(exam: Exam, db: Session) -> str:
             "model_answer_text": question.model_answer_text,
             "options": options_by_question.get(question.id, []),
         } for assignment, question in question_rows],
-        "active_student_ids": active_student_ids,
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -2897,7 +2966,11 @@ def _paper_mark_signature(question_ids, marks_snapshot):
 
 def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[int], persist: bool = False) -> dict:
     """Prepare a unique question set per student, then use varied marks only as a last resort."""
-    student_ids = sorted(set(int(student_id) for student_id in student_ids))
+    student_ids = list(dict.fromkeys(int(student_id) for student_id in student_ids))
+    if persist and exam.randomize_questions is not False:
+        random.SystemRandom().shuffle(student_ids)
+    else:
+        student_ids.sort()
     if not student_ids:
         generate_session_question_ids(exam=exam, student_id=2147483647, db=db)
         return {
@@ -2958,10 +3031,11 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
     existing_papers = []
     used_question_sets = set()
     used_signatures = set()
+    ignored_existing_student_ids = set()
     for student_id in student_ids:
         student_session = session_by_student.get(student_id)
         if student_session is None:
-            if published:
+            if published and not persist:
                 raise ValueError(
                     "This published examination has an assigned student without a saved paper. "
                     "Unpublish the examination before repairing its paper allocations."
@@ -2981,7 +3055,7 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                     f"Student {student_id} already entered or started the examination without a saved question paper. "
                     "Do not rewrite that attempt; contact support before publishing."
                 )
-            if published:
+            if published and not persist:
                 raise ValueError(
                     "This published examination has an assigned student without a saved paper. "
                     "Unpublish the examination before repairing its paper allocations."
@@ -2995,8 +3069,10 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                 raise ValueError(
                     f"The saved paper for student {student_id} cannot be changed safely: {error}"
                 ) from error
-            student_session.selected_question_ids = None
-            student_session.question_marks_snapshot = None
+            if persist:
+                student_session.selected_question_ids = None
+                student_session.question_marks_snapshot = None
+            ignored_existing_student_ids.add(student_id)
             continue
 
         snapshot = session_marks_snapshot(student_session, selected_ids)
@@ -3009,8 +3085,10 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
                 )
             # Older releases could persist duplicate unstarted papers. Keep the
             # first valid paper and rebuild only the later duplicate.
-            student_session.selected_question_ids = None
-            student_session.question_marks_snapshot = None
+            if persist:
+                student_session.selected_question_ids = None
+                student_session.question_marks_snapshot = None
+            ignored_existing_student_ids.add(student_id)
             continue
 
         used_signatures.add(signature)
@@ -3022,16 +3100,16 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
             "marks_snapshot": snapshot,
         })
 
-    if published:
-        # A published examination is read-only. Validation can verify saved
-        # papers, but only unpublishing permits repairing or generating papers.
+    if published and not persist:
+        # Read-only validation verifies existing saved papers. The scheduled
+        # start allocator and a permitted late assignment may persist papers.
         if len(existing_records) != len(student_ids):
             raise ValueError(
                 "Unpublish the examination before creating or repairing student question papers."
             )
         return {
             "assigned_student_count": len(student_ids),
-            "papers_pre_generated": len(existing_records),
+            "papers_pre_generated": 0,
             "distinct_papers_proven": len(used_signatures),
             "marks_fallback_used": any(
                 isinstance(session_by_student.get(student_id).question_marks_snapshot, dict)
@@ -3106,7 +3184,11 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
 
             for assigned_student_id in student_ids:
                 existing_session = session_by_student.get(assigned_student_id)
-                if existing_session is not None and existing_session.selected_question_ids is not None:
+                if (
+                    existing_session is not None
+                    and existing_session.selected_question_ids is not None
+                    and assigned_student_id not in ignored_existing_student_ids
+                ):
                     continue
 
                 try:
@@ -3308,23 +3390,64 @@ def _prepare_assigned_student_papers(exam: Exam, db: Session, student_ids: list[
 
     return {
         "assigned_student_count": len(student_ids),
-        "papers_pre_generated": len(existing_records) + len(generated),
+        "papers_pre_generated": len(existing_records) + len(generated) if persist else 0,
         "distinct_papers_proven": len(final_signatures),
         "marks_fallback_used": fallback_marks_used,
     }
 
 
+
+
+def _reallocate_unstarted_assigned_papers(exam: Exam, db: Session) -> dict:
+    """Return every unstarted assignment's paper and allocate from the expanded pool.
+
+    Started attempts are immutable. Unstarted papers are released first, then
+    regenerated and randomly assigned across the active student cohort.
+    """
+    active_student_ids = [row[0] for row in db.query(
+        ExamAssignment.student_id
+    ).filter(
+        ExamAssignment.exam_id == exam.id,
+        ExamAssignment.is_active.is_(True),
+    ).all()]
+    if not active_student_ids:
+        return {
+            "assigned_student_count": 0,
+            "papers_pre_generated": 0,
+            "distinct_papers_proven": 0,
+            "marks_fallback_used": False,
+        }
+
+    sessions = db.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.student_id.in_(active_student_ids),
+    ).all()
+    for student_session in sessions:
+        has_started = bool(
+            student_session.started_at is not None
+            or student_session.status not in (None, "not_started")
+            or student_session.prestart_stage is not None
+            or student_session.prestart_expires_at is not None
+        )
+        if not has_started:
+            student_session.selected_question_ids = None
+            student_session.question_marks_snapshot = None
+    db.flush()
+    return _prepare_assigned_student_papers(
+        exam, db, active_student_ids, persist=True
+    )
+
 @router.get("/{exam_id}/validate-configuration")
 def validate_exam_question_configuration(
     exam_id: int,
     db: Session = Depends(get_db),
-    current_user=Depends(require_role("examiner", "admin")),
+    current_user=Depends(require_role("examiner")),
 ):
-    """Validate the full class paper capacity and pre-generate each assigned paper."""
+    """Validate paper capacity without allocating or saving student papers."""
     exam = db.query(Exam).filter(Exam.id == exam_id).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Exam not found.")
-    if current_user.role != UserRole.ADMIN.value and exam.created_by != current_user.id:
+    if exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="Only the exam creator can validate this configuration.")
 
     rows = db.query(QuestionBank).join(
@@ -3370,7 +3493,7 @@ def validate_exam_question_configuration(
     generation_error = None
     if not issues:
         try:
-            paper_summary = _prepare_assigned_student_papers(exam, db, active_student_ids, persist=True)
+            paper_summary = _prepare_assigned_student_papers(exam, db, active_student_ids, persist=False)
             exam.paper_validation_fingerprint = _paper_validation_fingerprint(exam, db)
             exam.paper_validation_at = datetime.now(timezone.utc).replace(tzinfo=None)
             exam.paper_validation_by = current_user.id
@@ -3434,8 +3557,8 @@ def validate_exam_question_configuration(
         "papers_pre_generated": paper_summary["papers_pre_generated"],
         "marks_fallback_used": bool(paper_summary.get("marks_fallback_used", False)),
         "message": (
-            f"Validated and saved {paper_summary['papers_pre_generated']} student paper(s). "
-            f"{paper_summary['assigned_student_count']} active student(s) are assigned; each has a saved paper before publication."
+            f"Validated capacity for {paper_summary['assigned_student_count']} active student(s); "
+            "no student papers were allocated or saved."
             if valid else "The examination cannot be published yet because its question paper capacity or configuration needs changes."
         ),
         "issues": issues,
@@ -3756,35 +3879,28 @@ def publish_exam(
     active_student_ids = [row[0] for row in db.query(ExamAssignment.student_id).filter(
         ExamAssignment.exam_id == exam_id,
         ExamAssignment.is_active.is_(True),
-    ).all()]
-    saved_sessions = db.query(ExamSession).filter(
-        ExamSession.exam_id == exam_id,
-        ExamSession.student_id.in_(active_student_ids or [-1]),
-        ExamSession.selected_question_ids.isnot(None),
-    ).order_by(ExamSession.id.desc()).all()
-    saved_by_student = {}
-    for saved_session in saved_sessions:
-        saved_by_student.setdefault(saved_session.student_id, saved_session)
-    saved_sessions = list(saved_by_student.values())
-    if any(student_id not in saved_by_student for student_id in active_student_ids):
-        raise HTTPException(status_code=409, detail="One or more assigned students do not have a pre-generated paper. Run paper validation again before publishing.")
-    for saved_session in saved_sessions:
-        selected_ids = saved_session.selected_question_ids or []
-        snapshot = saved_session.question_marks_snapshot
-        if not isinstance(snapshot, dict) or set(snapshot) != {str(question_id) for question_id in selected_ids}:
-            raise HTTPException(status_code=409, detail="One or more assigned students are missing a complete saved mark allocation. Run paper validation again before publishing.")
-        if any(
-            isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0
-            for value in snapshot.values()
-        ):
-            raise HTTPException(status_code=409, detail="One or more assigned students have an invalid saved mark allocation. Run paper validation again before publishing.")
-        if exam.total_marks is not None and not math.isclose(sum(float(value) for value in snapshot.values()), float(exam.total_marks), rel_tol=0, abs_tol=0.0001):
-            raise HTTPException(status_code=409, detail="A saved student paper does not add up to the configured Total Marks. Run paper validation again before publishing.")
+    ).order_by(ExamAssignment.student_id.asc()).all()]
+    try:
+        paper_capacity = _prepare_assigned_student_papers(
+            exam, db, active_student_ids, persist=False
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
-    if exam.randomize_questions is not False:
-        paper_keys = [frozenset(session.selected_question_ids or []) for session in saved_sessions]
-        if len(paper_keys) != len(set(paper_keys)):
-            raise HTTPException(status_code=409, detail="Two assigned students have identical question papers. Revalidate after adding more eligible questions.")
+    papers_required = (
+        len(active_student_ids)
+        if exam.randomize_questions is not False
+        else (1 if active_student_ids else 0)
+    )
+    if paper_capacity["distinct_papers_proven"] < papers_required:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Only {paper_capacity['distinct_papers_proven']} valid distinct paper(s) "
+                f"are available for {len(active_student_ids)} assigned student(s). "
+                "Add eligible questions or correct the configured question distribution."
+            ),
+        )
 
     exam.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
 

@@ -19,6 +19,7 @@ export interface ExamConfigurationData {
   max_tab_switch_warnings: number;
   selection_rules: {
     difficulty_distribution?: Record<Difficulty, number>;
+    question_ordering?: string;
   };
 }
 
@@ -42,6 +43,7 @@ export default function ExamConfigurationForm({
   const [endTime, setEndTime] = useState("");
 
   const [randomize, setRandomize] = useState(true);
+  const [questionOrdering, setQuestionOrdering] = useState("question_bank_order");
   const [negativeMarking, setNegativeMarking] = useState(false);
   const [proctoring, setProctoring] = useState(true);
 
@@ -143,7 +145,9 @@ export default function ExamConfigurationForm({
       return;
     }
 
-    const selectionRules: ExamConfigurationData["selection_rules"] = {};
+    const selectionRules: ExamConfigurationData["selection_rules"] = {
+      question_ordering: questionOrdering,
+    };
 
     if (useDifficultyDistribution) {
       const distribution: Record<Difficulty, number> = {
@@ -369,6 +373,35 @@ export default function ExamConfigurationForm({
           />
           Randomize questions for each student
         </label>
+
+        <div>
+          <label htmlFor="question-ordering" className="mb-2 block text-sm font-medium text-slate-700">
+            Question Ordering
+          </label>
+          <select
+            id="question-ordering"
+            value={questionOrdering}
+            onChange={(event) => setQuestionOrdering(event.target.value)}
+            disabled={submitting}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          >
+            <option value="question_bank_order">Question Bank Order</option>
+            <option value="question_bank_order_random">Question Bank Order + Random</option>
+            <option value="type_wise_order">Type-wise Order</option>
+            <option value="type_wise_order_random">Type-wise Order + Random</option>
+            <option value="level_wise_order">Level-wise Order</option>
+            <option value="level_wise_order_random">Level-wise Order + Random</option>
+            <option value="type_first_then_level">Type first, then Level</option>
+            <option value="type_first_then_level_random">Type first, then Level + Random</option>
+            <option value="level_first_then_type">Level first, then Type</option>
+            <option value="level_first_then_type_random">Level first, then Type + Random</option>
+            <option value="fully_random_order">Fully Random Order</option>
+            <option value="manual_order">Manual Order</option>
+          </select>
+          <p className="mt-1 text-xs text-slate-500">
+            The selected ordering is applied to each generated paper and to the common paper when randomization is off.
+          </p>
+        </div>
 
         <label className="flex items-center gap-3 text-sm text-slate-700">
           <input
