@@ -214,6 +214,47 @@ export default function ExamQuestionBankPage() {
   const [manualAddRemaining, setManualAddRemaining] = useState(0);
   const [configurationSolution, setConfigurationSolution] = useState<{ issueIndex: number; explanation: string; aiReview: { analysis: string; checks: string[]; available?: boolean } | null; changes: string[]; totalQuestions: number; totalMarks: number | null; selectionRules: Record<string, unknown> } | null>(null);
 
+  const maximumMarksPerStudent = useMemo(() => {
+    if (!examConfig) return null;
+    if (configMarksMode === "total" && examConfig.total_marks != null) {
+      return Number(examConfig.total_marks);
+    }
+
+    const savedRules = examConfig.selection_rules && typeof examConfig.selection_rules === "object"
+      ? examConfig.selection_rules as Record<string, unknown>
+      : {};
+    const savedCounts = savedRules.group_counts && typeof savedRules.group_counts === "object"
+      ? savedRules.group_counts as Record<string, number>
+      : null;
+    const counts = savedCounts || (useConfigGroupCounts
+      ? Object.fromEntries(Object.entries(configGroupCounts).map(([key, value]) => [key, Number(value) || 0]))
+      : null);
+    const questionMark = (question: BankQuestion) => configMarksMode === "question_groups"
+      ? Number(configGroupMarks[question.difficulty + "|" + question.question_type] || questionMarksByGroup[question.difficulty + "|" + question.question_type] || question.marks || 0)
+      : Number(question.marks || 0);
+
+    if (counts) {
+      let total = 0;
+      for (const [key, rawCount] of Object.entries(counts)) {
+        const count = Math.max(0, Number(rawCount) || 0);
+        if (!count) continue;
+        const [level, type] = key.split("|");
+        const group = questions
+          .filter((question) => question.difficulty === level && question.question_type === type)
+          .map(questionMark)
+          .sort((a, b) => b - a);
+        if (group.length < count) return null;
+        total += group.slice(0, count).reduce((sum, value) => sum + value, 0);
+      }
+      return Number(total.toFixed(2));
+    }
+
+    const required = Math.max(0, Number(examConfig.total_questions) || 0);
+    if (!required || questions.length < required) return null;
+    const selectedMarks = questions.map(questionMark).sort((a, b) => b - a).slice(0, required);
+    return Number(selectedMarks.reduce((sum, value) => sum + value, 0).toFixed(2));
+  }, [examConfig, configMarksMode, useConfigGroupCounts, configGroupCounts, configGroupMarks, questionMarksByGroup, questions]);
+
   const getHeaders = useCallback(() => {
     const token = localStorage.getItem("examguard_access_token");
     if (!token) {
@@ -949,8 +990,8 @@ export default function ExamQuestionBankPage() {
         {examConfig && (
           <section className={cardClass + " border-cyan-500/20"}>
             <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">{examConfig.title}</h1><p className="mt-1 text-sm text-slate-400">{examConfig.subject || "No subject"}</p></div><span className={"rounded-full border px-3 py-1 text-xs font-semibold " + (examConfig.can_edit ? "border-emerald-500/40 text-emerald-300" : "border-amber-500/40 text-amber-200")}>{examConfig.can_edit ? "Pre-start editing available" : "Restricted management"}</span></div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div className="rounded-lg bg-slate-800/70 p-3"><p className="text-xs text-slate-400">Questions in examination</p><p className="mt-1 text-xl font-bold">{questions.length}</p></div><div className="rounded-lg bg-slate-800/70 p-3"><p className="text-xs text-slate-400">Total question marks</p><p className="mt-1 text-xl font-bold">{questions.reduce((sum, question) => sum + Number(question.marks || 0), 0).toFixed(2)}</p></div><div className="rounded-lg bg-slate-800/70 p-3"><p className="text-xs text-slate-400">Questions per student</p><p className="mt-1 text-xl font-bold">{examConfig.total_questions ?? "—"}</p></div><div className="rounded-lg bg-slate-800/70 p-3"><p className="text-xs text-slate-400">Assigned students</p><p className="mt-1 text-xl font-bold">{assignedStudents.length}</p></div></div>
-            <div className="mt-4 overflow-x-auto rounded-lg border border-white/10"><table className="w-full min-w-[560px] text-left text-xs"><thead><tr className="border-b border-white/10 text-slate-400"><th className="p-2">Difficulty / Level</th>{configQuestionTypes.map((type) => <th key={type} className="p-2">{type.replaceAll("_", " ")}</th>)}</tr></thead><tbody>{configDifficulties.map((level) => <tr key={level} className="border-b border-white/5"><th className="p-2 capitalize text-slate-300">{level}</th>{configQuestionTypes.map((type) => { const group = questions.filter((question) => question.difficulty === level && question.question_type === type); return <td key={type} className="p-2">{group.length} <span className="text-slate-500">· {group.reduce((sum, question) => sum + Number(question.marks || 0), 0).toFixed(2)} marks</span></td>; })}</tr>)}</tbody></table></div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div className="rounded-lg bg-slate-800/70 p-3"><p className="text-xs text-slate-400">Questions in bank</p><p className="mt-1 text-xl font-bold">{questions.length}</p></div><div className="rounded-lg bg-slate-800/70 p-3"><p className="text-xs text-slate-400">Maximum marks per student</p><p className="mt-1 text-xl font-bold">{maximumMarksPerStudent == null ? "Not configured" : maximumMarksPerStudent.toFixed(2)}</p></div><div className="rounded-lg bg-slate-800/70 p-3"><p className="text-xs text-slate-400">Questions per student</p><p className="mt-1 text-xl font-bold">{examConfig.total_questions ?? "—"}</p></div><div className="rounded-lg bg-slate-800/70 p-3"><p className="text-xs text-slate-400">Assigned students</p><p className="mt-1 text-xl font-bold">{assignedStudents.length}</p></div></div>
+            <div className="mt-4 overflow-x-auto rounded-lg border border-white/10"><table className="w-full min-w-[560px] text-left text-xs"><thead><tr className="border-b border-white/10 text-slate-400"><th className="p-2">Difficulty / Level</th>{configQuestionTypes.map((type) => <th key={type} className="p-2">{type.replaceAll("_", " ")}</th>)}</tr></thead><tbody>{configDifficulties.map((level) => <tr key={level} className="border-b border-white/5"><th className="p-2 capitalize text-slate-300">{level}</th>{configQuestionTypes.map((type) => { const group = questions.filter((question) => question.difficulty === level && question.question_type === type); return <td key={type} className="p-2">{group.length}</td>; })}</tr>)}</tbody></table></div>
             <div className="mt-3"><p className="text-xs font-semibold text-slate-300">Assigned students</p><p className="mt-1 text-sm text-slate-400">{assignedStudents.length ? assignedStudents.map((student) => student.full_name + (student.is_active ? "" : " (access revoked)")).join(" · ") : "No students assigned yet."}</p></div>
           </section>
         )}
@@ -1112,7 +1153,7 @@ export default function ExamQuestionBankPage() {
           <div className="grid gap-3 lg:grid-cols-2">
             <section className={cardClass}>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div><h2 className="text-lg font-semibold">Current Question Bank</h2><p className="text-sm text-slate-400">{questions.length} questions · {questions.reduce((sum, question) => sum + Number(question.marks || 0), 0).toFixed(2)} total bank marks</p></div>
+                <div><h2 className="text-lg font-semibold">Current Question Bank</h2><p className="text-sm text-slate-400">{questions.length} questions</p></div>
                 <button type="button" onClick={() => navigateToView("questions")} className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500">View Bank</button>
               </div>
               <div className="mt-3 overflow-x-auto rounded-lg border border-white/10"><table className="w-full min-w-[620px] text-left text-xs"><thead><tr className="border-b border-white/10 text-slate-400"><th className="p-2">Difficulty</th>{["MCQ", "multi_select", "short_answer", "long_answer", "image_upload"].map((type) => <th key={type} className="p-2">{type.replaceAll("_", " ")}</th>)}</tr></thead><tbody>{["easy", "medium", "hard"].map((level) => <tr key={level} className="border-b border-white/5"><th className="p-2 capitalize text-slate-300">{level}</th>{["MCQ", "multi_select", "short_answer", "long_answer", "image_upload"].map((type) => <td key={type} className="p-2 font-semibold tabular-nums">{questions.filter((question) => question.difficulty === level && question.question_type === type).length}</td>)}</tr>)}</tbody></table></div>
