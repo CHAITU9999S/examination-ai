@@ -40,7 +40,7 @@ from app.services.exam_config import (
     normalize_schedule_input_to_naive_utc,
 )
 from app.services.ai_provider import create_ai_client, get_ai_api_key, get_ai_model
-from app.services.paper_pool_service import allocate_exam_papers_to_students, calculate_maximum_paper_capacity, release_unstarted_paper_allocations
+from app.services.paper_pool_service import allocate_exam_papers_to_students, calculate_maximum_paper_capacity, ensure_exam_paper_pool, release_unstarted_paper_allocations
 
 
 router = APIRouter(
@@ -3455,9 +3455,14 @@ def _reallocate_unstarted_assigned_papers(exam: Exam, db: Session) -> dict:
             student_session.selected_question_ids = None
             student_session.question_marks_snapshot = None
     db.flush()
-    return _prepare_assigned_student_papers(
+    summary = _prepare_assigned_student_papers(
         exam, db, active_student_ids, persist=True
     )
+    # New questions expand the candidate space. Rebuild/extend the persistent
+    # pool after preserving started papers and reassigning only unstarted ones,
+    # so generated/allocated/remaining counts stay accurate immediately.
+    ensure_exam_paper_pool(exam, db)
+    return summary
 
 @router.get("/{exam_id}/validate-configuration")
 def validate_exam_question_configuration(

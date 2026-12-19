@@ -1,7 +1,8 @@
 from datetime import datetime, timedelta, timezone
 
 from app.auth import create_access_token
-from app.models import User, Exam, ExamAssignment, ExamQuestion, ExamSession, QuestionBank, Option, ExamBlockRequest
+from app.models import User, Exam, ExamAssignment, ExamQuestion, ExamSession, ExamPaperPool, QuestionBank, Option, ExamBlockRequest
+from app.services import exam_scheduler
 from app.question_bank_models import QuestionCollection, QuestionCollectionItem
 
 
@@ -2052,6 +2053,72 @@ def test_publication_requires_revalidation_after_question_content_changes(client
     publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
     assert publish.status_code == 409
     assert "Validate the examination paper" in publish.json()["detail"]
+
+
+def test_scheduler_persists_full_random_paper_pool_at_scheduled_start(monkeypatch, db_session):
+    creator = create_user(db_session, "examiner", "scheduler_pool_creator@test.com")
+    students = [
+        create_user(db_session, "student", f"scheduler_pool_student_{index}@test.com")
+        for index in range(2)
+    ]
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    exam = Exam(
+        title="Scheduled Full Paper Pool",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        randomize_questions=True,
+        start_time=now - timedelta(minutes=1),
+        end_time=now + timedelta(hours=1),
+        published_at=now - timedelta(minutes=2),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Scheduled pool question {index}",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="easy",
+            marks=1,
+            created_by=creator.id,
+        )
+        for index in range(4)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.add_all([
+        ExamAssignment(
+            exam_id=exam.id,
+            student_id=student.id,
+            assigned_by=creator.id,
+            is_active=True,
+        )
+        for student in students
+    ])
+    db_session.commit()
+
+    monkeypatch.setattr(exam_scheduler, "SessionLocal", lambda: db_session)
+    exam_scheduler.allocate_due_exam_papers()
+
+    pool_rows = db_session.query(ExamPaperPool).filter(
+        ExamPaperPool.exam_id == exam.id
+    ).all()
+    assert len(pool_rows) == 4
+    assert sum(row.status in {"allocated", "locked"} for row in pool_rows) == 2
+    assert sum(row.status == "available" for row in pool_rows) == 2
+    sessions = db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id
+    ).all()
+    assert len(sessions) == 2
+    assert all(session.selected_question_ids for session in sessions)
+    assert len({
+        tuple(sorted(session.selected_question_ids))
+        for session in sessions
+    }) == 2
 
 
 def test_publication_requires_revalidation_after_active_student_assignments_change(client, db_session):

@@ -11,6 +11,7 @@ from app.services.exam_config import normalize_to_naive_utc
 from app.services.evaluation_service import evaluate_exam_session
 from app.services.ai_grading_queue import process_ai_grading_jobs
 from app.services.result_publication import process_due_exam_result_publications
+from app.services.paper_pool_service import allocate_exam_papers_to_students
 
 
 scheduler = BackgroundScheduler(
@@ -293,9 +294,6 @@ def allocate_due_exam_papers():
         if not due_exams:
             return
 
-        # Import lazily to avoid a router/scheduler import cycle during startup.
-        from app.routers.exams import _prepare_assigned_student_papers
-
         for candidate in due_exams:
             exam = db.query(Exam).filter(
                 Exam.id == candidate.id
@@ -311,9 +309,11 @@ def allocate_due_exam_papers():
             if not student_ids:
                 continue
             try:
-                _prepare_assigned_student_papers(
-                    exam, db, student_ids, persist=True
-                )
+                # Build and persist the complete valid paper pool, then
+                # randomly allocate one unique paper to every active student.
+                # Do not use the legacy per-student preparation path here: it
+                # leaves the persistent pool empty until a student enters.
+                allocate_exam_papers_to_students(exam, db, student_ids)
                 db.commit()
             except ValueError as error:
                 db.rollback()
