@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from app.auth import create_access_token
-from app.models import User, Exam, ExamAssignment, ExamQuestion, ExamSession, QuestionBank, Option
+from app.models import User, Exam, ExamAssignment, ExamQuestion, ExamSession, QuestionBank, Option, ExamBlockRequest
 from app.question_bank_models import QuestionCollection, QuestionCollectionItem
 
 
@@ -3972,3 +3972,120 @@ def test_examiner_can_delete_published_examination_at_any_time(client, db_sessio
 
     assert deleted.status_code == 200, deleted.json()
     assert db_session.query(Exam).filter(Exam.id == exam_id).first() is None
+
+
+
+def test_exam_deletion_removes_dependent_block_requests(client, db_session):
+    creator = create_user(db_session, "examiner", "exam_delete_dependencies_owner@test.com")
+    student = create_user(db_session, "student", "exam_delete_dependencies_student@test.com")
+    created = client.post(
+        "/exams/",
+        json=valid_exam_data(),
+        headers=get_auth_headers(creator),
+    )
+    assert created.status_code == 201, created.json()
+    exam_id = created.json()["exam_id"]
+
+    session = ExamSession(
+        exam_id=exam_id,
+        student_id=student.id,
+        status="not_started",
+    )
+    db_session.add(session)
+    db_session.flush()
+    block_request = ExamBlockRequest(
+        exam_id=exam_id,
+        student_id=student.id,
+        session_id=session.id,
+        activity_type="tab_switch",
+        reason="Suspicious activity threshold reached",
+    )
+    db_session.add(block_request)
+    db_session.commit()
+    block_request_id = block_request.id
+
+    deleted = client.delete(
+        f"/exams/{exam_id}",
+        headers=get_auth_headers(creator),
+    )
+
+    assert deleted.status_code == 200, deleted.json()
+    assert db_session.query(ExamBlockRequest).filter(
+        ExamBlockRequest.id == block_request_id
+    ).first() is None
+    assert db_session.query(ExamSession).filter(
+        ExamSession.id == session.id
+    ).first() is None
+
+
+def test_exam_details_reports_maximum_marks_per_student_not_question_pool_total(client, db_session):
+    creator = create_user(db_session, "examiner", "exam_details_max_marks_owner@test.com")
+    exam = Exam(
+        title="Per Student Marks",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=2,
+        total_marks=None,
+        randomize_questions=True,
+        selection_rules={
+            "group_counts": {
+                "medium|MCQ": 1,
+                "medium|short_answer": 1,
+            },
+            "marks_by_group": {
+                "medium|MCQ": 2,
+                "medium|short_answer": 5,
+            },
+        },
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text="MCQ one",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="medium",
+            marks=2,
+            created_by=creator.id,
+        ),
+        QuestionBank(
+            question_text="MCQ two",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="medium",
+            marks=2,
+            created_by=creator.id,
+        ),
+        QuestionBank(
+            question_text="Short answer one",
+            question_type="short_answer",
+            subject="Science",
+            difficulty="medium",
+            marks=5,
+            created_by=creator.id,
+        ),
+        QuestionBank(
+            question_text="Short answer two",
+            question_type="short_answer",
+            subject="Science",
+            difficulty="medium",
+            marks=5,
+            created_by=creator.id,
+        ),
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id)
+        for question in questions
+    ])
+    db_session.commit()
+
+    response = client.get(
+        f"/exams/{exam.id}",
+        headers=get_auth_headers(creator),
+    )
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["max_marks"] == 7
+    assert response.json()["total_marks"] == 7
