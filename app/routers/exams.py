@@ -4075,13 +4075,58 @@ def get_exam_details(
     if current_user.role == UserRole.EXAMINER.value and exam.created_by != current_user.id:
         raise HTTPException(status_code=403, detail="You can view only your own examination configuration.")
     creator = db.query(User).filter(User.id == exam.created_by).first()
+
+    # Staff examination details must show the marks for one student's paper,
+    # not the sum of every question available in the examination pool.
+    selection_rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+    group_counts = selection_rules.get("group_counts")
+    max_marks_per_student = float(exam.total_marks) if exam.total_marks is not None else None
+    if group_counts:
+        bank_rows = db.query(
+            QuestionBank.question_type,
+            QuestionBank.difficulty,
+            QuestionBank.marks,
+        ).join(
+            ExamQuestion,
+            ExamQuestion.question_id == QuestionBank.id,
+        ).filter(ExamQuestion.exam_id == exam_id).all()
+        marks_by_group = {
+            (getattr(question_type, "value", question_type), difficulty): float(marks or 0)
+            for question_type, difficulty, marks in bank_rows
+        }
+        for group_key, configured_mark in (selection_rules.get("marks_by_group") or {}).items():
+            if "|" in group_key:
+                difficulty, question_type = group_key.split("|", 1)
+                marks_by_group[(question_type, difficulty)] = float(configured_mark)
+        required_groups = [
+            (key.split("|", 1)[1], key.split("|", 1)[0], int(count))
+            for key, count in group_counts.items()
+            if "|" in key and int(count) > 0
+        ]
+        if required_groups and all((question_type, difficulty) in marks_by_group for question_type, difficulty, _ in required_groups):
+            max_marks_per_student = sum(
+                marks_by_group[(question_type, difficulty)] * count
+                for question_type, difficulty, count in required_groups
+            )
+    elif max_marks_per_student is None:
+        bank_questions = db.query(QuestionBank).join(
+            ExamQuestion,
+            ExamQuestion.question_id == QuestionBank.id,
+        ).filter(ExamQuestion.exam_id == exam_id).all()
+        if len(bank_questions) == int(exam.total_questions or 0):
+            max_marks_per_student = sum(get_question_maximum_marks(exam, question) for question in bank_questions)
+        elif bank_questions and exam.total_questions:
+            available_marks = {float(get_question_maximum_marks(exam, question)) for question in bank_questions}
+            if len(available_marks) == 1:
+                max_marks_per_student = next(iter(available_marks)) * int(exam.total_questions)
     return {
         "id": exam.id,
         "title": exam.title,
         "subject": exam.subject,
         "duration_minutes": exam.duration_minutes,
         "total_questions": exam.total_questions,
-        "total_marks": exam.total_marks,
+        "total_marks": round(max_marks_per_student, 2) if max_marks_per_student is not None else None,
+        "max_marks": round(max_marks_per_student, 2) if max_marks_per_student is not None else None,
         "randomize_questions": exam.randomize_questions,
         "selection_rules": exam.selection_rules or {},
         "start_time": exam.start_time.replace(tzinfo=timezone.utc) if exam.start_time and exam.start_time.tzinfo is None else exam.start_time,
