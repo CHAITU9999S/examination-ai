@@ -226,9 +226,13 @@ export default function ExamQuestionBankPage() {
     const savedCounts = savedRules.group_counts && typeof savedRules.group_counts === "object"
       ? savedRules.group_counts as Record<string, number>
       : null;
-    const counts = savedCounts || (useConfigGroupCounts
-      ? Object.fromEntries(Object.entries(configGroupCounts).map(([key, value]) => [key, Number(value) || 0]))
-      : null);
+    const draftCounts = Object.fromEntries(
+      Object.entries(configGroupCounts).map(([key, value]) => [key, Number(value) || 0])
+    );
+    const hasDraftCounts = Object.values(draftCounts).some((count) => count > 0);
+    const counts = savedCounts && Object.keys(savedCounts).length
+      ? savedCounts
+      : useConfigGroupCounts && hasDraftCounts ? draftCounts : null;
     const questionMark = (question: BankQuestion) => configMarksMode === "question_groups"
       ? Number(configGroupMarks[question.difficulty + "|" + question.question_type] || questionMarksByGroup[question.difficulty + "|" + question.question_type] || question.marks || 0)
       : Number(question.marks || 0);
