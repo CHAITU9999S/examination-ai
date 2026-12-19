@@ -3944,9 +3944,6 @@ def delete_exam(
             status_code=403,
             detail="Only the examination creator can delete this examination.",
         )
-    if exam.published_at is not None:
-        raise HTTPException(status_code=409, detail="Unpublish the examination before deleting it.")
-
     session_ids = [
         row[0] for row in db.query(ExamSession.id)
         .filter(ExamSession.exam_id == exam_id).all()
