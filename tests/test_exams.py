@@ -3949,3 +3949,26 @@ def test_all_distinct_question_combinations_are_used_before_reusing_a_paper_with
     ]
     assert repeated_sessions[0].question_marks_snapshot != repeated_sessions[1].question_marks_snapshot
 
+
+
+def test_examiner_can_delete_published_examination_at_any_time(client, db_session):
+    creator = create_user(db_session, "examiner", "published_exam_delete_owner@test.com")
+    created = client.post(
+        "/exams/",
+        json=valid_exam_data(),
+        headers=get_auth_headers(creator),
+    )
+    assert created.status_code == 201
+    exam_id = created.json()["exam_id"]
+
+    exam = db_session.query(Exam).filter(Exam.id == exam_id).first()
+    exam.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db_session.commit()
+
+    deleted = client.delete(
+        f"/exams/{exam_id}",
+        headers=get_auth_headers(creator),
+    )
+
+    assert deleted.status_code == 200, deleted.json()
+    assert db_session.query(Exam).filter(Exam.id == exam_id).first() is None
