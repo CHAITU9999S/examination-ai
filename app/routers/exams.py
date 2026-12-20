@@ -3669,8 +3669,26 @@ def validate_exam_question_configuration(
             db.commit()
 
     valid = not issues
+    maximum_capacity = paper_summary.get("maximum_paper_capacity")
+    assigned_capacity = len(active_student_ids)
+    capacity_summary = None
+    if exam.randomize_questions is not False and maximum_capacity is not None:
+        configured_count = int(exam.total_questions or required_questions or 0)
+        capacity_summary = {
+            "maximum_distinct_papers": int(maximum_capacity),
+            "assigned_students": assigned_capacity,
+            "remaining_capacity": max(0, int(maximum_capacity) - assigned_capacity),
+            "question_count_options": [
+                value for value in (configured_count - 1, configured_count, configured_count + 1)
+                if value > 0
+            ],
+            "maximum_pairwise_overlap_percent": 25,
+            "distinctness_basis": "question_ids",
+            "capacity_status": "sufficient" if assigned_capacity <= int(maximum_capacity) else "insufficient",
+        }
     return {
         "valid": valid,
+        "paper_capacity_summary": capacity_summary,
         "exam_id": exam_id,
         "required_questions": required_questions,
         "available_questions": len(rows),
