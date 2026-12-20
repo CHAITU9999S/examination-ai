@@ -588,7 +588,6 @@ def generate_session_question_ids(
         and not (
             generation_context is not None
             and generation_context.get("preferred_total_marks") is not None
-            and math.comb(len(optional_questions), remaining_count) <= 100_000
         )
     ):
         eligible_optional_questions = optional_questions
