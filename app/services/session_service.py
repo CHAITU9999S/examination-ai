@@ -901,13 +901,14 @@ def generate_session_question_ids(
             for question_id in preflight_candidate:
                 if question_id in optional_index:
                     preflight_optional_mask |= 1 << optional_index[question_id]
-            preflight_maximum_overlap = max(
-                (preflight_optional_mask & previous_mask).bit_count()
-                for previous_mask in previous_optional_masks
-            )
-            preflight_overlap_allowed = (
-                preflight_maximum_overlap / remaining_count
-            ) <= maximum_allowed_overlap
+            preflight_overlap_allowed = True
+            for previous_mask in previous_optional_masks:
+                shared_count = (preflight_optional_mask & previous_mask).bit_count()
+                comparison_size = min(remaining_count, previous_mask.bit_count())
+                overlap_ratio = shared_count / comparison_size if comparison_size else 0.0
+                if overlap_ratio > maximum_allowed_overlap:
+                    preflight_overlap_allowed = False
+                    break
         preflight_candidate_is_unused = preflight_candidate_is_unused and preflight_overlap_allowed
         preflight_optional_ids = [
             question_id for question_id in preflight_candidate
@@ -1007,13 +1008,14 @@ def generate_session_question_ids(
                 candidate_mask = 0
                 for question_id in candidate_optional_set:
                     candidate_mask |= 1 << optional_index[question_id]
-                maximum_overlap = max(
-                    (candidate_mask & previous_mask).bit_count()
-                    for previous_mask in previous_optional_masks
-                )
-                overlap_ratio = maximum_overlap / remaining_count
-                # Relax overlap in ordered 5% bands: 0%, 5%, 10%, 15%, 20%, 25%.
-                # The score below always prefers the lowest non-empty band.
+                overlap_ratio = 0.0
+                for previous_mask in previous_optional_masks:
+                    shared_count = (candidate_mask & previous_mask).bit_count()
+                    comparison_size = min(remaining_count, previous_mask.bit_count())
+                    pair_ratio = shared_count / comparison_size if comparison_size else 0.0
+                    overlap_ratio = max(overlap_ratio, pair_ratio)
+                # Compare against the smaller optional question set so the
+                # 25% cap is symmetric for 7/8/9-question paper combinations.
                 overlap_step = int(math.ceil(max(0.0, overlap_ratio - 1e-10) / 0.05))
                 if overlap_step > 5:
                     continue
