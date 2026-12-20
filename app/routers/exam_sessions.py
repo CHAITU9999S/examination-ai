@@ -105,7 +105,7 @@ def _is_block_review_pause(session: ExamSession, db: Session) -> bool:
     ).first()
     if latest_request is None:
         return False
-    if latest_request.status in {"pending", "access_denied", "exam_expired"}:
+    if latest_request.status in {"pending", "access_denied", "exam_expired", "permanently_blocked"}:
         return True
     metadata = session.last_heartbeat_signals or {}
     return bool(
