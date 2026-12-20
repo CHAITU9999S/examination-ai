@@ -905,6 +905,17 @@ def generate_session_question_ids(
         # Search the full mathematical space when necessary. The first 100k
         # combinations provide a balancing window, not a hard capacity limit.
         scan_limit = int(raw_capacity) if raw_capacity is not None else 0
+        # Capacity estimation is an interactive heuristic, not the actual
+        # student-paper allocator. Bound its per-paper scan so large banks do
+        # not force every candidate request to traverse millions of subsets.
+        # The normal student allocation path has no capacity limit and remains
+        # exhaustive, preserving its existing selection guarantees.
+        capacity_scan_limit = (
+            generation_context.get("capacity_search_candidate_limit")
+            if generation_context is not None else None
+        )
+        if isinstance(capacity_scan_limit, int) and capacity_scan_limit > 0:
+            scan_limit = min(scan_limit, capacity_scan_limit)
         valid_candidates_seen = 0
         scanned_candidates = 0
         best_score = None
