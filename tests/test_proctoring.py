@@ -1302,3 +1302,81 @@ def test_disabled_suspicious_activity_is_ignored_without_scoring_or_blocking(
         session_id=data["session"].id, event_type="tab_switch",
     ).count() == 0
     assert db_session.query(ExamBlockRequest).count() == 0
+
+
+def test_unblock_resets_configured_activity_counter_to_zero(
+    client, db_session, proctoring_data,
+):
+    data = proctoring_data
+    data["exam"].suspicious_activity_limits = {"tab_switch": 2}
+    reset_at = datetime.utcnow() - timedelta(seconds=1)
+    data["session"].last_heartbeat_signals = {
+        "suspicious_activity_reset_at": reset_at.isoformat(),
+    }
+    db_session.add_all([
+        ProctorEvent(
+            session_id=data["session"].id,
+            event_type="tab_switch",
+            description="Before examiner unblock",
+            created_at=reset_at - timedelta(seconds=2),
+        ),
+        ProctorEvent(
+            session_id=data["session"].id,
+            event_type="tab_switch",
+            description="Before examiner unblock",
+            created_at=reset_at - timedelta(seconds=1),
+        ),
+    ])
+    db_session.commit()
+
+    response = submit_event(client, data, "tab_switch", "First event after unblock.")
+
+    assert response.status_code == 201
+    assert response.json()["activity_count"] == 1
+    assert response.json()["blocked"] is False
+
+
+def test_third_suspicious_activity_block_is_permanent(
+    client, db_session, proctoring_data,
+):
+    data = proctoring_data
+    data["exam"].suspicious_activity_limits = {"tab_switch": 1}
+    reset_at = datetime.utcnow() - timedelta(seconds=1)
+    data["session"].last_heartbeat_signals = {
+        "suspicious_activity_reset_at": reset_at.isoformat(),
+    }
+    db_session.add_all([
+        ExamBlockRequest(
+            exam_id=data["exam"].id,
+            student_id=data["student"].id,
+            session_id=data["session"].id,
+            activity_type="tab_switch",
+            reason="First block was reviewed and access was granted.",
+            status="access_given",
+            created_at=reset_at - timedelta(minutes=2),
+        ),
+        ExamBlockRequest(
+            exam_id=data["exam"].id,
+            student_id=data["student"].id,
+            session_id=data["session"].id,
+            activity_type="tab_switch",
+            reason="Second block was reviewed and access was granted.",
+            status="access_given",
+            created_at=reset_at - timedelta(minutes=1),
+        ),
+    ])
+    db_session.commit()
+
+    response = submit_event(client, data, "tab_switch", "Third block event.")
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["activity_count"] == 1
+    assert payload["blocked"] is True
+    block = db_session.query(ExamBlockRequest).filter_by(
+        exam_id=data["exam"].id,
+        student_id=data["student"].id,
+        status="permanently_blocked",
+    ).one()
+    assert block.event_details["block_number"] == 3
+    assert block.event_details["permanently_blocked"] is True
