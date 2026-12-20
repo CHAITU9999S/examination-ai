@@ -2252,10 +2252,10 @@ def test_validation_blocks_publication_when_distinct_papers_are_insufficient(cli
     validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
     assert validation.status_code == 200
     assert validation.json()["valid"] is True
-    # Two one-question sets plus the configured two-question set are
-    # distinct valid papers under the permitted +/-1 question-count rule.
-    assert validation.json()["distinct_papers_proven"] == 3
-    assert validation.json()["maximum_paper_capacity"] == 3
+    # The two one-question papers are mutually disjoint. The configured
+    # two-question set overlaps each singleton by 100%, exceeding the 25% cap.
+    assert validation.json()["distinct_papers_proven"] == 2
+    assert validation.json()["maximum_paper_capacity"] == 2
     assert validation.json()["paper_capacity_shortfall"] == 0
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
     publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
@@ -4091,9 +4091,10 @@ def test_all_distinct_question_combinations_are_used_before_reusing_a_paper_with
     payload = validation.json()
     assert payload["valid"] is False, payload
     assert payload["papers_pre_generated"] == 0
-    # Question-count variation creates one additional valid question-ID set;
-    # mark variations do not count as separate papers.
-    assert payload["distinct_papers_proven"] == 2
+    # Only one two-optional-question set can be selected: any two distinct
+    # pairs from three optional questions share 50%, above the 25% cap.
+    # Mark variations never count as separate papers.
+    assert payload["distinct_papers_proven"] == 1
     assert payload["marks_fallback_used"] is False
     assert "distinct paper" in " ".join(payload.get("issues", [])).casefold()
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
