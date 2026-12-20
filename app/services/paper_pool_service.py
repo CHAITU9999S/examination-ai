@@ -146,6 +146,11 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
             synthetic_student_id = 2_147_000_000 + question_count
             while True:
                 try:
+                    # The selector must enumerate question-ID combinations without
+                    # requiring the original per-question marks to sum exactly.
+                    # The common total is enforced immediately afterward by the
+                    # bounded per-paper mark allocator.
+                    exam.total_marks = None
                     selected_ids = generate_session_question_ids(
                         exam=exam,
                         student_id=synthetic_student_id,
@@ -169,6 +174,7 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
                 if signature in signatures:
                     break
                 try:
+                    exam.total_marks = original_total_marks
                     snapshot = _marks_snapshot(
                         exam, list(selected_ids), question_by_id, mandatory_ids,
                         f"paper-pool:{exam.id}:{signature}",
@@ -179,6 +185,7 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
                     synthetic_student_id -= 1
                     continue
                 candidate_total = sum(float(value) for value in snapshot.values())
+                exam.total_marks = None
                 if reference_total_marks is None:
                     reference_total_marks = candidate_total
                     context["preferred_total_marks"] = reference_total_marks
