@@ -42,7 +42,7 @@ from app.services.exam_config import (
     normalize_schedule_input_to_naive_utc,
 )
 from app.services.ai_provider import create_ai_client, get_ai_api_key, get_ai_model
-from app.services.paper_pool_service import allocate_exam_papers_to_students, calculate_maximum_paper_capacity, ensure_exam_paper_pool, release_unstarted_paper_allocations
+from app.services.paper_pool_service import allocate_exam_papers_to_students, calculate_maximum_paper_capacity, get_cached_maximum_paper_capacity, ensure_exam_paper_pool, release_unstarted_paper_allocations
 
 
 router = APIRouter(
@@ -2285,6 +2285,13 @@ def list_exam_assignments(
     # while loading student assignments.
     maximum_paper_capacity = None
     capacity_calculation_error = None
+    if exam.randomize_questions is not False:
+        try:
+            # Reuse only a completed result. Never make assignment history wait
+            # for a new capacity search.
+            maximum_paper_capacity = get_cached_maximum_paper_capacity(exam, db)
+        except Exception as error:
+            capacity_calculation_error = str(error) or error.__class__.__name__
 
     def student_exam_status(session):
         if session is None:
