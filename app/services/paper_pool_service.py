@@ -196,19 +196,13 @@ def calculate_maximum_paper_capacity(exam: Exam, db: Session) -> int:
     if exam.randomize_questions is False:
         return 1
 
-    persisted_sets = [list(row[0] or []) for row in db.query(ExamPaperPool.question_ids).filter(
-        ExamPaperPool.exam_id == exam.id
-    ).all()]
-    saved_sets = [list(row[0] or []) for row in db.query(ExamSession.selected_question_ids).filter(
-        ExamSession.exam_id == exam.id,
-        ExamSession.selected_question_ids.isnot(None),
-    ).all()]
-    existing_sets = persisted_sets + saved_sets
+    # Capacity is a property of the current question bank and exam rules,
+    # not of how many students happen to be assigned or how many papers have
+    # already been reserved. Existing allocations are preserved by the paper
+    # pool lifecycle, but must never shrink the theoretical maximum displayed
+    # during validation and student assignment.
     configuration_fingerprint = _configuration_fingerprint(exam, db)
-    existing_signatures = tuple(sorted({
-        paper_signature(values) for values in existing_sets if values
-    }))
-    cache_key = (int(exam.id), configuration_fingerprint, existing_signatures)
+    cache_key = (int(exam.id), configuration_fingerprint)
 
     # Keep the lock through calculation: simultaneous page-load requests for
     # validation and assignments should share one calculation, not run two
@@ -217,7 +211,7 @@ def calculate_maximum_paper_capacity(exam: Exam, db: Session) -> int:
         cached_capacity = _CAPACITY_CACHE.get(cache_key)
         if cached_capacity is not None:
             return cached_capacity
-        _, capacity = _generate_candidate_sets(exam, db, existing_sets, persist=False)
+        _, capacity = _generate_candidate_sets(exam, db, [], persist=False)
         if len(_CAPACITY_CACHE) >= 128:
             _CAPACITY_CACHE.clear()
         _CAPACITY_CACHE[cache_key] = capacity
