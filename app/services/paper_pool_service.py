@@ -150,78 +150,87 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
                 break
 
     try:
+        # Greedy selection can get trapped by an unlucky first paper. Explore
+        # several deterministic starting orders for every permitted paper size
+        # and retain the longest valid sequence. Every restart is checked against
+        # already retained papers, including papers with a different question count.
+        restart_count = 12
         for question_count in counts:
-            context = prepare_session_question_generation_context(exam, db)
-            context["previous_selections"] = [
-                list(values) for values in existing_sets if len(values) == question_count
-            ]
-            context["preferred_total_marks"] = reference_total_marks
-            synthetic_student_id = 2_147_000_000 + question_count
-            while True:
-                try:
-                    # The selector must enumerate question-ID combinations without
-                    # requiring the original per-question marks to sum exactly.
-                    # The common total is enforced immediately afterward by the
-                    # bounded per-paper mark allocator.
-                    exam.total_marks = None
-                    selected_ids = generate_session_question_ids(
-                        exam=exam,
-                        student_id=synthetic_student_id,
-                        db=db,
-                        generation_context=context,
-                        question_count_override=question_count,
-                        record_selection=False,
-                    )
-                except ValueError as error:
-                    message = str(error).casefold()
-                    if signatures and any(token in message for token in (
-                        "different question paper", "identical complete paper", "cannot create a different"
-                    )):
+            best_run: list[tuple[list[int], dict]] = []
+            for restart in range(restart_count):
+                context = prepare_session_question_generation_context(exam, db)
+                context["previous_selections"] = [
+                    list(values) for values in existing_sets
+                ] + [list(values) for values, _ in candidates]
+                context["preferred_total_marks"] = reference_total_marks
+                synthetic_student_id = (
+                    2_147_000_000 + question_count * 10_000 + restart * 1_000
+                )
+                run_candidates: list[tuple[list[int], dict]] = []
+                run_signatures = set(signatures)
+                while True:
+                    try:
+                        # Question-ID feasibility is evaluated independently of
+                        # the original marks; the bounded allocator below enforces
+                        # the common paper total and per-question type/level bounds.
+                        exam.total_marks = None
+                        selected_ids = generate_session_question_ids(
+                            exam=exam,
+                            student_id=synthetic_student_id,
+                            db=db,
+                            generation_context=context,
+                            question_count_override=question_count,
+                            record_selection=False,
+                        )
+                    except ValueError:
                         break
-                    # A count that cannot satisfy all configured constraints is
-                    # simply not a feasible variation; continue with the other counts.
-                    if not candidates and not signatures:
-                        break
-                    break
 
+                    signature = paper_signature(selected_ids)
+                    if signature in run_signatures:
+                        break
+                    try:
+                        exam.total_marks = reference_total_marks
+                        snapshot = _marks_snapshot(
+                            exam, list(selected_ids), question_by_id, mandatory_ids,
+                            f"paper-pool:{exam.id}:{signature}",
+                        )
+                    except ValueError:
+                        cache = context.get("_paper_selection_cache")
+                        if cache is not None:
+                            cache["used_papers"].add(frozenset(selected_ids))
+                        synthetic_student_id -= 1
+                        continue
+                    finally:
+                        exam.total_marks = original_total_marks
+
+                    candidate_total = sum(float(value) for value in snapshot.values())
+                    if reference_total_marks is None:
+                        reference_total_marks = candidate_total
+                        context["preferred_total_marks"] = reference_total_marks
+                    if not math.isclose(
+                        candidate_total, reference_total_marks, rel_tol=0, abs_tol=0.0001
+                    ):
+                        cache = context.get("_paper_selection_cache")
+                        if cache is not None:
+                            cache["used_papers"].add(frozenset(selected_ids))
+                        synthetic_student_id -= 1
+                        continue
+
+                    record_generation_selection(context, selected_ids)
+                    run_candidates.append((list(selected_ids), snapshot))
+                    run_signatures.add(signature)
+                    synthetic_student_id -= 1
+
+                if len(run_candidates) > len(best_run):
+                    best_run = run_candidates
+
+            # Retain the best sequence for this count, then include it in the
+            # overlap history used by the next count variation.
+            for selected_ids, snapshot in best_run:
                 signature = paper_signature(selected_ids)
-                if signature in signatures:
-                    break
-                try:
-                    # When Total Marks is not explicitly configured,
-                    # use the base paper's derived total for every permitted
-                    # count variation so all papers retain one common maximum.
-                    exam.total_marks = reference_total_marks
-                    snapshot = _marks_snapshot(
-                        exam, list(selected_ids), question_by_id, mandatory_ids,
-                        f"paper-pool:{exam.id}:{signature}",
-                    )
-                    exam.total_marks = original_total_marks
-                except ValueError:
-                    # Reject only this exact question-ID set. It must not enter
-                    # the overlap history, because an invalid paper cannot consume
-                    # the permitted overlap budget for valid papers.
-                    cache = context.get("_paper_selection_cache")
-                    if cache is not None:
-                        cache["used_papers"].add(frozenset(selected_ids))
-                    synthetic_student_id -= 1
-                    continue
-                candidate_total = sum(float(value) for value in snapshot.values())
-                exam.total_marks = None
-                if reference_total_marks is None:
-                    reference_total_marks = candidate_total
-                    context["preferred_total_marks"] = reference_total_marks
-                if not math.isclose(candidate_total, reference_total_marks, rel_tol=0, abs_tol=0.0001):
-                    cache = context.get("_paper_selection_cache")
-                    if cache is not None:
-                        cache["used_papers"].add(frozenset(selected_ids))
-                    synthetic_student_id -= 1
-                    continue
-                # Only validated papers consume the overlap/exposure budget.
-                record_generation_selection(context, selected_ids)
-                candidates.append((list(selected_ids), snapshot))
-                signatures.add(signature)
-                synthetic_student_id -= 1
+                if signature not in signatures:
+                    candidates.append((selected_ids, snapshot))
+                    signatures.add(signature)
     finally:
         exam.total_marks = original_total_marks
     return candidates, len(signatures)
