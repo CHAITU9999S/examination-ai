@@ -210,6 +210,7 @@ export default function StudentExamPage() {
       code?: string; blocked?: boolean; exam_title?: string; activity_type?: string;
       reason?: string; creator?: { name?: string; email?: string | null };
       creator_name?: string | null; creator_email?: string | null;
+      request_status?: string;
       event_details?: { count?: number; limit?: number; event_description?: string };
     };
     if (data.code !== "EXAM_ACCESS_BLOCKED" && data.blocked !== true) return false;
@@ -219,6 +220,7 @@ export default function StudentExamPage() {
       reason: data.reason || "The examination was blocked due to suspicious activity. Contact the examination creator to request permission to resume.",
       creator: data.creator || { name: data.creator_name || undefined, email: data.creator_email || null },
       event_details: data.event_details,
+      status: data.request_status || undefined,
     });
     setIsPaused(true);
     setErrorState("");
@@ -232,7 +234,7 @@ export default function StudentExamPage() {
 
   const [message, setMessage] = useState("");
   const [activityWarnings, setActivityWarnings] = useState<Array<{ id: string; type: string; count: number; limit: number | null; details: string; timestamp: string }>>([]);
-  const [blockNotice, setBlockNotice] = useState<{ exam_title?: string; activity_type?: string; reason?: string; creator?: { name?: string; email?: string | null }; event_details?: { count?: number; limit?: number; event_description?: string }; blocked?: boolean } | null>(null);
+  const [blockNotice, setBlockNotice] = useState<{ exam_title?: string; activity_type?: string; reason?: string; creator?: { name?: string; email?: string | null }; event_details?: { count?: number; limit?: number; event_description?: string }; status?: string; blocked?: boolean } | null>(null);
   const blockedReturnButtonRef = useRef<HTMLButtonElement | null>(null);
   const [showSubmitConfirmation, setShowSubmitConfirmation] =
     useState(false);
@@ -2355,19 +2357,19 @@ export default function StudentExamPage() {
           <section className="w-full max-w-xl rounded-2xl border border-red-400/40 bg-slate-900 p-6 shadow-2xl">
             <p className="text-sm font-bold uppercase tracking-wide text-red-300">Examination access blocked</p>
             <h2 id="exam-blocked-title" className="mt-2 text-2xl font-bold">Your examination has been blocked</h2>
-            <p id="exam-blocked-description" className="mt-3 text-sm leading-6 text-slate-200">The configured suspicious-activity limit has been reached. You cannot continue this examination. Contact the examination creator to request permission to resume.</p>
+            <p id="exam-blocked-description" className="mt-3 text-sm leading-6 text-slate-200">{blockNotice.status === "permanently_blocked" ? "This examination has been blocked for you for the third time. Access is permanently blocked and the examination cannot be resumed." : "The configured suspicious-activity limit has been reached. You cannot continue this examination until the examination creator reviews your unblock request."}</p>
             <p className="mt-3 rounded-xl bg-slate-800 p-4 text-sm text-slate-300"><strong>Reason:</strong> {blockNotice.reason || "The configured suspicious-activity limit was reached."}</p>
             <p className="mt-2 text-sm text-slate-300">Activity: <strong>{(blockNotice.activity_type || "suspicious activity").replaceAll("_", " ")}</strong></p>
             {blockNotice.event_details && <div className="mt-3 rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-amber-100">
               <p>Recorded count: {blockNotice.event_details.count ?? "—"} / {blockNotice.event_details.limit ?? "—"}</p>
               {blockNotice.event_details.event_description && <p className="mt-1 text-slate-300">{blockNotice.event_details.event_description}</p>}
             </div>}
-            <div className="mt-4 rounded-xl border border-white/10 p-4 text-sm">
+            {blockNotice.status !== "permanently_blocked" && <div className="mt-4 rounded-xl border border-white/10 p-4 text-sm">
               <p className="font-semibold">Contact the examination creator</p>
               <p className="mt-1 text-slate-300">{blockNotice.creator?.name || "Examination creator"}</p>
               {blockNotice.creator?.email && <a className="mt-1 inline-block text-cyan-300 underline" href={"mailto:" + blockNotice.creator.email}>{blockNotice.creator.email}</a>}
-            </div>
-            <p className="mt-4 text-xs text-slate-400">Your saved answers are retained for examiner review. All examination controls are disabled while access is blocked.</p>
+            </div>}
+            <p className="mt-4 text-xs text-slate-400">{blockNotice.status === "permanently_blocked" ? "Your saved answers are retained. No further access to this examination is allowed." : "Your saved answers are retained for examiner review. All examination controls are disabled while access is blocked."}</p>
             <button ref={blockedReturnButtonRef} type="button" autoFocus onClick={() => router.replace("/student/dashboard")} className="mt-5 w-full rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-500">Return to Student Dashboard</button>
           </section>
         </div>
