@@ -237,6 +237,15 @@ export default function SectionBreadcrumbNavigation() {
     <>
       {showBreadcrumbs && (
         <nav aria-label="Previous sections" className="mx-auto mb-5 flex w-full max-w-7xl flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-slate-900/80 px-4 py-3 text-sm">
+          <Link
+            href={ancestors.length > 0 ? ancestors[ancestors.length - 1].href : dashboardHref}
+            className="mr-2 inline-flex items-center gap-2 rounded-lg border border-blue-300/25 bg-blue-500/10 px-3 py-2 font-semibold text-blue-200 transition hover:border-blue-300/50 hover:bg-blue-500/20"
+            aria-label={ancestors.length > 0 ? `Go back to ${ancestors[ancestors.length - 1].label}` : "Go back to dashboard"}
+          >
+            <span aria-hidden="true">←</span>
+            Back
+          </Link>
+          <span aria-hidden="true" className="mr-1 text-slate-500">/</span>
           <Link href={dashboardHref} className="font-semibold text-blue-300 transition hover:text-blue-200">Dashboard</Link>
           {ancestors.map((item) => (
             <span key={item.href} className="flex items-center gap-2">
