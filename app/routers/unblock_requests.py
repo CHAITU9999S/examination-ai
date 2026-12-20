@@ -207,7 +207,7 @@ def list_unblock_requests(
             "created_at": item.created_at.isoformat() if item.created_at else None,
             "decided_at": item.decided_at.isoformat() if item.decided_at else None,
             "unblock_grants_used": int(grants),
-            "maximum_unblock_grants": 3,
+            "maximum_unblock_grants": 2,
             "ai_suggestion": (item.event_details or {}).get("ai_suggestion"),
             "events": [{
                 "event_type": event.event_type,
