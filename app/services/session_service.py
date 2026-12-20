@@ -1041,7 +1041,7 @@ def generate_session_question_ids(
         elif target_optional_marks is not None and valid_candidates_seen == 0:
             raise ValueError(
                 f"The assigned question bank cannot create a paper with exactly "
-                f"{question_count} questions and {float(exam.total_marks):g} total marks. "
+                f"{question_count} questions and {float(preferred_total_marks):g} total marks. "
                 "The available question combinations do not satisfy the configured maximum marks."
             )
         elif valid_candidates_seen == 0:
