@@ -131,7 +131,10 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
         base_count = sum(rules.get("group_counts", {}).values()) if isinstance(rules.get("group_counts"), dict) else len(base_context["questions"])
     # Use the configured paper size first so an exam without an explicit
     # total-mark value derives its common maximum from the base paper.
-    counts = [value for value in (base_count, base_count - 1, base_count + 1) if value > 0]
+    # Explore the smallest permitted paper size first. This avoids letting
+    # one large paper consume the entire question pool when several smaller,
+    # pairwise-distinct papers would provide a higher total capacity.
+    counts = sorted({value for value in (base_count, base_count - 1, base_count + 1) if value > 0})
     signatures = {paper_signature(values) for values in existing_sets if values}
     candidates: list[tuple[list[int], dict]] = []
     question_by_id = {question.id: question for question in base_context["questions"]}
