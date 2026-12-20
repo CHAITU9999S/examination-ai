@@ -16,7 +16,7 @@ type RequestItem = {
   activity_type: string;
   reason: string;
   event_details: Record<string, unknown>;
-  status: "pending" | "access_given" | "access_denied" | "exam_expired";
+  status: "pending" | "access_given" | "access_denied" | "exam_expired" | "permanently_blocked";
   decision_reason?: string | null;
   created_at?: string | null;
   decided_at?: string | null;
@@ -29,7 +29,7 @@ type RequestItem = {
 const tabs = [
   { key: "pending", label: "Pending" },
   { key: "access_given", label: "Access Given" },
-  { key: "closed", label: "Access Denied / Exam Expired" },
+  { key: "closed", label: "Denied / Expired / Permanently Blocked" },
 ] as const;
 
 export default function UnblockExamsPage() {
@@ -77,7 +77,7 @@ export default function UnblockExamsPage() {
   useEffect(() => { void load(); }, [load]);
 
   const visible = useMemo(() => items.filter((item) => {
-    if (tab === "closed") return item.status === "access_denied" || item.status === "exam_expired";
+    if (tab === "closed") return item.status === "access_denied" || item.status === "exam_expired" || item.status === "permanently_blocked";
     return item.status === tab;
   }), [items, tab]);
 
