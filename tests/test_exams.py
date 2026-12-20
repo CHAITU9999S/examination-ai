@@ -1934,6 +1934,11 @@ def test_validation_proves_unique_paper_capacity_without_saving_student_papers(c
     assert validation.json()["assigned_student_count"] == 2
     assert validation.json()["papers_pre_generated"] == 0
     assert validation.json()["distinct_papers_proven"] == 2
+    assert validation.json()["maximum_paper_capacity"] == 2
+    assignments = client.get(f"/exams/{exam.id}/assignments", headers=get_auth_headers(creator))
+    assert assignments.status_code == 200
+    assert assignments.json()["maximum_paper_capacity"] == 2
+    assert assignments.json()["active_assigned_student_count"] == 2
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
 
     published = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
