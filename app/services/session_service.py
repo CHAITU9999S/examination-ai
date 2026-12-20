@@ -1031,6 +1031,8 @@ def generate_session_question_ids(
                 overlap_step = 0
                 minimum_dissimilarity = 1.0
 
+            while len(position_counts) < len(candidate):
+                position_counts.append({})
             position_collisions = sum(
                 position_counts[index].get(question_id, 0)
                 for index, question_id in enumerate(candidate)
