@@ -3596,16 +3596,9 @@ def validate_exam_question_configuration(
             exam.paper_validation_at = datetime.now(timezone.utc).replace(tzinfo=None)
             exam.paper_validation_by = current_user.id
 
-            scheduled_start = normalize_to_naive_utc(exam.start_time)
-            now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-            if (
-                exam.published_at is not None
-                and scheduled_start is not None
-                and now_utc >= scheduled_start
-                and exam.randomize_questions is not False
-            ):
-                _reallocate_unstarted_assigned_papers(exam, db)
-                exam.paper_validation_fingerprint = _paper_validation_fingerprint(exam, db)
+            # Validation remains read-only for papers at every schedule stage.
+            # Actual randomized papers are allocated by the student-start flow
+            # after the scheduled opening time has been reached.
             db.commit()
         except ValueError as error:
             db.rollback()
