@@ -2280,15 +2280,11 @@ def list_exam_assignments(
         for session in sessions
     }
     now = datetime.utcnow()
+    # Assignment history must stay responsive. Capacity is calculated by the
+    # controllable background job from the question-bank page, never inline
+    # while loading student assignments.
     maximum_paper_capacity = None
     capacity_calculation_error = None
-    if exam.randomize_questions is not False:
-        try:
-            maximum_paper_capacity = calculate_maximum_paper_capacity(exam, db)
-        except Exception as error:
-            # Return the failure explicitly instead of silently omitting the
-            # capacity field and leaving the examiner UI stuck on "Calculating".
-            capacity_calculation_error = str(error) or error.__class__.__name__
 
     def student_exam_status(session):
         if session is None:
