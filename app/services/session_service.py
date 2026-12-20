@@ -399,6 +399,8 @@ def record_generation_selection(generation_context: dict, selected_ids: list[int
         return
     cache["previous_paper_lists"].append(saved_selection)
     cache["used_papers"].add(frozenset(saved_selection))
+    while len(cache["position_counts"]) < len(saved_selection):
+        cache["position_counts"].append({})
     for index, question_id in enumerate(saved_selection):
         cache["position_counts"][index][question_id] = (
             cache["position_counts"][index].get(question_id, 0) + 1
@@ -750,6 +752,11 @@ def generate_session_question_ids(
             for order_seed in range(16 if generation_context is not None else 64):
                 ordered = list(combined)
                 random.Random(f"{exam.id}-{student_id}-{seed_salt}-order-{order_seed}").shuffle(ordered)
+                # Question-count variation can make a candidate longer than
+                # the position cache created by the first paper. Extend it
+                # before scoring so every position participates safely.
+                while len(position_counts) < len(ordered):
+                    position_counts.append({})
                 collisions = sum(
                     position_counts[index].get(question_id, 0)
                     for index, question_id in enumerate(ordered)
