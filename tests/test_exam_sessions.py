@@ -10,7 +10,7 @@ from app.auth import (
     create_exam_access_token,
     verify_token,
 )
-from app.services.session_service import generate_session_question_ids, get_or_create_session_question_ids
+from app.services.session_service import generate_session_question_ids, get_or_create_session_question_ids, prepare_session_question_generation_context, record_generation_selection
 from app.models import (
     User,
     Exam,
@@ -1269,3 +1269,57 @@ def test_generation_selection_can_be_deferred_until_paper_validation():
     context = {"previous_selections": []}
     record_generation_selection(context, [7, 3, 5])
     assert context["previous_selections"] == [[7, 3, 5]]
+
+
+def test_paper_overlap_is_checked_across_different_question_counts(db_session):
+    exam = Exam(
+        title="Cross-size overlap enforcement",
+        subject="General Knowledge",
+        duration_minutes=30,
+        total_questions=3,
+        randomize_questions=True,
+        created_by=None,
+    )
+    db_session.add(exam)
+    db_session.flush()
+    questions = [
+        QuestionBank(
+            question_text=f"Cross-size question {index}",
+            question_type="MCQ",
+            subject="General Knowledge",
+            difficulty="easy",
+            marks=1,
+            negative_marks=0,
+        )
+        for index in range(8)
+    ]
+    db_session.add_all(questions)
+    db_session.flush()
+    db_session.add_all([
+        ExamQuestion(exam_id=exam.id, question_id=question.id, question_order=index)
+        for index, question in enumerate(questions, start=1)
+    ])
+    db_session.commit()
+
+    context = prepare_session_question_generation_context(exam, db_session)
+    first_paper = generate_session_question_ids(
+        exam=exam,
+        student_id=2_147_000_001,
+        db=db_session,
+        generation_context=context,
+        question_count_override=2,
+        record_selection=False,
+    )
+    record_generation_selection(context, first_paper)
+
+    second_paper = generate_session_question_ids(
+        exam=exam,
+        student_id=2_147_000_002,
+        db=db_session,
+        generation_context=context,
+        question_count_override=3,
+        record_selection=False,
+    )
+    # For a two-question vs three-question comparison, 25% of the
+    # smaller paper permits no shared question.
+    assert len(set(first_paper).intersection(second_paper)) == 0
