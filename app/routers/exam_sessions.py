@@ -1,6 +1,6 @@
 import hmac
 import io
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from math import ceil
 
 from fastapi import (
@@ -1376,7 +1376,7 @@ def get_exam_paper(
         try:
             reset_at = datetime.fromisoformat(reset_at_value.replace("Z", "+00:00"))
             if reset_at.tzinfo is not None:
-                reset_at = reset_at.astimezone().replace(tzinfo=None)
+                reset_at = reset_at.astimezone(timezone.utc).replace(tzinfo=None)
         except ValueError:
             reset_at = None
 
