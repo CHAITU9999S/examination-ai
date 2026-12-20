@@ -298,7 +298,7 @@ def validate_exam_token(
     active_block = db.query(ExamBlockRequest).filter(
         ExamBlockRequest.exam_id == exam_id,
         ExamBlockRequest.student_id == student_id,
-        ExamBlockRequest.status.in_(("pending", "access_denied", "exam_expired")),
+        ExamBlockRequest.status.in_(("pending", "access_denied", "exam_expired", "permanently_blocked")),
     ).order_by(ExamBlockRequest.created_at.desc()).first()
     if active_block is not None:
         exam = db.query(Exam).filter(Exam.id == exam_id).first()
@@ -483,7 +483,7 @@ def start_exam(
     active_block = db.query(ExamBlockRequest).filter(
         ExamBlockRequest.exam_id == exam_id,
         ExamBlockRequest.student_id == current_user.id,
-        ExamBlockRequest.status.in_(("pending", "access_denied")),
+        ExamBlockRequest.status.in_(("pending", "access_denied", "permanently_blocked")),
     ).order_by(ExamBlockRequest.created_at.desc()).first()
     if active_block is not None:
         creator = db.query(User).filter(User.id == exam.created_by).first()
