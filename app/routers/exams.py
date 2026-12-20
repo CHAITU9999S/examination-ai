@@ -162,9 +162,20 @@ def get_capacity_calculation(
     ).first()
     if exam is None:
         raise HTTPException(status_code=404, detail="Examination not found.")
-    return _read_capacity_job(db, exam_id) or {
+    state = _read_capacity_job(db, exam_id) or {
         "status": "idle", "found_count": 0, "target_count": 0,
     }
+    if state.get("status") in ("queued", "running", "paused"):
+        with _CAPACITY_JOB_LOCK:
+            thread = _CAPACITY_JOB_THREADS.get(exam_id)
+            if thread is None or not thread.is_alive():
+                state.update({
+                    "status": "interrupted",
+                    "error": "The backend worker restarted before this search finished. Start a new count to continue.",
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                })
+                _write_capacity_job(db, exam_id, state)
+    return state
 
 
 @router.post("/{exam_id}/capacity-calculation")
