@@ -6,12 +6,17 @@ import json
 import math
 import random
 from datetime import datetime
+from threading import RLock
 
 from sqlalchemy.orm import Session
 
 from app.models import Exam, ExamPaperPool, ExamQuestion, ExamSession, QuestionBank
 from app.services.session_service import generate_session_question_ids, prepare_session_question_generation_context
 from app.services.exam_marks import allocate_fallback_question_marks, get_question_maximum_marks
+
+
+_CAPACITY_CACHE: dict[tuple, int] = {}
+_CAPACITY_CACHE_LOCK = RLock()
 
 
 def paper_signature(question_ids: list[int] | tuple[int, ...]) -> str:
@@ -168,9 +173,15 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
 
 
 def calculate_maximum_paper_capacity(exam: Exam, db: Session) -> int:
-    """Calculate maximum valid distinct paper capacity without writing papers or sessions."""
+    """Calculate maximum valid distinct paper capacity without writing papers or sessions.
+
+    Capacity is deterministic for a given exam configuration and set of papers
+    already reserved/started. Cache that result so the validation and assignment
+    screens do not independently repeat the expensive combination search.
+    """
     if exam.randomize_questions is False:
         return 1
+
     persisted_sets = [list(row[0] or []) for row in db.query(ExamPaperPool.question_ids).filter(
         ExamPaperPool.exam_id == exam.id
     ).all()]
@@ -178,8 +189,25 @@ def calculate_maximum_paper_capacity(exam: Exam, db: Session) -> int:
         ExamSession.exam_id == exam.id,
         ExamSession.selected_question_ids.isnot(None),
     ).all()]
-    _, capacity = _generate_candidate_sets(exam, db, persisted_sets + saved_sets, persist=False)
-    return capacity
+    existing_sets = persisted_sets + saved_sets
+    configuration_fingerprint = _configuration_fingerprint(exam, db)
+    existing_signatures = tuple(sorted({
+        paper_signature(values) for values in existing_sets if values
+    }))
+    cache_key = (int(exam.id), configuration_fingerprint, existing_signatures)
+
+    # Keep the lock through calculation: simultaneous page-load requests for
+    # validation and assignments should share one calculation, not run two
+    # exhaustive searches against the same configuration at the same time.
+    with _CAPACITY_CACHE_LOCK:
+        cached_capacity = _CAPACITY_CACHE.get(cache_key)
+        if cached_capacity is not None:
+            return cached_capacity
+        _, capacity = _generate_candidate_sets(exam, db, existing_sets, persist=False)
+        if len(_CAPACITY_CACHE) >= 128:
+            _CAPACITY_CACHE.clear()
+        _CAPACITY_CACHE[cache_key] = capacity
+        return capacity
 
 
 def ensure_exam_paper_pool(exam: Exam, db: Session) -> list[ExamPaperPool]:

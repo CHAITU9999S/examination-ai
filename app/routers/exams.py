@@ -3528,32 +3528,34 @@ def validate_exam_question_configuration(
     capacity_calculation_error = None
     if not issues:
         try:
-            # Validation must remain possible for an already-published exam.
-            # Papers are intentionally not persisted before the scheduled start,
-            # so temporarily omit the publication marker while proving capacity.
-            publication_marker = exam.published_at
-            exam.published_at = None
-            try:
-                paper_summary = _prepare_assigned_student_papers(
-                    exam, db, active_student_ids, persist=False
-                )
-            finally:
-                exam.published_at = publication_marker
-            paper_summary["maximum_paper_capacity"] = (
-                calculate_maximum_paper_capacity(exam, db)
-                if exam.randomize_questions is not False
-                else len(active_student_ids)
-            )
-            paper_summary["distinct_papers_proven"] = paper_summary["maximum_paper_capacity"]
-            if (
-                exam.randomize_questions is not False
-                and len(active_student_ids) > paper_summary["maximum_paper_capacity"]
-            ):
-                issues.append(
-                    f"{len(active_student_ids)} students are assigned, but the current "
-                    f"question bank can produce only {paper_summary['maximum_paper_capacity']} "
-                    "distinct papers with no more than 25% question overlap."
-                )
+            if exam.randomize_questions is not False:
+                # Capacity calculation itself validates the full configured
+                # question-selection and marks rules. Do not separately generate
+                # one temporary paper per assigned student during validation:
+                # that repeated the full combination search and delayed the
+                # capacity response without persisting or allocating anything.
+                maximum_capacity = calculate_maximum_paper_capacity(exam, db)
+                paper_summary["maximum_paper_capacity"] = maximum_capacity
+                paper_summary["distinct_papers_proven"] = maximum_capacity
+                if len(active_student_ids) > maximum_capacity:
+                    issues.append(
+                        f"{len(active_student_ids)} students are assigned, but the current "
+                        f"question bank can produce only {maximum_capacity} "
+                        "distinct papers with no more than 25% question overlap."
+                    )
+            else:
+                # A non-randomized exam has no distinct-paper capacity limit;
+                # still validate that its common paper can be generated.
+                publication_marker = exam.published_at
+                exam.published_at = None
+                try:
+                    paper_summary = _prepare_assigned_student_papers(
+                        exam, db, active_student_ids, persist=False
+                    )
+                finally:
+                    exam.published_at = publication_marker
+                paper_summary["maximum_paper_capacity"] = None
+
             exam.paper_validation_fingerprint = _paper_validation_fingerprint(exam, db)
             exam.paper_validation_at = datetime.now(timezone.utc).replace(tzinfo=None)
             exam.paper_validation_by = current_user.id
@@ -3578,6 +3580,11 @@ def validate_exam_question_configuration(
                 exam.paper_validation_by = None
                 db.commit()
             generation_error = str(error)
+            if exam.randomize_questions is not False:
+                # Prevent a second identical capacity search in the fallback
+                # block below when the first calculation already failed.
+                paper_summary["maximum_paper_capacity"] = None
+                capacity_calculation_error = generation_error
             if generation_error.startswith("Only "):
                 try:
                     paper_summary["distinct_papers_proven"] = int(generation_error.split(" ", 2)[1])

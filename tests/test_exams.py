@@ -4008,6 +4008,7 @@ def test_random_papers_reuse_question_ids_only_after_capacity_is_exhausted_and_v
     assert payload["assigned_student_count"] == 2
     assert payload["papers_pre_generated"] == 0
     assert payload["distinct_papers_proven"] == 1
+    assert payload["maximum_paper_capacity"] == 1
     assert payload["marks_fallback_used"] is False
     assert "distinct paper" in " ".join(payload.get("issues", [])).casefold()
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
