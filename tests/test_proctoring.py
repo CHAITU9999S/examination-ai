@@ -1353,7 +1353,7 @@ def test_fourth_suspicious_activity_block_after_three_unblocks_is_permanent(
             activity_type="tab_switch",
             reason="First block was reviewed and access was granted.",
             status="access_given",
-            created_at=reset_at - timedelta(minutes=2),
+            created_at=reset_at - timedelta(minutes=3),
         ),
         ExamBlockRequest(
             exam_id=data["exam"].id,
