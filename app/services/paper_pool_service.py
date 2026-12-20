@@ -285,7 +285,25 @@ def calculate_maximum_paper_capacity(exam: Exam, db: Session, progress_callback=
     # Interactive jobs must report checkpoints and honour controls; they bypass
     # the completed-result cache so a target/pause/stop never appears as a maximum.
     if progress_callback is not None:
-        _, capacity = _generate_candidate_sets(exam, db, [], persist=False, progress_callback=progress_callback)
+        search_completed = True
+
+        def tracked_checkpoint(found_count: int) -> bool:
+            nonlocal search_completed
+            should_continue = bool(progress_callback(found_count))
+            if not should_continue:
+                search_completed = False
+            return should_continue
+
+        _, capacity = _generate_candidate_sets(
+            exam, db, [], persist=False, progress_callback=tracked_checkpoint
+        )
+        # Cache only an uninterrupted full search. A target-reached or stopped
+        # count is a lower bound and must never be advertised as the maximum.
+        if search_completed:
+            with _CAPACITY_CACHE_LOCK:
+                if len(_CAPACITY_CACHE) >= 128:
+                    _CAPACITY_CACHE.clear()
+                _CAPACITY_CACHE[cache_key] = capacity
         return capacity
 
     # Keep the lock through calculation: simultaneous page-load requests for
