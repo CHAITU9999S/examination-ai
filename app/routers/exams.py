@@ -3592,6 +3592,22 @@ def validate_exam_question_configuration(
             if not suggestions:
                 suggestions.append("Review the question counts, difficulty/type distribution, marks, and timing settings against the available question bank, then validate again.")
 
+    # Capacity is an independent read-only metric, not a side effect of
+    # the other configuration checks. Calculate it even when an unrelated
+    # validation issue (for example, a missing question count) already exists,
+    # so the examiner can see the actual maximum instead of a misleading zero.
+    if exam.randomize_questions is not False and "maximum_paper_capacity" not in paper_summary:
+        try:
+            paper_summary["maximum_paper_capacity"] = calculate_maximum_paper_capacity(exam, db)
+            paper_summary["distinct_papers_proven"] = paper_summary["maximum_paper_capacity"]
+        except ValueError as error:
+            paper_summary["maximum_paper_capacity"] = 0
+            if generation_error is None:
+                generation_error = str(error)
+    elif exam.randomize_questions is False:
+        # Distinct-paper capacity is not a constraint for non-randomized exams.
+        paper_summary["maximum_paper_capacity"] = None
+
     if issues:
         exam = db.query(Exam).filter(Exam.id == exam_id).first()
         if exam is not None and exam.paper_validation_fingerprint is not None:
