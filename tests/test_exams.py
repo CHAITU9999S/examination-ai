@@ -1940,6 +1940,7 @@ def test_validation_proves_unique_paper_capacity_without_saving_student_papers(c
     assert assignments.json()["maximum_paper_capacity"] == 2
     assert assignments.json()["active_assigned_student_count"] == 2
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
+    assert db_session.query(ExamPaperPool).filter(ExamPaperPool.exam_id == exam.id).count() == 0
 
     published = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
     assert published.status_code == 200
@@ -4254,3 +4255,19 @@ def test_exam_details_reports_maximum_marks_per_student_not_question_pool_total(
     assert response.status_code == 200, response.json()
     assert response.json()["max_marks"] == 7
     assert response.json()["total_marks"] == 7
+
+
+
+def test_paper_overlap_limit_counts_shared_mandatory_questions_and_uses_smaller_full_paper():
+    from app.services.session_service import _paper_overlap_allowed
+
+    # One mandatory question is shared by both papers. The optional overlap
+    # alone is 1/6 (allowed), but the complete papers share 2/7 (not allowed).
+    candidate = [1, 2, 3, 4, 5, 6, 7]
+    previous = [1, 2, 8, 9, 10, 11, 12, 13, 14]
+
+    assert _paper_overlap_allowed(candidate, [previous]) is False
+
+    # Exactly 1/7 is within the 25% maximum; 2/7 is not.
+    allowed_candidate = [1, 20, 21, 22, 23, 24, 25]
+    assert _paper_overlap_allowed(allowed_candidate, [previous]) is True
