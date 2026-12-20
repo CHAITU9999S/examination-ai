@@ -1360,8 +1360,32 @@ def get_exam_paper(
             ],
         })
 
+    # The staff-facing event history retains every event, but the student's
+    # live suspicious-activity counters must start from zero after each
+    # successful examiner unblock. Count only events after the persisted reset
+    # timestamp so reloading/resuming the same session cannot restore old counts.
     proctoring_activity_counts = {}
-    for (event_type,) in db.query(ProctorEvent.event_type).filter(ProctorEvent.session_id == session.id).all():
+    session_metadata = (
+        session.last_heartbeat_signals
+        if isinstance(session.last_heartbeat_signals, dict)
+        else {}
+    )
+    reset_at_value = session_metadata.get("suspicious_activity_reset_at")
+    reset_at = None
+    if isinstance(reset_at_value, str):
+        try:
+            reset_at = datetime.fromisoformat(reset_at_value.replace("Z", "+00:00"))
+            if reset_at.tzinfo is not None:
+                reset_at = reset_at.astimezone().replace(tzinfo=None)
+        except ValueError:
+            reset_at = None
+
+    activity_query = db.query(ProctorEvent.event_type).filter(
+        ProctorEvent.session_id == session.id,
+    )
+    if reset_at is not None:
+        activity_query = activity_query.filter(ProctorEvent.created_at > reset_at)
+    for (event_type,) in activity_query.all():
         proctoring_activity_counts[event_type] = proctoring_activity_counts.get(event_type, 0) + 1
 
     return {
