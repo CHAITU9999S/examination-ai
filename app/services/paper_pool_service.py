@@ -129,12 +129,12 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
     if base_count <= 0:
         rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
         base_count = sum(rules.get("group_counts", {}).values()) if isinstance(rules.get("group_counts"), dict) else len(base_context["questions"])
-    # Use the configured paper size first so an exam without an explicit
-    # total-mark value derives its common maximum from the base paper.
-    # Explore the smallest permitted paper size first. This avoids letting
-    # one large paper consume the entire question pool when several smaller,
-    # pairwise-distinct papers would provide a higher total capacity.
-    counts = sorted({value for value in (base_count, base_count - 1, base_count + 1) if value > 0})
+    # Search the configured paper size first, then its permitted variations.
+    # A 7-question paper has a stricter integer overlap allowance (one shared
+    # question) than an 8- or 9-question paper (two shared questions). Letting
+    # smaller papers enter the comparison history first can suppress otherwise
+    # valid packings at the configured size.
+    counts = list(dict.fromkeys(value for value in (base_count, base_count - 1, base_count + 1) if value > 0))
     signatures = {paper_signature(values) for values in existing_sets if values}
     candidates: list[tuple[list[int], dict]] = []
     question_by_id = {question.id: question for question in base_context["questions"]}
@@ -153,11 +153,11 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
                 break
 
     try:
-        # Greedy selection can get trapped by an unlucky first paper. Explore
-        # several deterministic starting orders for every permitted paper size
-        # and retain the longest valid sequence. Every restart is checked against
-        # already retained papers, including papers with a different question count.
-        restart_count = 12
+        # Candidate selection is a packing heuristic, not a proof of the
+        # mathematical optimum. Use more deterministic seeds so the capacity
+        # estimate is less sensitive to one unlucky first selection. Each run
+        # still enforces the same question-count, marks, and overlap constraints.
+        restart_count = 48
         for question_count in counts:
             best_run: list[tuple[list[int], dict]] = []
             for restart in range(restart_count):
