@@ -369,6 +369,24 @@ export default function ExamQuestionBankPage() {
       setStudents(Array.isArray(eligible.students) ? eligible.students : []);
       setAssignedStudents(Array.isArray(assigned.students) ? assigned.students : []);
       setPaperPoolCounts(assigned.paper_pool_counts || { generated: 0, allocated: 0, remaining: 0 });
+      // The assignments endpoint supplies capacity directly, so this value remains
+      // visible even if the separate validation request fails.
+      if (config.randomize_questions && assigned.maximum_paper_capacity != null) {
+        setValidationResult((current) => ({
+          valid: current?.valid ?? false,
+          message: current?.message || "Maximum distinct-paper capacity loaded.",
+          issues: current?.issues || [],
+          suggestions: current?.suggestions || [],
+          solutionIssueIndexes: current?.solutionIssueIndexes || [],
+          manualAddSuggestions: current?.manualAddSuggestions || [],
+          assignedStudentCount: Number(assigned.active_assigned_student_count ?? assigned.students?.filter((student: { is_active?: boolean }) => student.is_active).length ?? 0),
+          distinctPapersProven: Number(assigned.maximum_paper_capacity),
+          maximumPaperCapacity: Number(assigned.maximum_paper_capacity),
+          distinctPapersRequired: current?.distinctPapersRequired ?? 0,
+          paperCapacityShortfall: current?.paperCapacityShortfall ?? 0,
+          papersPreGenerated: current?.papersPreGenerated ?? 0,
+        }));
+      }
 
       // Calculate and show theoretical distinct random-paper capacity on page load.
       if (config.randomize_questions) {
