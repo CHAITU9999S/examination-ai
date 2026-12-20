@@ -43,6 +43,7 @@ def _student_block_payload(request: ExamBlockRequest, exam: Exam, creator: User)
         },
         "unblock_grants_used": None,
         "maximum_unblock_grants": 3,
+        "permanently_blocked": request.status == "permanently_blocked",
     }
 
 
