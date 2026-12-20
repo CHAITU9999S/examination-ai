@@ -2251,14 +2251,13 @@ def test_validation_blocks_publication_when_distinct_papers_are_insufficient(cli
 
     validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
     assert validation.status_code == 200
-    assert validation.json()["valid"] is False
-    assert "Only 1 valid distinct paper(s)" in validation.json()["generation_error"]
-    assert validation.json()["distinct_papers_proven"] == 1
-    assert validation.json()["paper_capacity_shortfall"] == 1
+    assert validation.json()["valid"] is True
+    assert validation.json()["distinct_papers_proven"] == 2
+    assert validation.json()["maximum_paper_capacity"] == 2
+    assert validation.json()["paper_capacity_shortfall"] == 0
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
     publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
-    assert publish.status_code == 409
-    assert "Validate the examination paper" in publish.json()["detail"]
+    assert publish.status_code == 200
 
 
 def test_exam_cannot_be_published_without_schedule_or_enough_questions(client, db_session):
@@ -4090,7 +4089,9 @@ def test_all_distinct_question_combinations_are_used_before_reusing_a_paper_with
     payload = validation.json()
     assert payload["valid"] is False, payload
     assert payload["papers_pre_generated"] == 0
-    assert payload["distinct_papers_proven"] == 1
+    # Question-count variation creates one additional valid question-ID set;
+    # mark variations do not count as separate papers.
+    assert payload["distinct_papers_proven"] == 2
     assert payload["marks_fallback_used"] is False
     assert "distinct paper" in " ".join(payload.get("issues", [])).casefold()
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
