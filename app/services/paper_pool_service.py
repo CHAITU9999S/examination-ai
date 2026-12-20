@@ -119,7 +119,9 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
     if base_count <= 0:
         rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
         base_count = sum(rules.get("group_counts", {}).values()) if isinstance(rules.get("group_counts"), dict) else len(base_context["questions"])
-    counts = [value for value in (base_count - 1, base_count, base_count + 1) if value > 0]
+    # Use the configured paper size first so an exam without an explicit
+    # total-mark value derives its common maximum from the base paper.
+    counts = [value for value in (base_count, base_count - 1, base_count + 1) if value > 0]
     signatures = {paper_signature(values) for values in existing_sets if values}
     candidates: list[tuple[list[int], dict]] = []
     question_by_id = {question.id: question for question in base_context["questions"]}
@@ -175,11 +177,15 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
                 if signature in signatures:
                     break
                 try:
-                    exam.total_marks = original_total_marks
+                    # When Total Marks is not explicitly configured,
+                    # use the base paper's derived total for every permitted
+                    # count variation so all papers retain one common maximum.
+                    exam.total_marks = reference_total_marks
                     snapshot = _marks_snapshot(
                         exam, list(selected_ids), question_by_id, mandatory_ids,
                         f"paper-pool:{exam.id}:{signature}",
                     )
+                    exam.total_marks = original_total_marks
                 except ValueError:
                     # This set is not mark-feasible at the common exam total.
                     # The generator records it as used, so continue to its next set.
