@@ -2,7 +2,9 @@
 
 from datetime import datetime, timedelta
 
-from app.models import Exam, ExamAssignment, ExamSession, Result
+from sqlalchemy import func
+
+from app.models import Exam, ExamAssignment, ExamBlockRequest, ExamSession, Result
 from app.services.exam_config import normalize_to_naive_utc
 
 
@@ -63,9 +65,41 @@ def maybe_publish_exam_results(db, exam_id: int, now: datetime | None = None):
 
     deadline = result_publication_deadline(exam)
     deadline_reached = deadline is not None and now >= deadline
-    all_assigned_completed = len(completed) == len(student_ids)
+    # A student who has exhausted all three permitted unblock grants is in a
+    # terminal blocked state. They cannot submit an attempt, so do not let
+    # that student hold the rest of the cohort's publication indefinitely.
+    grant_counts = dict(
+        db.query(
+            ExamBlockRequest.student_id,
+            func.count(ExamBlockRequest.id),
+        ).filter(
+            ExamBlockRequest.exam_id == exam_id,
+            ExamBlockRequest.student_id.in_(student_ids),
+            ExamBlockRequest.status == "access_given",
+        ).group_by(ExamBlockRequest.student_id).all()
+    )
+    latest_block_by_student = {}
+    block_requests = db.query(ExamBlockRequest).filter(
+        ExamBlockRequest.exam_id == exam_id,
+        ExamBlockRequest.student_id.in_(student_ids),
+        ExamBlockRequest.status.in_(("pending", "access_denied", "exam_expired")),
+    ).order_by(
+        ExamBlockRequest.id.asc()
+    ).all()
+    for request in block_requests:
+        latest_block_by_student[request.student_id] = request
 
-    if not deadline_reached and not all_assigned_completed:
+    permanently_blocked_ids = {
+        student_id
+        for student_id, request in latest_block_by_student.items()
+        if grant_counts.get(student_id, 0) >= 3
+        and student_id in latest_by_student
+        and latest_by_student[student_id].submitted_at is None
+        and latest_by_student[student_id].status not in COMPLETED_SESSION_STATUSES
+    }
+    all_assigned_final = len(completed) + len(permanently_blocked_ids) == len(student_ids)
+
+    if not deadline_reached and not all_assigned_final:
         return {"published": 0, "reason": "waiting_for_all_assigned_students"}
 
     if not completed:
@@ -85,6 +119,8 @@ def maybe_publish_exam_results(db, exam_id: int, now: datetime | None = None):
     ):
         return {"published": 0, "reason": "waiting_for_evaluation"}
 
+    # Only submitted/evaluated attempts receive result rows. Permanently blocked
+    # students count as a final cohort outcome but have no score to publish.
     # All eligible students receive the same publication timestamp.
     publish_at = now
     newly_published = 0
@@ -99,7 +135,9 @@ def maybe_publish_exam_results(db, exam_id: int, now: datetime | None = None):
 
     return {
         "published": newly_published,
-        "cohort_size": len(completed),
+        "cohort_size": len(student_ids),
+        "completed_attempts": len(completed),
+        "permanently_blocked_students": len(permanently_blocked_ids),
         "published_at": publish_at if newly_published else None,
         "reason": "published" if newly_published else "already_published",
     }
