@@ -2129,6 +2129,26 @@ def list_exam_assignments(
         "assignment_closed": bool(exam.end_time is not None and now >= exam.end_time),
         "maximum_paper_capacity": maximum_paper_capacity,
         "capacity_calculation_error": capacity_calculation_error,
+        "paper_capacity_summary": (
+            {
+                "maximum_distinct_papers": int(maximum_paper_capacity),
+                "assigned_students": sum(1 for assignment, _ in rows if assignment.is_active),
+                "remaining_capacity": max(
+                    0,
+                    int(maximum_paper_capacity)
+                    - sum(1 for assignment, _ in rows if assignment.is_active),
+                ),
+                "maximum_pairwise_overlap_percent": 25,
+                "distinctness_basis": "question_ids",
+                "capacity_status": (
+                    "sufficient"
+                    if sum(1 for assignment, _ in rows if assignment.is_active)
+                    <= int(maximum_paper_capacity)
+                    else "insufficient"
+                ),
+            }
+            if maximum_paper_capacity is not None else None
+        ),
         "active_assigned_student_count": sum(1 for assignment, _ in rows if assignment.is_active),
         "paper_pool_counts": {
             "generated": db.query(ExamPaperPool).filter(ExamPaperPool.exam_id == exam_id).count(),
