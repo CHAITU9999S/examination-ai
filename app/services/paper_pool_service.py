@@ -129,12 +129,11 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
     if base_count <= 0:
         rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
         base_count = sum(rules.get("group_counts", {}).values()) if isinstance(rules.get("group_counts"), dict) else len(base_context["questions"])
-    # Search the configured paper size first, then its permitted variations.
-    # A 7-question paper has a stricter integer overlap allowance (one shared
-    # question) than an 8- or 9-question paper (two shared questions). Letting
-    # smaller papers enter the comparison history first can suppress otherwise
-    # valid packings at the configured size.
-    counts = list(dict.fromkeys(value for value in (base_count, base_count - 1, base_count + 1) if value > 0))
+    # Evaluate smaller permitted paper sizes first. The overlap allowance
+    # is based on the smaller paper in each pair, so this ordering preserves
+    # valid small-paper capacity in cases where a larger paper would consume
+    # every question and block all smaller alternatives.
+    counts = sorted({value for value in (base_count, base_count - 1, base_count + 1) if value > 0})
     signatures = {paper_signature(values) for values in existing_sets if values}
     candidates: list[tuple[list[int], dict]] = []
     question_by_id = {question.id: question for question in base_context["questions"]}
