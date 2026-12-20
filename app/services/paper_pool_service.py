@@ -12,7 +12,11 @@ from sqlalchemy.orm import Session
 
 from app.models import Exam, ExamPaperPool, ExamQuestion, ExamSession, QuestionBank
 from app.services.session_service import generate_session_question_ids, prepare_session_question_generation_context
-from app.services.exam_marks import allocate_fallback_question_marks, get_question_maximum_marks
+from app.services.exam_marks import (
+    allocate_fallback_question_marks,
+    get_fallback_question_mark_bounds,
+    get_question_maximum_marks,
+)
 
 
 _CAPACITY_CACHE: dict[tuple, int] = {}
@@ -64,35 +68,28 @@ def _configuration_fingerprint(exam: Exam, db: Session) -> str:
 
 def _marks_snapshot(exam: Exam, selected_ids: list[int], question_by_id: dict, mandatory_ids: set[int], seed: str) -> dict:
     selected_questions = [question_by_id[question_id] for question_id in selected_ids]
-    snapshot = {
+    proposed_snapshot = {
         str(question_id): get_question_maximum_marks(exam, question_by_id[question_id])
         for question_id in selected_ids
     }
-    if exam.total_marks is not None and not math.isclose(
-        sum(float(value) for value in snapshot.values()),
-        float(exam.total_marks), rel_tol=0, abs_tol=0.0001,
-    ):
-        fixed_marks = {
-            str(question.id): get_question_maximum_marks(exam, question)
-            for question in selected_questions if question.id in mandatory_ids
-        }
-        # Explicit examiner-configured marks are authoritative. Fallback
-        # allocation may fill in marks only when no per-question or per-group
-        # marks were configured; it must never silently rewrite those values
-        # just to force an inconsistent paper to the requested total.
-        rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
-        individual_marks = rules.get("question_marks")
-        marks_by_group = rules.get("marks_by_group")
-        if rules.get("marks_mode") == "total" and isinstance(individual_marks, dict):
-            for question in selected_questions:
-                if str(question.id) in individual_marks:
-                    fixed_marks[str(question.id)] = get_question_maximum_marks(exam, question)
-        if isinstance(marks_by_group, dict) and marks_by_group:
-            for question in selected_questions:
-                fixed_marks[str(question.id)] = get_question_maximum_marks(exam, question)
-        snapshot = allocate_fallback_question_marks(
-            exam, selected_questions, variation_seed=seed, fixed_marks=fixed_marks
-        )
+    # Configured marks are a starting proposal, not a reason to discard a
+    # question set. Validate each proposal against its type/level bounds, then
+    # allow per-paper variation to reach the common examination total.
+    for question in selected_questions:
+        minimum, maximum = get_fallback_question_mark_bounds(question)
+        value = proposed_snapshot[str(question.id)]
+        if not math.isfinite(float(value)) or float(value) < minimum or float(value) > maximum:
+            raise ValueError(
+                f"Configured marks for question {question.id} are outside the permitted range "
+                "for its question type and difficulty."
+            )
+
+    snapshot = allocate_fallback_question_marks(
+        exam,
+        selected_questions,
+        proposed_marks=proposed_snapshot,
+        variation_seed=seed,
+    )
     if not isinstance(snapshot, dict) or set(snapshot) != {str(value) for value in selected_ids}:
         raise ValueError("A generated paper has an invalid maximum-marks snapshot.")
     if exam.total_marks is not None and not math.isclose(
