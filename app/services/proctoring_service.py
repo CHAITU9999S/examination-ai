@@ -444,6 +444,12 @@ def record_proctor_event(
                 ExamBlockRequest.status == "pending",
             ).with_for_update().first()
             if block_request is None:
+                block_request = db.query(ExamBlockRequest).filter(
+                    ExamBlockRequest.exam_id == session.exam_id,
+                    ExamBlockRequest.student_id == session.student_id,
+                    ExamBlockRequest.status == "permanently_blocked",
+                ).order_by(ExamBlockRequest.created_at.desc(), ExamBlockRequest.id.desc()).first()
+            if block_request is None:
                 grants_used = db.query(func.count(ExamBlockRequest.id)).filter(
                     ExamBlockRequest.exam_id == session.exam_id,
                     ExamBlockRequest.student_id == session.student_id,
