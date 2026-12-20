@@ -92,7 +92,7 @@ def maybe_publish_exam_results(db, exam_id: int, now: datetime | None = None):
     permanently_blocked_ids = {
         student_id
         for student_id, request in latest_block_by_student.items()
-        if grant_counts.get(student_id, 0) >= 2
+        if grant_counts.get(student_id, 0) >= 3
         and student_id in latest_by_student
         and latest_by_student[student_id].submitted_at is None
         and latest_by_student[student_id].status not in COMPLETED_SESSION_STATUSES
