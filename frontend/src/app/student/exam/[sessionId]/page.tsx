@@ -918,6 +918,12 @@ export default function StudentExamPage() {
 
   const togglePause = useCallback(async () => {
     if (pauseBusy) return;
+    // Fullscreen must be requested synchronously from the user's Resume click,
+    // before the network request, or browsers may reject the fullscreen prompt.
+    if (isPaused) {
+      const fullscreenReady = await requestExamFullscreen();
+      if (!fullscreenReady) return;
+    }
     const headers = getHeaders();
     if (!headers) return;
     setPauseBusy(true);
@@ -949,7 +955,7 @@ export default function StudentExamPage() {
     } finally {
       setPauseBusy(false);
     }
-  }, [getHeaders, isPaused, pauseBusy, sessionId, paper, currentIndex, pauseQuestionTimer, loadQuestionTimer, setError]);
+  }, [getHeaders, isPaused, pauseBusy, sessionId, paper, currentIndex, pauseQuestionTimer, loadQuestionTimer, requestExamFullscreen, setError]);
 
   const saveAnswer = useCallback(async (
     questionId: number,
