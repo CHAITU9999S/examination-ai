@@ -449,7 +449,7 @@ def record_proctor_event(
                     ExamBlockRequest.student_id == session.student_id,
                     ExamBlockRequest.status == "access_given",
                 ).scalar() or 0
-                permanently_blocked = grants_used >= 2
+                permanently_blocked = grants_used >= 3
                 block_request = ExamBlockRequest(
                     exam_id=session.exam_id,
                     student_id=session.student_id,
@@ -457,7 +457,7 @@ def record_proctor_event(
                     triggering_event_id=event.id,
                     activity_type=event_type,
                     reason=(
-                        "The examination was blocked for the third time for this student. "
+                        "The examination was blocked for the fourth time after three successful unblocks. "
                         "Access is permanently blocked and cannot be unblocked again."
                         if permanently_blocked else
                         f"The configured limit of {configured_limit} occurrences for {event_type.replace('_', ' ')} was reached."
