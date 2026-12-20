@@ -418,10 +418,24 @@ def record_proctor_event(
 
         limits = exam.suspicious_activity_limits if isinstance(exam.suspicious_activity_limits, dict) else {}
         configured_limit = limits.get(event_type)
-        activity_count = db.query(func.count(ProctorEvent.id)).filter(
+        metadata = session.last_heartbeat_signals if isinstance(session.last_heartbeat_signals, dict) else {}
+        reset_at = None
+        reset_at_value = metadata.get("suspicious_activity_reset_at")
+        if isinstance(reset_at_value, str):
+            try:
+                reset_at = datetime.fromisoformat(reset_at_value.replace("Z", "+00:00"))
+                if reset_at.tzinfo is not None:
+                    reset_at = reset_at.astimezone(timezone.utc).replace(tzinfo=None)
+            except ValueError:
+                reset_at = None
+
+        activity_query = db.query(func.count(ProctorEvent.id)).filter(
             ProctorEvent.session_id == session_id,
             ProctorEvent.event_type == event_type,
-        ).scalar() or 0
+        )
+        if reset_at is not None:
+            activity_query = activity_query.filter(ProctorEvent.created_at > reset_at)
+        activity_count = activity_query.scalar() or 0
         block_request = None
         if isinstance(configured_limit, int) and not isinstance(configured_limit, bool) and configured_limit > 0 and activity_count >= configured_limit:
             block_request = db.query(ExamBlockRequest).filter(
@@ -430,21 +444,34 @@ def record_proctor_event(
                 ExamBlockRequest.status == "pending",
             ).with_for_update().first()
             if block_request is None:
+                grants_used = db.query(func.count(ExamBlockRequest.id)).filter(
+                    ExamBlockRequest.exam_id == session.exam_id,
+                    ExamBlockRequest.student_id == session.student_id,
+                    ExamBlockRequest.status == "access_given",
+                ).scalar() or 0
+                permanently_blocked = grants_used >= 2
                 block_request = ExamBlockRequest(
                     exam_id=session.exam_id,
                     student_id=session.student_id,
                     session_id=session.id,
                     triggering_event_id=event.id,
                     activity_type=event_type,
-                    reason=f"The configured limit of {configured_limit} occurrences for {event_type.replace('_', ' ')} was reached.",
+                    reason=(
+                        "The examination was blocked for the third time for this student. "
+                        "Access is permanently blocked and cannot be unblocked again."
+                        if permanently_blocked else
+                        f"The configured limit of {configured_limit} occurrences for {event_type.replace('_', ' ')} was reached."
+                    ),
                     event_details={
                         "activity_type": event_type,
                         "count": int(activity_count),
                         "limit": int(configured_limit),
                         "triggered_at": now.isoformat(),
                         "event_description": description,
+                        "block_number": int(grants_used) + 1,
+                        "permanently_blocked": permanently_blocked,
                     },
-                    status="pending",
+                    status="permanently_blocked" if permanently_blocked else "pending",
                     created_at=now,
                 )
                 db.add(block_request)
@@ -455,7 +482,8 @@ def record_proctor_event(
             metadata.update({
                 "pause_reason": "suspicious_activity_block",
                 "block_activity_type": event_type,
-                "block_request_pending": True,
+                "block_request_pending": block_request.status == "pending",
+                "permanently_blocked": block_request.status == "permanently_blocked",
             })
             session.last_heartbeat_signals = metadata
             db.add(ProctorEvent(
