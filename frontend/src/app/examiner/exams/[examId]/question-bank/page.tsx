@@ -1433,7 +1433,7 @@ export default function ExamQuestionBankPage() {
               {["queued", "running", "paused"].includes(capacityJob?.status || "") && <button type="button" onClick={() => void controlCapacityCalculation("stop")} disabled={capacityBusy} className="rounded-lg border border-rose-500/40 px-4 py-2 text-sm text-rose-300 disabled:opacity-50">Stop</button>}
             </div>
           </div>
-          <ActionProgressBar active={working && workingSection === "questions"} label="Validating examination paper" />
+          <ActionProgressBar active={["queued", "running", "paused"].includes(capacityJob?.status || "")} label={capacityJob?.status === "paused" ? "Capacity calculation paused" : capacityJob?.status === "queued" ? "Preparing capacity calculation" : "Calculating valid distinct paper capacity"} />
           <SectionFeedback {...sectionFeedback.validation} />
           {capacityJob && <div className="mt-3 rounded-lg border border-white/10 bg-slate-800/60 p-3 text-sm" aria-live="polite">
             <div className="flex flex-wrap items-center justify-between gap-2"><strong>Capacity search: {capacityJob.status.replaceAll("_", " ")}</strong><strong className="text-lg tabular-nums">{capacityJob.found_count || 0} valid papers found</strong></div>
