@@ -314,7 +314,8 @@ export default function StudentExamsPage() {
             <p className="text-sm font-bold uppercase text-red-300">{blockDetails.status === "permanently_blocked" || blockDetails.permanently_blocked ? "Permanent examination block" : "Examination access blocked"}</p>
             <h2 className="mt-2 text-2xl font-bold">{blockDetails.exam_title || "Examination"}</h2>
             <p className="mt-4 text-sm text-slate-200">Blocked due to: <strong>{(blockDetails.activity_type || "").replaceAll("_", " ")}</strong></p>
-            <p className="mt-2 text-sm text-slate-300">Successful unblocks used: <strong>{blockDetails.unblock_grants_used ?? 0} / {blockDetails.maximum_unblock_grants ?? 3}</strong></p>\n            {(blockDetails.status === "permanently_blocked" || blockDetails.permanently_blocked) && <p className="mt-3 rounded-xl border border-red-400/40 bg-red-500/10 p-4 text-sm font-bold text-red-200">You are permanently blocked from this examination. Three examiner unblocks have already been used. You cannot resume this examination.</p>}
+            <p className="mt-2 text-sm text-slate-300">Successful unblocks used: <strong>{blockDetails.unblock_grants_used ?? 0} / {blockDetails.maximum_unblock_grants ?? 3}</strong></p>
+            {(blockDetails.status === "permanently_blocked" || blockDetails.permanently_blocked) && <p className="mt-3 rounded-xl border border-red-400/40 bg-red-500/10 p-4 text-sm font-bold text-red-200">You are permanently blocked from this examination. Three examiner unblocks have already been used. You cannot resume this examination.</p>}
             <p className="mt-2 rounded-xl bg-slate-800 p-4 text-sm text-slate-300">{blockDetails.reason}</p>
             {blockDetails.event_details && <div className="mt-3 rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-amber-100">
               <p>Recorded count: {blockDetails.event_details.count ?? "—"} / {blockDetails.event_details.limit ?? "—"}</p>
