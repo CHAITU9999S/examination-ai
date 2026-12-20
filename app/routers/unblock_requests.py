@@ -42,7 +42,7 @@ def _student_block_payload(request: ExamBlockRequest, exam: Exam, creator: User)
             "email": creator.email if creator else None,
         },
         "unblock_grants_used": None,
-        "maximum_unblock_grants": 2,
+        "maximum_unblock_grants": 3,
     }
 
 
@@ -207,7 +207,7 @@ def list_unblock_requests(
             "created_at": item.created_at.isoformat() if item.created_at else None,
             "decided_at": item.decided_at.isoformat() if item.decided_at else None,
             "unblock_grants_used": int(grants),
-            "maximum_unblock_grants": 2,
+            "maximum_unblock_grants": 3,
             "ai_suggestion": (item.event_details or {}).get("ai_suggestion"),
             "events": [{
                 "event_type": event.event_type,
@@ -377,8 +377,8 @@ def decide_unblock_request(
         ExamBlockRequest.student_id == item.student_id,
         ExamBlockRequest.status == "access_given",
     ).scalar() or 0
-    if submission.decision == "grant" and grants >= 2:
-        raise HTTPException(status_code=409, detail="This examination has reached its third-block permanent lock. No further unblock is allowed.")
+    if submission.decision == "grant" and grants >= 3:
+        raise HTTPException(status_code=409, detail="This examination has reached its fourth-block permanent lock after three successful unblocks. No further unblock is allowed.")
     if submission.decision == "grant":
         blocked_session = db.query(ExamSession).filter(
             ExamSession.id == item.session_id,
