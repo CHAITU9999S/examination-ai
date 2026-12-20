@@ -76,6 +76,20 @@ def _marks_snapshot(exam: Exam, selected_ids: list[int], question_by_id: dict, m
             str(question.id): get_question_maximum_marks(exam, question)
             for question in selected_questions if question.id in mandatory_ids
         }
+        # Explicit examiner-configured marks are authoritative. Fallback
+        # allocation may fill in marks only when no per-question or per-group
+        # marks were configured; it must never silently rewrite those values
+        # just to force an inconsistent paper to the requested total.
+        rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+        individual_marks = rules.get("question_marks")
+        marks_by_group = rules.get("marks_by_group")
+        if rules.get("marks_mode") == "total" and isinstance(individual_marks, dict):
+            for question in selected_questions:
+                if str(question.id) in individual_marks:
+                    fixed_marks[str(question.id)] = get_question_maximum_marks(exam, question)
+        if isinstance(marks_by_group, dict) and marks_by_group:
+            for question in selected_questions:
+                fixed_marks[str(question.id)] = get_question_maximum_marks(exam, question)
         snapshot = allocate_fallback_question_marks(
             exam, selected_questions, variation_seed=seed, fixed_marks=fixed_marks
         )
