@@ -72,6 +72,12 @@ def _marks_snapshot(exam: Exam, selected_ids: list[int], question_by_id: dict, m
         str(question_id): get_question_maximum_marks(exam, question_by_id[question_id])
         for question_id in selected_ids
     }
+    # Preserve existing configured marks when the exam has no common total
+    # to allocate. Type/difficulty bounds govern variable-mark papers when a
+    # common total is configured; they must not invalidate legacy fixed marks.
+    if exam.total_marks is None:
+        return proposed_snapshot
+
     # Configured marks are a starting proposal, not a reason to discard a
     # question set. Validate each proposal against its type/level bounds, then
     # allow per-paper variation to reach the common examination total.
