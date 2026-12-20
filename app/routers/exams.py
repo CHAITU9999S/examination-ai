@@ -3601,9 +3601,20 @@ def validate_exam_question_configuration(
             paper_summary["maximum_paper_capacity"] = calculate_maximum_paper_capacity(exam, db)
             paper_summary["distinct_papers_proven"] = paper_summary["maximum_paper_capacity"]
         except ValueError as error:
-            paper_summary["maximum_paper_capacity"] = 0
+            # Preserve a partial capacity already recovered from the generator's
+            # "Only N valid distinct paper(s)" error instead of replacing it
+            # with zero when the same calculation is retried independently.
+            capacity = int(paper_summary.get("distinct_papers_proven") or 0)
+            message = str(error)
+            if capacity == 0 and message.startswith("Only "):
+                try:
+                    capacity = int(message.split(" ", 2)[1])
+                except (ValueError, IndexError):
+                    capacity = 0
+            paper_summary["maximum_paper_capacity"] = capacity
+            paper_summary["distinct_papers_proven"] = capacity
             if generation_error is None:
-                generation_error = str(error)
+                generation_error = message
     elif exam.randomize_questions is False:
         # Distinct-paper capacity is not a constraint for non-randomized exams.
         paper_summary["maximum_paper_capacity"] = None
