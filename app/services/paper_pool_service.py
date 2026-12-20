@@ -11,7 +11,11 @@ from threading import RLock
 from sqlalchemy.orm import Session
 
 from app.models import Exam, ExamPaperPool, ExamQuestion, ExamSession, QuestionBank
-from app.services.session_service import generate_session_question_ids, prepare_session_question_generation_context
+from app.services.session_service import (
+    generate_session_question_ids,
+    prepare_session_question_generation_context,
+    record_generation_selection,
+)
 from app.services.exam_marks import (
     allocate_fallback_question_marks,
     get_fallback_question_mark_bounds,
@@ -166,6 +170,7 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
                         db=db,
                         generation_context=context,
                         question_count_override=question_count,
+                        record_selection=False,
                     )
                 except ValueError as error:
                     message = str(error).casefold()
@@ -193,8 +198,12 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
                     )
                     exam.total_marks = original_total_marks
                 except ValueError:
-                    # This set is not mark-feasible at the common exam total.
-                    # The generator records it as used, so continue to its next set.
+                    # Reject only this exact question-ID set. It must not enter
+                    # the overlap history, because an invalid paper cannot consume
+                    # the permitted overlap budget for valid papers.
+                    cache = context.get("_paper_selection_cache")
+                    if cache is not None:
+                        cache["used_papers"].add(frozenset(selected_ids))
                     synthetic_student_id -= 1
                     continue
                 candidate_total = sum(float(value) for value in snapshot.values())
@@ -203,8 +212,13 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
                     reference_total_marks = candidate_total
                     context["preferred_total_marks"] = reference_total_marks
                 if not math.isclose(candidate_total, reference_total_marks, rel_tol=0, abs_tol=0.0001):
+                    cache = context.get("_paper_selection_cache")
+                    if cache is not None:
+                        cache["used_papers"].add(frozenset(selected_ids))
                     synthetic_student_id -= 1
                     continue
+                # Only validated papers consume the overlap/exposure budget.
+                record_generation_selection(context, selected_ids)
                 candidates.append((list(selected_ids), snapshot))
                 signatures.add(signature)
                 synthetic_student_id -= 1

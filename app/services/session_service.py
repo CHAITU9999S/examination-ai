@@ -390,6 +390,33 @@ def _generate_exact_marks_selection(
     return list(selected_ids)
 
 
+def record_generation_selection(generation_context: dict, selected_ids: list[int]) -> None:
+    """Add a successfully validated paper to the in-memory generation context."""
+    saved_selection = list(selected_ids)
+    generation_context["previous_selections"].append(saved_selection)
+    cache = generation_context.get("_paper_selection_cache")
+    if cache is None:
+        return
+    cache["previous_paper_lists"].append(saved_selection)
+    cache["used_papers"].add(frozenset(saved_selection))
+    for index, question_id in enumerate(saved_selection):
+        cache["position_counts"][index][question_id] = (
+            cache["position_counts"][index].get(question_id, 0) + 1
+        )
+    optional_mask = 0
+    for question_id in set(saved_selection):
+        optional_position = cache["optional_index"].get(question_id)
+        if optional_position is not None:
+            optional_mask |= 1 << optional_position
+            previous_count = cache["usage_counts"][question_id]
+            cache["usage_histogram"][previous_count] -= 1
+            if cache["usage_histogram"][previous_count] == 0:
+                del cache["usage_histogram"][previous_count]
+            cache["usage_counts"][question_id] = previous_count + 1
+            cache["usage_histogram"][previous_count + 1] = cache["usage_histogram"].get(previous_count + 1, 0) + 1
+    cache["previous_optional_masks"].append(optional_mask)
+
+
 # ==========================================
 # GENERATE SESSION QUESTION IDS
 # ==========================================
@@ -400,6 +427,7 @@ def generate_session_question_ids(
     db: Session,
     generation_context: dict | None = None,
     question_count_override: int | None = None,
+    record_selection: bool = True,
 ):
     """
     Generate a deterministic question paper for one student.
@@ -1260,29 +1288,8 @@ def generate_session_question_ids(
             "Generated question count does not match the examination configuration."
         )
 
-    if generation_context is not None:
-        saved_selection = list(selected_ids)
-        generation_context["previous_selections"].append(saved_selection)
-        cache = generation_context.get("_paper_selection_cache")
-        if cache is not None:
-            cache["previous_paper_lists"].append(saved_selection)
-            cache["used_papers"].add(frozenset(saved_selection))
-            for index, question_id in enumerate(saved_selection):
-                cache["position_counts"][index][question_id] = (
-                    cache["position_counts"][index].get(question_id, 0) + 1
-                )
-            optional_mask = 0
-            for question_id in set(saved_selection):
-                optional_position = cache["optional_index"].get(question_id)
-                if optional_position is not None:
-                    optional_mask |= 1 << optional_position
-                    previous_count = cache["usage_counts"][question_id]
-                    cache["usage_histogram"][previous_count] -= 1
-                    if cache["usage_histogram"][previous_count] == 0:
-                        del cache["usage_histogram"][previous_count]
-                    cache["usage_counts"][question_id] = previous_count + 1
-                    cache["usage_histogram"][previous_count + 1] = cache["usage_histogram"].get(previous_count + 1, 0) + 1
-            cache["previous_optional_masks"].append(optional_mask)
+    if generation_context is not None and record_selection:
+        record_generation_selection(generation_context, selected_ids)
 
     return selected_ids
 

@@ -1261,3 +1261,11 @@ def test_non_randomized_exam_uses_the_same_randomized_order_for_every_student(db
     second_paper = get_or_create_session_question_ids(second_session, exam, db_session)
 
     assert first_paper == second_paper
+
+
+def test_generation_selection_can_be_deferred_until_paper_validation():
+    from app.services.session_service import record_generation_selection
+
+    context = {"previous_selections": []}
+    record_generation_selection(context, [7, 3, 5])
+    assert context["previous_selections"] == [[7, 3, 5]]
