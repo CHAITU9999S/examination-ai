@@ -615,18 +615,23 @@ def generate_session_question_ids(
             ExamSession.exam_id == exam.id,
             ExamSession.selected_question_ids.isnot(None),
         ).all()
+        # Compare against all previously generated sizes, not only papers
+        # matching this candidate's question count.
         previous_paper_lists = [
             selection[0] for selection in previous_selections
-            if isinstance(selection[0], list) and len(selection[0]) == question_count
+            if isinstance(selection[0], list) and selection[0]
         ]
         used_papers = {frozenset(paper) for paper in previous_paper_lists}
         cache = None
     else:
         cache = generation_context.get("_paper_selection_cache")
         if cache is None:
+            # Keep every prior paper size in the comparison history. Question-count
+            # variation must not let a 7-question paper bypass overlap checks
+            # against an 8- or 9-question paper.
             previous_paper_lists = [
                 selection for selection in generation_context["previous_selections"]
-                if isinstance(selection, list) and len(selection) == question_count
+                if isinstance(selection, list) and selection
             ]
             used_papers = {frozenset(paper) for paper in previous_paper_lists}
         else:
@@ -645,7 +650,7 @@ def generate_session_question_ids(
             previous_optional_masks = []
             usage_counts_cache = {question_id: 0 for question_id in optional_question_ids}
             for paper in previous_paper_lists:
-                for index, question_id in enumerate(paper):
+                for index, question_id in enumerate(paper[:question_count]):
                     position_counts[index][question_id] = position_counts[index].get(question_id, 0) + 1
                 mask = 0
                 for question_id in set(paper):
@@ -673,7 +678,7 @@ def generate_session_question_ids(
     else:
         position_counts = [dict() for _ in range(question_count)]
         for paper in previous_paper_lists:
-            for index, question_id in enumerate(paper):
+            for index, question_id in enumerate(paper[:question_count]):
                 position_counts[index][question_id] = position_counts[index].get(question_id, 0) + 1
         optional_index = {question_id: index for index, question_id in enumerate(optional_question_ids)}
         previous_optional_masks = []
