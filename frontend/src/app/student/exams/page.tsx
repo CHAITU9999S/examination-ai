@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-type StudentBlockDetails = { blocked: boolean; exam_title?: string; activity_type?: string; reason?: string; event_details?: { count?: number; limit?: number; event_description?: string }; creator?: { name?: string; email?: string | null } };
+type StudentBlockDetails = { blocked: boolean; status?: string; permanently_blocked?: boolean; unblock_grants_used?: number; maximum_unblock_grants?: number; exam_title?: string; activity_type?: string; reason?: string; event_details?: { count?: number; limit?: number; event_description?: string; block_number?: number; permanently_blocked?: boolean }; creator?: { name?: string; email?: string | null } };
 
 interface Exam {
   id: number;
@@ -311,18 +311,18 @@ export default function StudentExamsPage() {
       {blockDetails?.blocked && (
         <div role="alertdialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4">
           <section className="w-full max-w-lg rounded-2xl border border-red-400/40 bg-slate-900 p-6">
-            <p className="text-sm font-bold uppercase text-red-300">Examination access blocked</p>
+            <p className="text-sm font-bold uppercase text-red-300">{blockDetails.status === "permanently_blocked" || blockDetails.permanently_blocked ? "Permanent examination block" : "Examination access blocked"}</p>
             <h2 className="mt-2 text-2xl font-bold">{blockDetails.exam_title || "Examination"}</h2>
-            <p className="mt-4 text-sm text-slate-200">Blocked due to: <strong>{(blockDetails.activity_type || "").replaceAll("_", " ")}</strong></p>
+            <p className="mt-4 text-sm text-slate-200">Blocked due to: <strong>{(blockDetails.activity_type || "").replaceAll("_", " ")}</strong></p>\n            <p className="mt-2 text-sm text-slate-300">Successful unblocks used: <strong>{blockDetails.unblock_grants_used ?? 0} / {blockDetails.maximum_unblock_grants ?? 3}</strong></p>\n            {(blockDetails.status === "permanently_blocked" || blockDetails.permanently_blocked) && <p className="mt-3 rounded-xl border border-red-400/40 bg-red-500/10 p-4 text-sm font-bold text-red-200">You are permanently blocked from this examination. Three examiner unblocks have already been used. You cannot resume this examination.</p>}
             <p className="mt-2 rounded-xl bg-slate-800 p-4 text-sm text-slate-300">{blockDetails.reason}</p>
             {blockDetails.event_details && <div className="mt-3 rounded-xl border border-amber-400/20 bg-amber-400/5 p-3 text-sm text-amber-100">
               <p>Recorded count: {blockDetails.event_details.count ?? "—"} / {blockDetails.event_details.limit ?? "—"}</p>
               {blockDetails.event_details.event_description && <p className="mt-1 text-slate-300">Latest event details: {blockDetails.event_details.event_description}</p>}
             </div>}
             <div className="mt-4 rounded-xl border border-white/10 p-4 text-sm">
-              <p className="font-semibold">Contact the examination creator to request unblocking</p>
-              <p className="mt-1 text-slate-300">{blockDetails.creator?.name || "Examination creator"}</p>
-              {blockDetails.creator?.email && <a className="mt-1 inline-block text-cyan-300 underline" href={"mailto:" + blockDetails.creator.email}>{blockDetails.creator.email}</a>}
+              <p className="font-semibold">{blockDetails.status === "permanently_blocked" || blockDetails.permanently_blocked ? "Examination access is permanently closed" : "Contact the examination creator to request unblocking"}</p>
+              <p className="mt-1 text-slate-300">{blockDetails.status === "permanently_blocked" || blockDetails.permanently_blocked ? "No further unblock is available." : (blockDetails.creator?.name || "Examination creator")}</p>
+              {blockDetails.status !== "permanently_blocked" && !blockDetails.permanently_blocked && blockDetails.creator?.email && <a className="mt-1 inline-block text-cyan-300 underline" href={"mailto:" + blockDetails.creator.email}>{blockDetails.creator.email}</a>}
             </div>
             <button onClick={() => router.push("/student/dashboard")} className="mt-5 rounded-lg bg-slate-700 px-5 py-2 text-sm font-semibold hover:bg-slate-600">Return to homepage</button>
           </section>
@@ -425,7 +425,7 @@ export default function StudentExamsPage() {
                     </span>
                   </div>
 
-                  {blockedExams[exam.id] && <p className="mb-3 rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-xs font-semibold text-red-200">Access blocked: {(blockedExams[exam.id].activity_type || "").replaceAll("_", " ")}</p>}
+                  {blockedExams[exam.id] && <p className="mb-3 rounded-lg border border-red-400/30 bg-red-400/10 px-3 py-2 text-xs font-semibold text-red-200">{blockedExams[exam.id].status === "permanently_blocked" || blockedExams[exam.id].permanently_blocked ? "PERMANENTLY BLOCKED — no further access to this examination" : `Access blocked: ${(blockedExams[exam.id].activity_type || "").replaceAll("_", " ")}`} {blockedExams[exam.id].unblock_grants_used !== undefined && `(Unblocks: ${blockedExams[exam.id].unblock_grants_used}/3)`}</p>}
                   <div className="mt-6 space-y-3 text-sm text-slate-300">
                     <div className="flex justify-between gap-4">
                       <span className="text-slate-400">Created by</span>
