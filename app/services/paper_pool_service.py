@@ -8,7 +8,7 @@ import random
 from datetime import datetime
 from threading import RLock
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.models import Exam, ExamPaperPool, ExamQuestion, ExamSession, QuestionBank
 from app.services.session_service import (
@@ -43,7 +43,10 @@ def _session_has_started(session: ExamSession) -> bool:
 
 
 def _configuration_fingerprint(exam: Exam, db: Session) -> str:
-    rows = db.query(ExamQuestion, QuestionBank).join(
+    rows = db.query(ExamQuestion, QuestionBank).options(
+        defer(QuestionBank.question_image_data),
+        defer(QuestionBank.expected_answer_image_data),
+    ).join(
         QuestionBank, QuestionBank.id == ExamQuestion.question_id
     ).filter(ExamQuestion.exam_id == exam.id).order_by(ExamQuestion.question_id.asc()).all()
     payload = {
