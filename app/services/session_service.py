@@ -1398,10 +1398,16 @@ def get_or_create_session_question_ids(
                     "Saved session contains duplicate question IDs."
                 )
 
-            if len(saved_ids) != expected_count:
+            allowed_counts = {expected_count}
+            if exam.randomize_questions is not False:
+                allowed_counts.update(
+                    count for count in (expected_count - 1, expected_count + 1)
+                    if count > 0
+                )
+            if len(saved_ids) not in allowed_counts:
                 raise ValueError(
                     "Saved question selection does not match "
-                    "the examination question count."
+                    "the permitted examination question-count range."
                 )
 
             if not set(saved_ids).issubset(selection_pool_ids):
@@ -1419,7 +1425,13 @@ def get_or_create_session_question_ids(
             db=db,
         )
 
-        if len(selected_ids) != expected_count:
+        allowed_counts = {expected_count}
+        if exam.randomize_questions is not False:
+            allowed_counts.update(
+                count for count in (expected_count - 1, expected_count + 1)
+                if count > 0
+            )
+        if len(selected_ids) not in allowed_counts:
             raise ValueError(
                 "Generated question selection has an invalid count."
             )
