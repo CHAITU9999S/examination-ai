@@ -4017,27 +4017,41 @@ def publish_exam(
         ExamAssignment.exam_id == exam_id,
         ExamAssignment.is_active.is_(True),
     ).order_by(ExamAssignment.student_id.asc()).all()]
-    try:
-        paper_capacity = _prepare_assigned_student_papers(
-            exam, db, active_student_ids, persist=False
-        )
-    except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-
-    papers_required = (
-        len(active_student_ids)
-        if exam.randomize_questions is not False
-        else (1 if active_student_ids else 0)
-    )
-    if paper_capacity["distinct_papers_proven"] < papers_required:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"Only {paper_capacity['distinct_papers_proven']} valid distinct paper(s) "
-                f"are available for {len(active_student_ids)} assigned student(s). "
-                "Add eligible questions or correct the configured question distribution."
-            ),
-        )
+    if exam.randomize_questions is not False:
+        # Publication must use the same theoretical capacity calculation as
+        # validation. Re-generating a finite set of candidate papers here can
+        # undercount capacity because the randomized selector is not an
+        # exhaustive enumerator and may revisit a candidate.
+        try:
+            distinct_capacity = calculate_maximum_paper_capacity(exam, db)
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        if distinct_capacity < len(active_student_ids):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Only {distinct_capacity} valid distinct paper(s) "
+                    f"are available for {len(active_student_ids)} assigned student(s). "
+                    "Add eligible questions or correct the configured question distribution."
+                ),
+            )
+    else:
+        try:
+            paper_capacity = _prepare_assigned_student_papers(
+                exam, db, active_student_ids, persist=False
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        papers_required = 1 if active_student_ids else 0
+        if paper_capacity["distinct_papers_proven"] < papers_required:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Only {paper_capacity['distinct_papers_proven']} valid paper(s) "
+                    f"are available for {len(active_student_ids)} assigned student(s). "
+                    "Add eligible questions or correct the configured question distribution."
+                ),
+            )
 
     exam.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
