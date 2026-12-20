@@ -4271,3 +4271,64 @@ def test_paper_overlap_limit_counts_shared_mandatory_questions_and_uses_smaller_
     # Exactly 1/7 is within the 25% maximum; 2/7 is not.
     allowed_candidate = [1, 20, 21, 22, 23, 24, 25]
     assert _paper_overlap_allowed(allowed_candidate, [previous]) is True
+
+
+
+def test_validation_after_scheduled_start_still_does_not_generate_or_allocate_papers(client, db_session):
+    creator = create_user(db_session, "examiner", "post_start_validation_creator@test.com")
+    student = create_user(db_session, "student", "post_start_validation_student@test.com")
+    now = datetime.now(timezone.utc)
+    exam = Exam(
+        title="Post-start read-only validation",
+        subject="Science",
+        duration_minutes=30,
+        total_questions=1,
+        total_marks=1,
+        randomize_questions=True,
+        start_time=(now - timedelta(minutes=5)).replace(tzinfo=None),
+        end_time=(now + timedelta(hours=1)).replace(tzinfo=None),
+        published_at=now.replace(tzinfo=None),
+        created_by=creator.id,
+    )
+    questions = [
+        QuestionBank(
+            question_text=f"Post-start validation question {index}",
+            question_type="MCQ",
+            subject="Science",
+            difficulty="easy",
+            marks=1,
+            created_by=creator.id,
+        )
+        for index in range(2)
+    ]
+    db_session.add_all([exam, *questions])
+    db_session.flush()
+    for index, question in enumerate(questions, start=1):
+        db_session.add(ExamQuestion(
+            exam_id=exam.id,
+            question_id=question.id,
+            question_order=index,
+        ))
+    db_session.add(ExamAssignment(
+        exam_id=exam.id,
+        student_id=student.id,
+        assigned_by=creator.id,
+        is_active=True,
+    ))
+    db_session.commit()
+
+    validation = client.get(
+        f"/exams/{exam.id}/validate-configuration",
+        headers=get_auth_headers(creator),
+    )
+
+    assert validation.status_code == 200, validation.json()
+    assert validation.json()["papers_pre_generated"] == 0
+    assert validation.json()["maximum_paper_capacity"] == 2
+    assert db_session.query(ExamSession).filter(
+        ExamSession.exam_id == exam.id,
+        ExamSession.selected_question_ids.isnot(None),
+    ).count() == 0
+    assert db_session.query(ExamPaperPool).filter(
+        ExamPaperPool.exam_id == exam.id,
+    ).count() == 0
