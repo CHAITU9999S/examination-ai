@@ -2252,8 +2252,10 @@ def test_validation_blocks_publication_when_distinct_papers_are_insufficient(cli
     validation = client.get(f"/exams/{exam.id}/validate-configuration", headers=get_auth_headers(creator))
     assert validation.status_code == 200
     assert validation.json()["valid"] is True
-    assert validation.json()["distinct_papers_proven"] == 2
-    assert validation.json()["maximum_paper_capacity"] == 2
+    # Two one-question sets plus the configured two-question set are
+    # distinct valid papers under the permitted +/-1 question-count rule.
+    assert validation.json()["distinct_papers_proven"] == 3
+    assert validation.json()["maximum_paper_capacity"] == 3
     assert validation.json()["paper_capacity_shortfall"] == 0
     assert db_session.query(ExamSession).filter(ExamSession.exam_id == exam.id).count() == 0
     publish = client.post(f"/exams/{exam.id}/publish", headers=get_auth_headers(creator))
