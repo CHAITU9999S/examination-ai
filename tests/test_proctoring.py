@@ -1336,7 +1336,7 @@ def test_unblock_resets_configured_activity_counter_to_zero(
     assert response.json()["blocked"] is False
 
 
-def test_third_suspicious_activity_block_is_permanent(
+def test_fourth_suspicious_activity_block_after_three_unblocks_is_permanent(
     client, db_session, proctoring_data,
 ):
     data = proctoring_data
@@ -1362,12 +1362,21 @@ def test_third_suspicious_activity_block_is_permanent(
             activity_type="tab_switch",
             reason="Second block was reviewed and access was granted.",
             status="access_given",
+            created_at=reset_at - timedelta(minutes=2),
+        ),
+        ExamBlockRequest(
+            exam_id=data["exam"].id,
+            student_id=data["student"].id,
+            session_id=data["session"].id,
+            activity_type="tab_switch",
+            reason="Third block was reviewed and access was granted.",
+            status="access_given",
             created_at=reset_at - timedelta(minutes=1),
         ),
     ])
     db_session.commit()
 
-    response = submit_event(client, data, "tab_switch", "Third block event.")
+    response = submit_event(client, data, "tab_switch", "Fourth block event after three successful unblocks.")
 
     assert response.status_code == 201
     payload = response.json()
