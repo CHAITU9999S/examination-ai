@@ -29,7 +29,7 @@ def _can_manage(exam: Exam, user: User) -> bool:
 
 def _student_block_payload(request: ExamBlockRequest, exam: Exam, creator: User):
     return {
-        "blocked": request.status in ("pending", "access_denied", "exam_expired"),
+        "blocked": request.status in ("pending", "access_denied", "exam_expired", "permanently_blocked"),
         "request_id": request.id,
         "status": request.status,
         "exam_id": exam.id,
@@ -42,7 +42,7 @@ def _student_block_payload(request: ExamBlockRequest, exam: Exam, creator: User)
             "email": creator.email if creator else None,
         },
         "unblock_grants_used": None,
-        "maximum_unblock_grants": 3,
+        "maximum_unblock_grants": 2,
     }
 
 
@@ -75,7 +75,7 @@ def get_student_block_statuses(
     ).filter(
         ExamBlockRequest.exam_id.in_(unique_exam_ids),
         ExamBlockRequest.student_id == current_user.id,
-        ExamBlockRequest.status.in_(("pending", "access_denied", "exam_expired")),
+        ExamBlockRequest.status.in_(("pending", "access_denied", "exam_expired", "permanently_blocked")),
     ).order_by(
         ExamBlockRequest.created_at.desc(),
         ExamBlockRequest.id.desc(),
@@ -115,7 +115,7 @@ def get_student_block_status(
     request = db.query(ExamBlockRequest).filter(
         ExamBlockRequest.exam_id == exam_id,
         ExamBlockRequest.student_id == current_user.id,
-        ExamBlockRequest.status.in_(("pending", "access_denied", "exam_expired")),
+        ExamBlockRequest.status.in_(("pending", "access_denied", "exam_expired", "permanently_blocked")),
     ).order_by(ExamBlockRequest.created_at.desc(), ExamBlockRequest.id.desc()).first()
     if request is None:
         return {"blocked": False, "exam_id": exam_id}
@@ -377,8 +377,8 @@ def decide_unblock_request(
         ExamBlockRequest.student_id == item.student_id,
         ExamBlockRequest.status == "access_given",
     ).scalar() or 0
-    if submission.decision == "grant" and grants >= 3:
-        raise HTTPException(status_code=409, detail="The maximum of three unblock grants has already been used for this student and examination.")
+    if submission.decision == "grant" and grants >= 2:
+        raise HTTPException(status_code=409, detail="This examination has reached its third-block permanent lock. No further unblock is allowed.")
     if submission.decision == "grant":
         blocked_session = db.query(ExamSession).filter(
             ExamSession.id == item.session_id,
@@ -407,6 +407,10 @@ def decide_unblock_request(
         metadata = dict(blocked_session.last_heartbeat_signals or {})
         metadata["pause_reason"] = "suspicious_activity_block"
         metadata["block_request_pending"] = False
+        # Preserve the full event history, but start a fresh suspicious-activity
+        # counting window for every configured activity from this successful grant.
+        metadata["suspicious_activity_reset_at"] = now.isoformat()
+        metadata["permanently_blocked"] = False
         blocked_session.last_heartbeat_signals = metadata
     item.status = "access_given" if submission.decision == "grant" else "access_denied"
     item.decision_reason = (submission.reason or "").strip() or None
