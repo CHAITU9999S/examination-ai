@@ -5,6 +5,8 @@ import random
 import math
 import json
 import os
+import threading
+import time
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
@@ -13,11 +15,11 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
-from app.database import get_db
+from app.database import get_db, SessionLocal
 from app.question_bank_models import QuestionCollectionItem
 from app.models import (
     AdminActivityLog, Exam, ExamQuestion, ExamSession, QuestionBank, Option, Answer,
-    AnswerMarkRevision, ExamPaperMarkRevision, Result, ProctorEvent, ExamAssignment, ExamConfigurationRevision, ExamQuestionMarksRevision, ExamBlockRequest, ExamPaperPool, User,
+    AnswerMarkRevision, ExamPaperMarkRevision, Result, ProctorEvent, ExamAssignment, ExamConfigurationRevision, ExamQuestionMarksRevision, ExamBlockRequest, ExamPaperPool, User, PlatformSetting,
 )
 from app.schemas import ExamCreate, ExamScheduleUpdate, QuestionCreate, UserRole
 from app.services.question_validation import validate_question
@@ -47,6 +49,192 @@ router = APIRouter(
     prefix="/exams",
     tags=["Exam Configuration"]
 )
+
+_CAPACITY_JOB_THREADS: dict[int, threading.Thread] = {}
+_CAPACITY_JOB_LOCK = threading.RLock()
+
+
+class CapacityCalculationRequest(BaseModel):
+    target_count: int = Field(default=0, ge=0, le=100000)
+
+
+def _capacity_job_key(exam_id: int) -> str:
+    return f"exam_capacity_job_{exam_id}"
+
+
+def _read_capacity_job(db: Session, exam_id: int) -> dict | None:
+    row = db.query(PlatformSetting).filter(
+        PlatformSetting.setting_key == _capacity_job_key(exam_id)
+    ).first()
+    if row is None:
+        return None
+    try:
+        value = json.loads(row.setting_value)
+        return value if isinstance(value, dict) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _write_capacity_job(db: Session, exam_id: int, value: dict) -> None:
+    row = db.query(PlatformSetting).filter(
+        PlatformSetting.setting_key == _capacity_job_key(exam_id)
+    ).first()
+    serialized = json.dumps(value, separators=(",", ":"))
+    if row is None:
+        db.add(PlatformSetting(
+            setting_key=_capacity_job_key(exam_id),
+            setting_value=serialized,
+            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        ))
+    else:
+        row.setting_value = serialized
+        row.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.commit()
+
+
+def _run_capacity_job(exam_id: int, examiner_id: int, target_count: int) -> None:
+    worker_db = SessionLocal()
+    try:
+        exam = worker_db.query(Exam).filter(
+            Exam.id == exam_id,
+            Exam.created_by == examiner_id,
+        ).first()
+        if exam is None:
+            return
+        state = _read_capacity_job(worker_db, exam_id) or {}
+        state.update({"status": "running", "found_count": 0, "error": None})
+        _write_capacity_job(worker_db, exam_id, state)
+
+        def checkpoint(found_count: int) -> bool:
+            while True:
+                control_db = SessionLocal()
+                try:
+                    current = _read_capacity_job(control_db, exam_id) or {}
+                    status_value = current.get("status")
+                    current["found_count"] = max(int(current.get("found_count") or 0), int(found_count))
+                    current["updated_at"] = datetime.now(timezone.utc).isoformat()
+                    if status_value == "stopped":
+                        _write_capacity_job(control_db, exam_id, current)
+                        return False
+                    if status_value == "paused":
+                        _write_capacity_job(control_db, exam_id, current)
+                        time.sleep(0.5)
+                        continue
+                    if target_count > 0 and found_count >= target_count:
+                        current.update({"status": "target_reached", "found_count": int(found_count)})
+                        _write_capacity_job(control_db, exam_id, current)
+                        return False
+                    current["status"] = "running"
+                    _write_capacity_job(control_db, exam_id, current)
+                    return True
+                finally:
+                    control_db.close()
+
+        capacity = calculate_maximum_paper_capacity(
+            exam, worker_db, progress_callback=checkpoint
+        )
+        state = _read_capacity_job(worker_db, exam_id) or {}
+        if state.get("status") not in ("stopped", "paused", "target_reached"):
+            state.update({"status": "completed", "found_count": int(capacity)})
+        elif state.get("status") == "target_reached":
+            state["found_count"] = max(int(state.get("found_count") or 0), int(capacity))
+        _write_capacity_job(worker_db, exam_id, state)
+    except Exception as error:
+        worker_db.rollback()
+        state = _read_capacity_job(worker_db, exam_id) or {}
+        state.update({"status": "failed", "error": str(error)[:350]})
+        _write_capacity_job(worker_db, exam_id, state)
+    finally:
+        worker_db.close()
+        with _CAPACITY_JOB_LOCK:
+            _CAPACITY_JOB_THREADS.pop(exam_id, None)
+
+
+@router.get("/{exam_id}/capacity-calculation")
+def get_capacity_calculation(
+    exam_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    exam = db.query(Exam).filter(
+        Exam.id == exam_id,
+        Exam.created_by == current_user.id,
+    ).first()
+    if exam is None:
+        raise HTTPException(status_code=404, detail="Examination not found.")
+    return _read_capacity_job(db, exam_id) or {
+        "status": "idle", "found_count": 0, "target_count": 0,
+    }
+
+
+@router.post("/{exam_id}/capacity-calculation")
+def start_capacity_calculation(
+    exam_id: int,
+    payload: CapacityCalculationRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    exam = db.query(Exam).filter(
+        Exam.id == exam_id,
+        Exam.created_by == current_user.id,
+    ).first()
+    if exam is None:
+        raise HTTPException(status_code=404, detail="Examination not found.")
+    if exam.randomize_questions is False:
+        raise HTTPException(status_code=400, detail="Capacity search is available only for randomized examinations.")
+    with _CAPACITY_JOB_LOCK:
+        thread = _CAPACITY_JOB_THREADS.get(exam_id)
+        if thread is not None and thread.is_alive():
+            raise HTTPException(status_code=409, detail="A capacity calculation is already running for this examination.")
+        state = {
+            "status": "queued", "found_count": 0,
+            "target_count": int(payload.target_count),
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "error": None,
+        }
+        _write_capacity_job(db, exam_id, state)
+        thread = threading.Thread(
+            target=_run_capacity_job,
+            args=(exam_id, current_user.id, int(payload.target_count)),
+            daemon=True,
+            name=f"exam-capacity-{exam_id}",
+        )
+        _CAPACITY_JOB_THREADS[exam_id] = thread
+        thread.start()
+    return state
+
+
+@router.post("/{exam_id}/capacity-calculation/{command}")
+def control_capacity_calculation(
+    exam_id: int,
+    command: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("examiner")),
+):
+    if command not in ("pause", "resume", "stop"):
+        raise HTTPException(status_code=400, detail="Unsupported capacity calculation command.")
+    exam = db.query(Exam).filter(
+        Exam.id == exam_id,
+        Exam.created_by == current_user.id,
+    ).first()
+    if exam is None:
+        raise HTTPException(status_code=404, detail="Examination not found.")
+    state = _read_capacity_job(db, exam_id)
+    if not state:
+        raise HTTPException(status_code=404, detail="No capacity calculation exists.")
+    if command == "pause" and state.get("status") not in ("running", "queued"):
+        raise HTTPException(status_code=409, detail="Only a running calculation can be paused.")
+    if command == "resume" and state.get("status") != "paused":
+        raise HTTPException(status_code=409, detail="Only a paused calculation can be resumed.")
+    if command == "stop" and state.get("status") not in ("running", "queued", "paused"):
+        raise HTTPException(status_code=409, detail="This calculation has already finished.")
+    state["status"] = {"pause": "paused", "resume": "running", "stop": "stopped"}[command]
+    state["updated_at"] = datetime.now(timezone.utc).isoformat()
+    _write_capacity_job(db, exam_id, state)
+    return state
+
+
 
 def _audit_exam_action(db: Session, actor_id: int, action: str, details: dict):
     """Record examination-management actions for platform audit history."""
