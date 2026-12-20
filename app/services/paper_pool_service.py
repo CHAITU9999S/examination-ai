@@ -152,15 +152,21 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
                 break
 
     try:
-        # Candidate selection is a packing heuristic, not a proof of the
-        # mathematical optimum. Use more deterministic seeds so the capacity
-        # estimate is less sensitive to one unlucky first selection. Each run
-        # still enforces the same question-count, marks, and overlap constraints.
-        restart_count = 48
+        # Load the exam/question-bank context once. The previous implementation
+        # re-queried and locked the same rows for every restart, even though the
+        # configuration is unchanged during this read-only capacity calculation.
+        # Each restart gets a shallow context copy so its mutable selection cache
+        # and paper history remain isolated.
+        base_generation_context = prepare_session_question_generation_context(exam, db)
+
+        # Capacity search is a packing heuristic, not an exact maximum set-packing
+        # proof. Eight independent deterministic starts retain useful diversity
+        # while avoiding the 48 full combination scans that made validation slow.
+        restart_count = 8
         for question_count in counts:
             best_run: list[tuple[list[int], dict]] = []
             for restart in range(restart_count):
-                context = prepare_session_question_generation_context(exam, db)
+                context = dict(base_generation_context)
                 context["previous_selections"] = [
                     list(values) for values in existing_sets
                 ] + [list(values) for values, _ in candidates]
