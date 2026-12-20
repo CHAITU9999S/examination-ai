@@ -111,80 +111,86 @@ def _candidate_generation_context(exam: Exam, db: Session, existing_sets: list[l
 
 
 def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[int]], persist: bool) -> tuple[list[tuple[list[int], dict]], int]:
-    """Enumerate all valid distinct question-ID sets, optionally persisting them."""
-    context = _candidate_generation_context(exam, db, existing_sets)
-    question_by_id = {question.id: question for question in context["questions"]}
-    mandatory_ids = set(context.get("mandatory_ids") or ())
-    signatures = {paper_signature(values) for values in existing_sets if values}
-    candidates = []
+    """Enumerate valid unique question-ID sets at configured count and permitted +/-1 counts."""
     original_total_marks = exam.total_marks
-    # All papers in one exam must have the same maximum. A configured total
-    # marks value is authoritative; otherwise derive the common total from an
-    # existing valid paper, then from the first candidate.
-    reference_total_marks = (
-        float(original_total_marks) if original_total_marks is not None else None
-    )
+    base_context = prepare_session_question_generation_context(exam, db)
+    base_count = int(exam.total_questions or 0)
+    if base_count <= 0:
+        rules = exam.selection_rules if isinstance(exam.selection_rules, dict) else {}
+        base_count = sum(rules.get("group_counts", {}).values()) if isinstance(rules.get("group_counts"), dict) else len(base_context["questions"])
+    counts = [value for value in (base_count - 1, base_count, base_count + 1) if value > 0]
+    signatures = {paper_signature(values) for values in existing_sets if values}
+    candidates: list[tuple[list[int], dict]] = []
+    question_by_id = {question.id: question for question in base_context["questions"]}
+    mandatory_ids = set(base_context.get("mandatory_ids") or ())
+    reference_total_marks = float(original_total_marks) if original_total_marks is not None else None
     if reference_total_marks is None:
         for existing_ids in existing_sets:
             if existing_ids and all(question_id in question_by_id for question_id in existing_ids):
-                reference_total_marks = sum(
-                    float(get_question_maximum_marks(exam, question_by_id[question_id]))
-                    for question_id in existing_ids
-                )
+                try:
+                    reference_total_marks = sum(
+                        float(get_question_maximum_marks(exam, question_by_id[question_id]))
+                        for question_id in existing_ids
+                    )
+                except (TypeError, ValueError):
+                    continue
                 break
-    synthetic_student_id = 2_147_000_000
+
     try:
-        exam.total_marks = None
-        while True:
-            try:
-                selected_ids = generate_session_question_ids(
-                    exam=exam,
-                    student_id=synthetic_student_id,
-                    db=db,
-                    generation_context=context,
-                )
-            except ValueError as error:
-                message = str(error).casefold()
-                if signatures and any(token in message for token in (
-                    "different question paper", "identical complete paper", "cannot create a different"
-                )):
+        for question_count in counts:
+            context = prepare_session_question_generation_context(exam, db)
+            context["previous_selections"] = [
+                list(values) for values in existing_sets if len(values) == question_count
+            ]
+            context["preferred_total_marks"] = reference_total_marks
+            synthetic_student_id = 2_147_000_000 + question_count
+            while True:
+                try:
+                    selected_ids = generate_session_question_ids(
+                        exam=exam,
+                        student_id=synthetic_student_id,
+                        db=db,
+                        generation_context=context,
+                        question_count_override=question_count,
+                    )
+                except ValueError as error:
+                    message = str(error).casefold()
+                    if signatures and any(token in message for token in (
+                        "different question paper", "identical complete paper", "cannot create a different"
+                    )):
+                        break
+                    # A count that cannot satisfy all configured constraints is
+                    # simply not a feasible variation; continue with the other counts.
+                    if not candidates and not signatures:
+                        break
                     break
-                raise
-            signature = paper_signature(selected_ids)
-            if signature in signatures:
-                break
-            exam.total_marks = original_total_marks
-            try:
-                snapshot = _marks_snapshot(
-                    exam, list(selected_ids), question_by_id, mandatory_ids,
-                    f"paper-pool:{exam.id}:{signature}",
-                )
-            except ValueError:
-                # The generator has already marked this question-ID set as used
-                # in its in-memory context; it cannot be counted as valid capacity.
-                exam.total_marks = None
+
+                signature = paper_signature(selected_ids)
+                if signature in signatures:
+                    break
+                try:
+                    snapshot = _marks_snapshot(
+                        exam, list(selected_ids), question_by_id, mandatory_ids,
+                        f"paper-pool:{exam.id}:{signature}",
+                    )
+                except ValueError:
+                    # This set is not mark-feasible at the common exam total.
+                    # The generator records it as used, so continue to its next set.
+                    synthetic_student_id -= 1
+                    continue
+                candidate_total = sum(float(value) for value in snapshot.values())
+                if reference_total_marks is None:
+                    reference_total_marks = candidate_total
+                    context["preferred_total_marks"] = reference_total_marks
+                if not math.isclose(candidate_total, reference_total_marks, rel_tol=0, abs_tol=0.0001):
+                    synthetic_student_id -= 1
+                    continue
+                candidates.append((list(selected_ids), snapshot))
+                signatures.add(signature)
                 synthetic_student_id -= 1
-                continue
-            candidate_total_marks = sum(float(value) for value in snapshot.values())
-            if reference_total_marks is None:
-                reference_total_marks = candidate_total_marks
-            elif not math.isclose(
-                candidate_total_marks, reference_total_marks,
-                rel_tol=0, abs_tol=0.0001,
-            ):
-                # A paper with a different maximum is not a valid paper for
-                # this examination, even if its question set is otherwise unique.
-                exam.total_marks = None
-                synthetic_student_id -= 1
-                continue
-            candidates.append((list(selected_ids), snapshot))
-            signatures.add(signature)
-            exam.total_marks = None
-            synthetic_student_id -= 1
     finally:
         exam.total_marks = original_total_marks
     return candidates, len(signatures)
-
 
 def calculate_maximum_paper_capacity(exam: Exam, db: Session) -> int:
     """Calculate maximum valid distinct paper capacity without writing papers or sessions.
