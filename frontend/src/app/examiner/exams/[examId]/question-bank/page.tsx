@@ -212,7 +212,7 @@ export default function ExamQuestionBankPage() {
   const setSectionError = (section: string, error: string) => setSectionFeedback((current) => ({ ...current, [section]: { error } }));
   const setSectionMessage = (section: string, message: string) => setSectionFeedback((current) => ({ ...current, [section]: { message } }));
   const clearSectionFeedback = (section: string) => setSectionFeedback((current) => ({ ...current, [section]: {} }));
-  const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[]; solutionIssueIndexes: number[]; manualAddSuggestions: { missing_count: number; question_type?: string | null; difficulty?: string | null; label: string }[]; assignedStudentCount?: number; distinctPapersProven?: number; maximumPaperCapacity?: number; distinctPapersRequired?: number; paperCapacityShortfall?: number; papersPreGenerated?: number } | null>(null);
+  const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[]; solutionIssueIndexes: number[]; manualAddSuggestions: { missing_count: number; question_type?: string | null; difficulty?: string | null; label: string }[]; assignedStudentCount?: number; distinctPapersProven?: number; maximumPaperCapacity?: number; distinctPapersRequired?: number; paperCapacityShortfall?: number; papersPreGenerated?: number; capacityCalculationError?: string } | null>(null);
   const [manualAddRemaining, setManualAddRemaining] = useState(0);
   const [configurationSolution, setConfigurationSolution] = useState<{ issueIndex: number; explanation: string; aiReview: { analysis: string; checks: string[]; available?: boolean } | null; changes: string[]; totalQuestions: number; totalMarks: number | null; selectionRules: Record<string, unknown> } | null>(null);
 
@@ -392,6 +392,11 @@ export default function ExamQuestionBankPage() {
       if (config.randomize_questions) {
         try {
           const validation = await request(`/exams/${examId}/validate-configuration`);
+          const assignmentCapacity = assigned.maximum_paper_capacity;
+          const validationCapacity = validation.maximum_paper_capacity ?? validation.distinct_papers_proven;
+          // The assignments endpoint is the independent capacity source. Do not
+          // let a validation warning/partial result overwrite a known capacity.
+          const capacity = assignmentCapacity ?? validationCapacity;
           setValidationResult({
             valid: Boolean(validation.valid),
             message: validation.message || "Paper capacity calculation completed.",
@@ -400,11 +405,12 @@ export default function ExamQuestionBankPage() {
             solutionIssueIndexes: Array.isArray(validation.solution_issue_indexes) ? validation.solution_issue_indexes : [],
             manualAddSuggestions: Array.isArray(validation.manual_add_suggestions) ? validation.manual_add_suggestions : [],
             assignedStudentCount: Number(validation.assigned_student_count ?? assigned.active_assigned_student_count ?? 0),
-            distinctPapersProven: Number(validation.distinct_papers_proven ?? assigned.maximum_paper_capacity ?? 0),
-            maximumPaperCapacity: Number(validation.maximum_paper_capacity ?? validation.distinct_papers_proven ?? assigned.maximum_paper_capacity ?? 0),
+            distinctPapersProven: capacity == null ? undefined : Number(capacity),
+            maximumPaperCapacity: capacity == null ? undefined : Number(capacity),
             distinctPapersRequired: Number(validation.distinct_papers_required || 0),
             paperCapacityShortfall: Number(validation.paper_capacity_shortfall || 0),
             papersPreGenerated: Number(validation.papers_pre_generated || 0),
+            capacityCalculationError: assigned.capacity_calculation_error || validation.capacity_calculation_error || undefined,
           });
         } catch (validationError) {
           setSectionError("validation", validationError instanceof Error ? validationError.message : "Unable to calculate the maximum random-paper capacity.");
@@ -904,7 +910,11 @@ export default function ExamQuestionBankPage() {
     clearSectionFeedback("validation");
     setWorkingSection("questions"); setWorking(true); setSectionError("validation", ""); setValidationResult(null);
     try {
-      const data = await request(`/exams/${examId}/validate-configuration`);
+      const [data, assigned] = await Promise.all([
+        request(`/exams/${examId}/validate-configuration`),
+        request(`/exams/${examId}/assignments`),
+      ]);
+      const capacity = assigned.maximum_paper_capacity ?? data.maximum_paper_capacity ?? data.distinct_papers_proven;
       setValidationResult({
         valid: Boolean(data.valid),
         message: data.message || "Paper validation completed.",
@@ -912,12 +922,13 @@ export default function ExamQuestionBankPage() {
         suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
         solutionIssueIndexes: Array.isArray(data.solution_issue_indexes) ? data.solution_issue_indexes : [],
         manualAddSuggestions: Array.isArray(data.manual_add_suggestions) ? data.manual_add_suggestions : [],
-        assignedStudentCount: Number(data.assigned_student_count || 0),
-        distinctPapersProven: Number(data.distinct_papers_proven || 0),
-        maximumPaperCapacity: Number(data.maximum_paper_capacity ?? data.distinct_papers_proven ?? 0),
+        assignedStudentCount: Number(data.assigned_student_count ?? assigned.active_assigned_student_count ?? 0),
+        distinctPapersProven: capacity == null ? undefined : Number(capacity),
+        maximumPaperCapacity: capacity == null ? undefined : Number(capacity),
         distinctPapersRequired: Number(data.distinct_papers_required || 0),
         paperCapacityShortfall: Number(data.paper_capacity_shortfall || 0),
         papersPreGenerated: Number(data.papers_pre_generated || 0),
+        capacityCalculationError: assigned.capacity_calculation_error || data.capacity_calculation_error || undefined,
       });
     } catch (err) {
       setSectionError("validation", err instanceof Error ? err.message : "Unable to validate the question paper.");
@@ -1381,6 +1392,7 @@ export default function ExamQuestionBankPage() {
           {validationResult && (
             <div role={validationResult.valid ? "status" : "alert"} className={`mt-4 rounded-lg border p-4 text-sm ${validationResult.valid ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : "border-amber-500/30 bg-amber-500/10 text-amber-100"}`}>
               <p className="font-semibold">{validationResult.message}</p>
+              {validationResult.capacityCalculationError && <p className="mt-2 text-amber-200">Capacity calculation error: {validationResult.capacityCalculationError}</p>}
               <div className="mt-3 grid gap-2 sm:grid-cols-5">
                 <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Active assigned students</span><strong className="text-lg">{validationResult.assignedStudentCount ?? 0}</strong></div>
                 <div className="rounded-lg bg-slate-800/70 p-3"><span className="block text-xs text-slate-400">Maximum distinct random papers</span><strong className="text-lg">{validationResult.maximumPaperCapacity ?? validationResult.distinctPapersProven ?? 0}</strong></div>
@@ -1448,7 +1460,7 @@ export default function ExamQuestionBankPage() {
         <section className={cardClass}>
           <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Student Assignation History & Management</h2><button type="button" onClick={() => navigateToView("edit")} className="rounded-lg border border-white/20 px-4 py-2 text-sm hover:bg-white/5">← Back to Examination Form</button></div>
           <ActionProgressBar active={working && workingSection === "assignments"} label="Saving student assignments" />
-          {examConfig?.randomize_questions && <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5"><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Maximum distinct paper capacity</span><strong className="text-xl">{validationResult?.maximumPaperCapacity ?? validationResult?.distinctPapersProven ?? "Calculating..."}</strong></div><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Active assigned students</span><strong className="text-xl">{validationResult?.assignedStudentCount ?? assignedStudents.filter((student) => student.is_active).length}</strong></div><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Generated papers</span><strong className="text-xl">{paperPoolCounts.generated}</strong></div><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Allocated papers</span><strong className="text-xl">{paperPoolCounts.allocated}</strong></div><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Remaining papers</span><strong className="text-xl">{paperPoolCounts.remaining}</strong></div></div>}
+          {examConfig?.randomize_questions && <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-5"><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Maximum distinct paper capacity</span><strong className="text-xl">{validationResult?.maximumPaperCapacity ?? validationResult?.distinctPapersProven ?? (validationResult?.capacityCalculationError ? "Unavailable" : "Calculating...")}</strong></div><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Active assigned students</span><strong className="text-xl">{validationResult?.assignedStudentCount ?? assignedStudents.filter((student) => student.is_active).length}</strong></div><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Generated papers</span><strong className="text-xl">{paperPoolCounts.generated}</strong></div><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Allocated papers</span><strong className="text-xl">{paperPoolCounts.allocated}</strong></div><div className="rounded-lg border border-white/10 bg-slate-800/60 p-3"><span className="block text-xs text-slate-400">Remaining papers</span><strong className="text-xl">{paperPoolCounts.remaining}</strong></div></div>}
           <p className="mt-1 text-sm text-slate-400">Assign students at any time before the scheduled closing time. If no schedule has been set, you can assign students first and schedule the examination later. Assigned students will not see it until publication.</p>
           <div className="mt-3 grid gap-2 md:grid-cols-2">
             {students.map((student) => (
