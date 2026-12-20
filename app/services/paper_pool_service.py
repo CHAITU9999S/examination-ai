@@ -265,6 +265,16 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
         exam.total_marks = original_total_marks
     return candidates, len(signatures)
 
+
+def get_cached_maximum_paper_capacity(exam: Exam, db: Session) -> int | None:
+    """Return a completed capacity result without starting a calculation."""
+    if exam.randomize_questions is False:
+        return 1
+    cache_key = (int(exam.id), _configuration_fingerprint(exam, db))
+    with _CAPACITY_CACHE_LOCK:
+        return _CAPACITY_CACHE.get(cache_key)
+
+
 def calculate_maximum_paper_capacity(exam: Exam, db: Session, progress_callback=None) -> int:
     """Calculate maximum valid distinct paper capacity without writing papers or sessions.
 
