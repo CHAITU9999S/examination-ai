@@ -2097,8 +2097,10 @@ def list_exam_assignments(
     if exam.randomize_questions is not False:
         try:
             maximum_paper_capacity = calculate_maximum_paper_capacity(exam, db)
-        except (ValueError, TypeError, ArithmeticError) as error:
-            capacity_calculation_error = str(error)
+        except Exception as error:
+            # Return the failure explicitly instead of silently omitting the
+            # capacity field and leaving the examiner UI stuck on "Calculating".
+            capacity_calculation_error = str(error) or error.__class__.__name__
 
     def student_exam_status(session):
         if session is None:
@@ -3662,6 +3664,7 @@ def validate_exam_question_configuration(
         "manual_add_suggestions": manual_add_suggestions,
         "suggestions": list(dict.fromkeys(suggestions)),
         "generation_error": generation_error,
+        "capacity_calculation_error": capacity_calculation_error,
     }
 
 @router.get("/{exam_id}/question-marks")
