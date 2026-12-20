@@ -25,6 +25,27 @@ def _enum_value(value):
     return getattr(value, "value", value)
 
 
+def _paper_overlap_allowed(candidate_ids, previous_papers, maximum_overlap=0.25):
+    """Check overlap using complete paper question sets, including mandatory questions.
+
+    The denominator is the smaller complete paper, so variable paper sizes and
+    questions shared by every paper are handled by the same symmetric rule.
+    Integer arithmetic avoids floating-point boundary errors.
+    """
+    candidate = set(candidate_ids)
+    if not candidate:
+        return False
+    for previous_ids in previous_papers:
+        previous = set(previous_ids or ())
+        if not previous:
+            continue
+        comparison_size = min(len(candidate), len(previous))
+        shared_count = len(candidate.intersection(previous))
+        if shared_count * 100 > comparison_size * maximum_overlap * 100 + 1e-9:
+            return False
+    return True
+
+
 def _get_assigned_questions(
     exam: Exam,
     db: Session,
@@ -901,20 +922,11 @@ def generate_session_question_ids(
         preflight_candidate = build_candidate(0)
         preflight_candidate_is_unused = frozenset(preflight_candidate) not in used_papers
         maximum_allowed_overlap = 0.25  # Prefer zero overlap; relax only as needed, up to 25%.
-        preflight_overlap_allowed = True
-        if previous_optional_masks and remaining_count:
-            preflight_optional_mask = 0
-            for question_id in preflight_candidate:
-                if question_id in optional_index:
-                    preflight_optional_mask |= 1 << optional_index[question_id]
-            preflight_overlap_allowed = True
-            for previous_mask in previous_optional_masks:
-                shared_count = (preflight_optional_mask & previous_mask).bit_count()
-                comparison_size = min(remaining_count, previous_mask.bit_count())
-                overlap_ratio = shared_count / comparison_size if comparison_size else 0.0
-                if overlap_ratio > maximum_allowed_overlap:
-                    preflight_overlap_allowed = False
-                    break
+        preflight_overlap_allowed = _paper_overlap_allowed(
+            preflight_candidate,
+            previous_paper_lists,
+            maximum_allowed_overlap,
+        )
         preflight_candidate_is_unused = preflight_candidate_is_unused and preflight_overlap_allowed
         preflight_optional_ids = [
             question_id for question_id in preflight_candidate
@@ -1010,22 +1022,21 @@ def generate_session_question_ids(
             if candidate_key in used_papers:
                 continue
 
-            if previous_optional_masks and remaining_count:
-                candidate_mask = 0
-                for question_id in candidate_optional_set:
-                    candidate_mask |= 1 << optional_index[question_id]
-                overlap_ratio = 0.0
-                for previous_mask in previous_optional_masks:
-                    shared_count = (candidate_mask & previous_mask).bit_count()
-                    comparison_size = min(remaining_count, previous_mask.bit_count())
-                    pair_ratio = shared_count / comparison_size if comparison_size else 0.0
-                    overlap_ratio = max(overlap_ratio, pair_ratio)
-                # Compare against the smaller optional question set so the
-                # 25% cap is symmetric for 7/8/9-question paper combinations.
-                overlap_step = int(math.ceil(max(0.0, overlap_ratio - 1e-10) / 0.05))
-                if overlap_step > 5:
+            if previous_paper_lists:
+                candidate_overlap = 0.0
+                candidate_set = set(candidate)
+                for previous_ids in previous_paper_lists:
+                    previous_set = set(previous_ids or ())
+                    if not previous_set:
+                        continue
+                    comparison_size = min(len(candidate_set), len(previous_set))
+                    shared_count = len(candidate_set.intersection(previous_set))
+                    pair_overlap = shared_count / comparison_size if comparison_size else 0.0
+                    candidate_overlap = max(candidate_overlap, pair_overlap)
+                if candidate_overlap > maximum_allowed_overlap + 1e-12:
                     continue
-                minimum_dissimilarity = 1.0 - overlap_ratio
+                overlap_step = int(math.ceil(max(0.0, candidate_overlap - 1e-10) / 0.05))
+                minimum_dissimilarity = 1.0 - candidate_overlap
             else:
                 overlap_step = 0
                 minimum_dissimilarity = 1.0
