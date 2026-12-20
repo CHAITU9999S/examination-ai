@@ -155,22 +155,21 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
                 break
 
     try:
-        # Load the exam/question-bank context once. The previous implementation
-        # re-queried and locked the same rows for every restart, even though the
-        # configuration is unchanged during this read-only capacity calculation.
-        # Each restart gets a shallow context copy so its mutable selection cache
-        # and paper history remain isolated.
-        base_generation_context = prepare_session_question_generation_context(exam, db)
+        # Reuse the already-loaded question context. Re-reading the same
+        # exam/question rows here doubled database work before the search began.
+        base_generation_context = base_context
 
-        # Capacity search is a packing heuristic, not an exact maximum set-packing
-        # proof. Eight independent deterministic starts retain useful diversity
-        # while avoiding the 48 full combination scans that made validation slow.
-        restart_count = 8
+        # Capacity is a fast estimate for the examiner, not student-paper
+        # allocation. Bound each candidate search and use a few diverse starts;
+        # the normal paper-generation path remains unchanged and exhaustive.
+        # This trades an exact maximum claim for a much faster valid lower bound.
+        restart_count = 3
         cancelled = False
         for question_count in counts:
             best_run: list[tuple[list[int], dict]] = []
             for restart in range(restart_count):
                 context = dict(base_generation_context)
+                context["capacity_search_candidate_limit"] = 2500
                 context["previous_selections"] = [
                     list(values) for values in existing_sets
                 ] + [list(values) for values, _ in candidates]
