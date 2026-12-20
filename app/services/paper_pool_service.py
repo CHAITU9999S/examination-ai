@@ -84,11 +84,15 @@ def _marks_snapshot(exam: Exam, selected_ids: list[int], question_by_id: dict, m
                 "for its question type and difficulty."
             )
 
-    snapshot = allocate_fallback_question_marks(
-        exam,
-        selected_questions,
-        proposed_marks=proposed_snapshot,
-        variation_seed=seed,
+    snapshot = (
+        allocate_fallback_question_marks(
+            exam,
+            selected_questions,
+            proposed_marks=proposed_snapshot,
+            variation_seed=seed,
+        )
+        if exam.total_marks is not None
+        else proposed_snapshot
     )
     if not isinstance(snapshot, dict) or set(snapshot) != {str(value) for value in selected_ids}:
         raise ValueError("A generated paper has an invalid maximum-marks snapshot.")
