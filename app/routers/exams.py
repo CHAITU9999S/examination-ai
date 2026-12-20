@@ -2092,6 +2092,13 @@ def list_exam_assignments(
         for session in sessions
     }
     now = datetime.utcnow()
+    maximum_paper_capacity = None
+    capacity_calculation_error = None
+    if exam.randomize_questions is not False:
+        try:
+            maximum_paper_capacity = calculate_maximum_paper_capacity(exam, db)
+        except (ValueError, TypeError, ArithmeticError) as error:
+            capacity_calculation_error = str(error)
 
     def student_exam_status(session):
         if session is None:
@@ -2118,6 +2125,9 @@ def list_exam_assignments(
         "exam_id": exam_id,
         "exam_end_time": exam.end_time,
         "assignment_closed": bool(exam.end_time is not None and now >= exam.end_time),
+        "maximum_paper_capacity": maximum_paper_capacity,
+        "capacity_calculation_error": capacity_calculation_error,
+        "active_assigned_student_count": sum(1 for assignment, _ in rows if assignment.is_active),
         "paper_pool_counts": {
             "generated": db.query(ExamPaperPool).filter(ExamPaperPool.exam_id == exam_id).count(),
             "allocated": db.query(ExamPaperPool).filter(ExamPaperPool.exam_id == exam_id, ExamPaperPool.status.in_(("allocated", "locked"))).count(),
