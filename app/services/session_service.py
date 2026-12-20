@@ -821,7 +821,7 @@ def generate_session_question_ids(
         # sampling. Small and medium pools are exhausted exactly, so capacity
         # validation cannot miss a valid combination by chance.
         import random
-        from itertools import combinations, product
+        from itertools import combinations, islice, product
 
         tie_breaker = random.Random(
             f"{exam.id}-common-paper"
@@ -886,8 +886,22 @@ def generate_session_question_ids(
                     group_option_sets = []
                     raw_capacity = 0
                     break
-                options_for_group = list(combinations(available_ids, required_count))
-                raw_capacity *= len(options_for_group)
+                # Do not materialize a potentially enormous combinations
+                # list during the interactive capacity estimate. Keep only a
+                # bounded prefix for the heuristic; normal allocation remains
+                # exhaustive when no capacity limit is present.
+                capacity_option_limit = (
+                    generation_context.get("capacity_search_candidate_limit")
+                    if generation_context is not None else None
+                )
+                if isinstance(capacity_option_limit, int) and capacity_option_limit > 0:
+                    options_for_group = list(islice(
+                        combinations(available_ids, required_count),
+                        capacity_option_limit,
+                    ))
+                else:
+                    options_for_group = list(combinations(available_ids, required_count))
+                raw_capacity *= math.comb(len(available_ids), required_count)
                 group_option_sets.append(options_for_group)
             if not group_option_sets and remaining_count == 0:
                 candidate_combinations = [()]
