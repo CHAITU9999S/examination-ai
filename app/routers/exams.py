@@ -63,7 +63,7 @@ def _capacity_job_key(exam_id: int) -> str:
 
 
 def _read_capacity_job(db: Session, exam_id: int) -> dict | None:
-    row = db.query(PlatformSetting).filter(
+    row = db.query(PlatformSetting).populate_existing().filter(
         PlatformSetting.setting_key == _capacity_job_key(exam_id)
     ).first()
     if row is None:
