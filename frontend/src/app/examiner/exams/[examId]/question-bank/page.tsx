@@ -213,6 +213,9 @@ export default function ExamQuestionBankPage() {
   const setSectionMessage = (section: string, message: string) => setSectionFeedback((current) => ({ ...current, [section]: { message } }));
   const clearSectionFeedback = (section: string) => setSectionFeedback((current) => ({ ...current, [section]: {} }));
   const [validationResult, setValidationResult] = useState<{ valid: boolean; message: string; issues: string[]; suggestions: string[]; solutionIssueIndexes: number[]; manualAddSuggestions: { missing_count: number; question_type?: string | null; difficulty?: string | null; label: string }[]; assignedStudentCount?: number; distinctPapersProven?: number; maximumPaperCapacity?: number; distinctPapersRequired?: number; paperCapacityShortfall?: number; papersPreGenerated?: number; capacityCalculationError?: string } | null>(null);
+  const [capacityJob, setCapacityJob] = useState<{ status: string; found_count: number; target_count?: number; error?: string | null } | null>(null);
+  const [capacityTargetCount, setCapacityTargetCount] = useState("0");
+  const [capacityBusy, setCapacityBusy] = useState(false);
   const [manualAddRemaining, setManualAddRemaining] = useState(0);
   const [configurationSolution, setConfigurationSolution] = useState<{ issueIndex: number; explanation: string; aiReview: { analysis: string; checks: string[]; available?: boolean } | null; changes: string[]; totalQuestions: number; totalMarks: number | null; selectionRules: Record<string, unknown> } | null>(null);
 
@@ -388,34 +391,31 @@ export default function ExamQuestionBankPage() {
         }));
       }
 
-      // Calculate and show theoretical distinct random-paper capacity on page load.
+      // Restore any active or completed background capacity calculation without
+      // blocking this page on a synchronous combinatorial search.
       if (config.randomize_questions) {
         try {
-          const validation = await request(`/exams/${examId}/validate-configuration`);
-          const assignmentCapacity = assigned.maximum_paper_capacity;
-          const validationCapacity = validation.maximum_paper_capacity ?? validation.distinct_papers_proven;
-          // The assignments endpoint is the independent capacity source. Do not
-          // let a validation warning/partial result overwrite a known capacity.
-          const capacity = assignmentCapacity ?? validationCapacity;
-          setValidationResult({
-            valid: Boolean(validation.valid),
-            message: validation.message || "Paper capacity calculation completed.",
-            issues: Array.isArray(validation.issues) ? validation.issues : [],
-            suggestions: Array.isArray(validation.suggestions) ? validation.suggestions : [],
-            solutionIssueIndexes: Array.isArray(validation.solution_issue_indexes) ? validation.solution_issue_indexes : [],
-            manualAddSuggestions: Array.isArray(validation.manual_add_suggestions) ? validation.manual_add_suggestions : [],
-            assignedStudentCount: Number(validation.assigned_student_count ?? assigned.active_assigned_student_count ?? 0),
-            distinctPapersProven: capacity == null ? undefined : Number(capacity),
-            maximumPaperCapacity: capacity == null ? undefined : Number(capacity),
-            distinctPapersRequired: Number(validation.distinct_papers_required || 0),
-            paperCapacityShortfall: Number(validation.paper_capacity_shortfall || 0),
-            papersPreGenerated: Number(validation.papers_pre_generated || 0),
-            capacityCalculationError: assigned.capacity_calculation_error || validation.capacity_calculation_error || undefined,
-          });
-        } catch (validationError) {
-          setSectionError("validation", validationError instanceof Error ? validationError.message : "Unable to calculate the maximum random-paper capacity.");
+          const job = await request(`/exams/${examId}/capacity-calculation`);
+          setCapacityJob(job);
+          if (job.status === "completed" || job.status === "target_reached") {
+            setValidationResult((current) => ({
+              valid: current?.valid ?? true,
+              message: job.status === "target_reached"
+                ? "The requested valid-paper target was reached. This is a lower bound, not a proven maximum."
+                : "Capacity search completed.",
+              issues: current?.issues || [], suggestions: current?.suggestions || [],
+              solutionIssueIndexes: current?.solutionIssueIndexes || [],
+              manualAddSuggestions: current?.manualAddSuggestions || [],
+              assignedStudentCount: Number(assigned.active_assigned_student_count ?? 0),
+              distinctPapersProven: Number(job.found_count || 0),
+              maximumPaperCapacity: job.status === "completed" ? Number(job.found_count || 0) : undefined,
+            }));
+          }
+        } catch (capacityError) {
+          setSectionError("validation", capacityError instanceof Error ? capacityError.message : "Unable to load capacity calculation status.");
         }
       } else {
+        setCapacityJob(null);
         setValidationResult(null);
       }
     } catch (err) {
@@ -426,6 +426,33 @@ export default function ExamQuestionBankPage() {
   }, [examId, request]);
 
   useEffect(() => { void loadAll(); }, [loadAll]);
+
+  useEffect(() => {
+    if (!capacityJob || !["queued", "running", "paused"].includes(capacityJob.status)) return;
+    const timer = window.setTimeout(async () => {
+      try {
+        const latest = await request(`/exams/${examId}/capacity-calculation`);
+        setCapacityJob(latest);
+        if (latest.status === "completed" || latest.status === "target_reached") {
+          setValidationResult((current) => ({
+            valid: current?.valid ?? true,
+            message: latest.status === "target_reached"
+              ? "Requested target reached. The count is a valid lower bound, not a proven maximum."
+              : "Capacity search completed.",
+            issues: current?.issues || [], suggestions: current?.suggestions || [],
+            solutionIssueIndexes: current?.solutionIssueIndexes || [],
+            manualAddSuggestions: current?.manualAddSuggestions || [],
+            assignedStudentCount: current?.assignedStudentCount || 0,
+            distinctPapersProven: Number(latest.found_count || 0),
+            maximumPaperCapacity: latest.status === "completed" ? Number(latest.found_count || 0) : undefined,
+          }));
+        }
+      } catch (pollError) {
+        setSectionError("validation", pollError instanceof Error ? pollError.message : "Unable to refresh capacity progress.");
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [capacityJob, examId, request]);
 
   const filteredQuestions = useMemo(() => questions.filter((question) =>
     (filterType === "all" || question.question_type === filterType) &&
@@ -908,31 +935,43 @@ export default function ExamQuestionBankPage() {
 
   async function validatePaperConfiguration() {
     clearSectionFeedback("validation");
-    setWorkingSection("questions"); setWorking(true); setSectionError("validation", ""); setValidationResult(null);
+    setCapacityBusy(true);
+    setSectionError("validation", "");
     try {
-      const [data, assigned] = await Promise.all([
-        request(`/exams/${examId}/validate-configuration`),
-        request(`/exams/${examId}/assignments`),
-      ]);
-      const capacity = assigned.maximum_paper_capacity ?? data.maximum_paper_capacity ?? data.distinct_papers_proven;
-      setValidationResult({
-        valid: Boolean(data.valid),
-        message: data.message || "Paper validation completed.",
-        issues: Array.isArray(data.issues) ? data.issues : [],
-        suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
-        solutionIssueIndexes: Array.isArray(data.solution_issue_indexes) ? data.solution_issue_indexes : [],
-        manualAddSuggestions: Array.isArray(data.manual_add_suggestions) ? data.manual_add_suggestions : [],
-        assignedStudentCount: Number(data.assigned_student_count ?? assigned.active_assigned_student_count ?? 0),
-        distinctPapersProven: capacity == null ? undefined : Number(capacity),
-        maximumPaperCapacity: capacity == null ? undefined : Number(capacity),
-        distinctPapersRequired: Number(data.distinct_papers_required || 0),
-        paperCapacityShortfall: Number(data.paper_capacity_shortfall || 0),
-        papersPreGenerated: Number(data.papers_pre_generated || 0),
-        capacityCalculationError: assigned.capacity_calculation_error || data.capacity_calculation_error || undefined,
+      const target = Math.max(0, Math.floor(Number(capacityTargetCount) || 0));
+      const job = await request(`/exams/${examId}/capacity-calculation`, {
+        method: "POST",
+        body: JSON.stringify({ target_count: target }),
       });
+      setCapacityJob(job);
+      setValidationResult((current) => ({
+        valid: current?.valid ?? false,
+        message: target > 0
+          ? `Searching until at least ${target} valid distinct papers are found.`
+          : "Searching for the full heuristic capacity. You can pause or stop the calculation.",
+        issues: current?.issues || [], suggestions: current?.suggestions || [],
+        solutionIssueIndexes: current?.solutionIssueIndexes || [],
+        manualAddSuggestions: current?.manualAddSuggestions || [],
+        assignedStudentCount: current?.assignedStudentCount || 0,
+        distinctPapersProven: 0, maximumPaperCapacity: undefined,
+      }));
     } catch (err) {
-      setSectionError("validation", err instanceof Error ? err.message : "Unable to validate the question paper.");
-    } finally { setWorkingSection(null); setWorking(false); }
+      setSectionError("validation", err instanceof Error ? err.message : "Unable to start capacity calculation.");
+    } finally {
+      setCapacityBusy(false);
+    }
+  }
+
+  async function controlCapacityCalculation(command: "pause" | "resume" | "stop") {
+    setCapacityBusy(true);
+    try {
+      const job = await request(`/exams/${examId}/capacity-calculation/${command}`, { method: "POST" });
+      setCapacityJob(job);
+    } catch (err) {
+      setSectionError("validation", err instanceof Error ? err.message : `Unable to ${command} capacity calculation.`);
+    } finally {
+      setCapacityBusy(false);
+    }
   }
 
   async function deleteEntireBank() {
@@ -1385,10 +1424,22 @@ export default function ExamQuestionBankPage() {
               <h2 className="text-xl font-semibold">Validate Examination Paper</h2>
               <p className="mt-1 text-sm text-slate-400">Check that the bank has enough questions for every configured type/difficulty group and that marks are consistent.</p>
             </div>
-            <button onClick={validatePaperConfiguration} disabled={working} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50">Validate Paper Configuration</button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-xs text-slate-300">Stop after this many valid papers (0 = full search)</label>
+              <input type="number" min="0" max="100000" value={capacityTargetCount} onChange={(event) => setCapacityTargetCount(event.target.value)} className="w-24 rounded-lg border border-white/20 bg-slate-900 px-2 py-2 text-sm text-white" />
+              <button onClick={validatePaperConfiguration} disabled={working || capacityBusy || ["queued", "running", "paused"].includes(capacityJob?.status || "")} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50">Start Capacity Count</button>
+              {capacityJob?.status === "running" && <button type="button" onClick={() => void controlCapacityCalculation("pause")} disabled={capacityBusy} className="rounded-lg border border-amber-500/40 px-4 py-2 text-sm text-amber-300 disabled:opacity-50">Pause</button>}
+              {capacityJob?.status === "paused" && <button type="button" onClick={() => void controlCapacityCalculation("resume")} disabled={capacityBusy} className="rounded-lg border border-emerald-500/40 px-4 py-2 text-sm text-emerald-300 disabled:opacity-50">Resume</button>}
+              {["queued", "running", "paused"].includes(capacityJob?.status || "") && <button type="button" onClick={() => void controlCapacityCalculation("stop")} disabled={capacityBusy} className="rounded-lg border border-rose-500/40 px-4 py-2 text-sm text-rose-300 disabled:opacity-50">Stop</button>}
+            </div>
           </div>
           <ActionProgressBar active={working && workingSection === "questions"} label="Validating examination paper" />
           <SectionFeedback {...sectionFeedback.validation} />
+          {capacityJob && <div className="mt-3 rounded-lg border border-white/10 bg-slate-800/60 p-3 text-sm" aria-live="polite">
+            <div className="flex flex-wrap items-center justify-between gap-2"><strong>Capacity search: {capacityJob.status.replaceAll("_", " ")}</strong><strong className="text-lg tabular-nums">{capacityJob.found_count || 0} valid papers found</strong></div>
+            {capacityJob.target_count ? <p className="mt-1 text-xs text-slate-400">Target: {capacityJob.target_count}</p> : <p className="mt-1 text-xs text-slate-400">Full heuristic search; the result is not a mathematical proof of the global maximum.</p>}
+            {capacityJob.error && <p className="mt-2 text-rose-300">{capacityJob.error}</p>}
+          </div>}
           {validationResult && (
             <div role={validationResult.valid ? "status" : "alert"} className={`mt-4 rounded-lg border p-4 text-sm ${validationResult.valid ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" : "border-amber-500/30 bg-amber-500/10 text-amber-100"}`}>
               <p className="font-semibold">{validationResult.message}</p>
