@@ -631,6 +631,10 @@ export default function StudentExamPage() {
 
       if (normalizedPaper.exam_id) sessionStorage.setItem(examIdKey, String(normalizedPaper.exam_id));
       setPaper(normalizedPaper);
+      // A fresh paper response is authoritative after an examiner unblock.
+      // Discard in-memory warnings from the previous monitoring window so the
+      // visible counters restart from the backend's post-unblock counts.
+      setActivityWarnings([]);
       setVisitedQuestionIds(Array.isArray(normalizedPaper.visited_question_ids) ? normalizedPaper.visited_question_ids : []);
       setPrestartStage(normalizedPaper.prestart_stage || "face_capture");
       setFaceCaptured(Boolean(normalizedPaper.face_captured));
