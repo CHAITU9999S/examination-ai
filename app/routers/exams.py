@@ -3553,7 +3553,12 @@ def validate_exam_question_configuration(
                         "No valid examination paper can be generated from the "
                         "current question bank and configured marks/settings."
                     )
+                    solution_issue_indexes.append(len(issues))
                     issues.append(generation_error)
+                    suggestions.extend([
+                        "Review the Total Marks value against the permitted marks ranges for the selected question types and difficulty levels.",
+                        "Adjust the question selection or total marks so at least one complete paper can reach the exact configured total.",
+                    ])
             else:
                 # A non-randomized exam has no distinct-paper capacity limit;
                 # still validate that its common paper can be generated.
