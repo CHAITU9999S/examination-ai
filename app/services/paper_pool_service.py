@@ -124,7 +124,7 @@ def _candidate_generation_context(exam: Exam, db: Session, existing_sets: list[l
     return context
 
 
-def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[int]], persist: bool) -> tuple[list[tuple[list[int], dict]], int]:
+def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[int]], persist: bool, progress_callback=None) -> tuple[list[tuple[list[int], dict]], int]:
     """Enumerate valid unique question-ID sets at configured count and permitted +/-1 counts."""
     original_total_marks = exam.total_marks
     base_context = prepare_session_question_generation_context(exam, db)
@@ -166,6 +166,7 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
         # proof. Eight independent deterministic starts retain useful diversity
         # while avoiding the 48 full combination scans that made validation slow.
         restart_count = 8
+        cancelled = False
         for question_count in counts:
             best_run: list[tuple[list[int], dict]] = []
             for restart in range(restart_count):
@@ -180,6 +181,9 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
                 run_candidates: list[tuple[list[int], dict]] = []
                 run_signatures = set(signatures)
                 while True:
+                    if progress_callback is not None and not progress_callback(len(signatures) + len(run_candidates)):
+                        cancelled = True
+                        break
                     try:
                         # Question-ID feasibility is evaluated independently of
                         # the original marks; the bounded allocator below enforces
@@ -231,9 +235,24 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
                     run_candidates.append((list(selected_ids), snapshot))
                     run_signatures.add(signature)
                     synthetic_student_id -= 1
+                    if progress_callback is not None and not progress_callback(len(signatures) + len(run_candidates)):
+                        cancelled = True
+                        break
 
                 if len(run_candidates) > len(best_run):
                     best_run = run_candidates
+                if cancelled:
+                    break
+
+            if cancelled:
+                # The partial run is already compatible with every retained
+                # candidate; expose it as a valid lower bound for target mode.
+                for selected_ids, snapshot in run_candidates:
+                    signature = paper_signature(selected_ids)
+                    if signature not in signatures:
+                        candidates.append((selected_ids, snapshot))
+                        signatures.add(signature)
+                break
 
             # Retain the best sequence for this count, then include it in the
             # overlap history used by the next count variation.
@@ -246,7 +265,7 @@ def _generate_candidate_sets(exam: Exam, db: Session, existing_sets: list[list[i
         exam.total_marks = original_total_marks
     return candidates, len(signatures)
 
-def calculate_maximum_paper_capacity(exam: Exam, db: Session) -> int:
+def calculate_maximum_paper_capacity(exam: Exam, db: Session, progress_callback=None) -> int:
     """Calculate maximum valid distinct paper capacity without writing papers or sessions.
 
     Capacity is deterministic for a given exam configuration and set of papers
@@ -263,6 +282,11 @@ def calculate_maximum_paper_capacity(exam: Exam, db: Session) -> int:
     # during validation and student assignment.
     configuration_fingerprint = _configuration_fingerprint(exam, db)
     cache_key = (int(exam.id), configuration_fingerprint)
+    # Interactive jobs must report checkpoints and honour controls; they bypass
+    # the completed-result cache so a target/pause/stop never appears as a maximum.
+    if progress_callback is not None:
+        _, capacity = _generate_candidate_sets(exam, db, [], persist=False, progress_callback=progress_callback)
+        return capacity
 
     # Keep the lock through calculation: simultaneous page-load requests for
     # validation and assignments should share one calculation, not run two
