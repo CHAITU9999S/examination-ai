@@ -194,28 +194,6 @@ def test_inactive_student_cannot_access_exam(
         session,
     )
 
-    # Historical evidence remains available to staff, but the student's
-    # visible counters must only include events recorded after the last grant.
-    reset_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    session.last_heartbeat_signals = {
-        "suspicious_activity_reset_at": reset_at.isoformat(),
-    }
-    db_session.add_all([
-        ProctorEvent(
-            session_id=session.id,
-            event_type="tab_switch",
-            description="Before unblock",
-            created_at=reset_at - timedelta(seconds=2),
-        ),
-        ProctorEvent(
-            session_id=session.id,
-            event_type="tab_switch",
-            description="After unblock",
-            created_at=reset_at + timedelta(seconds=1),
-        ),
-    ])
-    db_session.commit()
-
     response = client.get(
         f"/exam-sessions/paper/{exam.id}",
         headers={
@@ -339,6 +317,28 @@ def test_valid_student_can_access_assigned_exam_paper(
         student,
         session,
     )
+
+    # Historical evidence remains available to staff, but the student's
+    # visible counters must only include events recorded after the last grant.
+    reset_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    session.last_heartbeat_signals = {
+        "suspicious_activity_reset_at": reset_at.isoformat(),
+    }
+    db_session.add_all([
+        ProctorEvent(
+            session_id=session.id,
+            event_type="tab_switch",
+            description="Before unblock",
+            created_at=reset_at - timedelta(seconds=2),
+        ),
+        ProctorEvent(
+            session_id=session.id,
+            event_type="tab_switch",
+            description="After unblock",
+            created_at=reset_at + timedelta(seconds=1),
+        ),
+    ])
+    db_session.commit()
 
     response = client.get(
         f"/exam-sessions/paper/{exam.id}",
