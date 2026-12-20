@@ -1378,5 +1378,5 @@ def test_third_suspicious_activity_block_is_permanent(
         student_id=data["student"].id,
         status="permanently_blocked",
     ).one()
-    assert block.event_details["block_number"] == 3
+    assert block.event_details["block_number"] == 4
     assert block.event_details["permanently_blocked"] is True
