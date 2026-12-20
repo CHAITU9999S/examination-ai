@@ -399,6 +399,7 @@ def generate_session_question_ids(
     student_id: int,
     db: Session,
     generation_context: dict | None = None,
+    question_count_override: int | None = None,
 ):
     """
     Generate a deterministic question paper for one student.
@@ -438,10 +439,18 @@ def generate_session_question_ids(
         questions,
     )
 
-    question_count = _get_question_count(
+    configured_question_count = _get_question_count(
         exam,
         len(questions),
     )
+    question_count = configured_question_count if question_count_override is None else question_count_override
+    if (
+        isinstance(question_count, bool)
+        or not isinstance(question_count, int)
+        or question_count < max(1, configured_question_count - 1)
+        or question_count > configured_question_count + 1
+    ):
+        raise ValueError("Generated paper question count may vary by at most one from the configured count.")
 
     mandatory_feature_enabled = bool(rules.get("mandatory_questions_enabled")) and bool(exam.randomize_questions)
     if mandatory_feature_enabled:
