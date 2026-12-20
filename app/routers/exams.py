@@ -3538,11 +3538,22 @@ def validate_exam_question_configuration(
                 paper_summary["maximum_paper_capacity"] = maximum_capacity
                 paper_summary["distinct_papers_proven"] = maximum_capacity
                 if len(active_student_ids) > maximum_capacity:
-                    issues.append(
-                        f"{len(active_student_ids)} students are assigned, but the current "
-                        f"question bank can produce only {maximum_capacity} "
-                        "distinct papers with no more than 25% question overlap."
+                    generation_error = (
+                        f"Only {maximum_capacity} valid distinct paper(s) are available "
+                        f"for {len(active_student_ids)} assigned student(s). "
+                        "Add eligible questions or correct the configured question distribution."
                     )
+                    issues.append(generation_error)
+                elif maximum_capacity < 1:
+                    # A paper must be valid even when no students have been
+                    # assigned yet. In particular, reject impossible total-mark
+                    # configurations instead of treating an empty assignment
+                    # list as a valid examination.
+                    generation_error = (
+                        "No valid examination paper can be generated from the "
+                        "current question bank and configured marks/settings."
+                    )
+                    issues.append(generation_error)
             else:
                 # A non-randomized exam has no distinct-paper capacity limit;
                 # still validate that its common paper can be generated.
