@@ -933,6 +933,38 @@ export default function ExamQuestionBankPage() {
     }
   }
 
+  async function validateExamQuestionPaper() {
+    clearSectionFeedback("validation");
+    setCapacityBusy(true);
+    try {
+      const result = await request(`/exams/${examId}/validate-configuration`);
+      setValidationResult({
+        valid: Boolean(result.valid),
+        message: String(result.message || (result.valid ? "Examination paper validated successfully." : "The examination paper needs corrections.")),
+        issues: Array.isArray(result.issues) ? result.issues : [],
+        suggestions: Array.isArray(result.suggestions) ? result.suggestions : [],
+        solutionIssueIndexes: Array.isArray(result.solution_issue_indexes) ? result.solution_issue_indexes : [],
+        manualAddSuggestions: Array.isArray(result.manual_add_suggestions) ? result.manual_add_suggestions : [],
+        assignedStudentCount: Number(result.assigned_student_count || 0),
+        distinctPapersProven: Number(result.distinct_papers_proven || 0),
+        maximumPaperCapacity: result.maximum_paper_capacity == null ? undefined : Number(result.maximum_paper_capacity),
+        distinctPapersRequired: Number(result.distinct_papers_required || 0),
+        paperCapacityShortfall: Number(result.paper_capacity_shortfall || 0),
+        papersPreGenerated: Number(result.papers_pre_generated || 0),
+        capacityCalculationError: result.capacity_calculation_error || undefined,
+      });
+      if (result.valid) {
+        setSectionMessage("validation", "Question paper validation passed. You can now publish the examination, provided the schedule and assignments are valid.");
+      } else {
+        setSectionError("validation", "Question paper validation failed. Review the issues below, correct them, and validate again.");
+      }
+    } catch (err) {
+      setSectionError("validation", err instanceof Error ? err.message : "Unable to validate the examination paper.");
+    } finally {
+      setCapacityBusy(false);
+    }
+  }
+
   async function validatePaperConfiguration() {
     clearSectionFeedback("validation");
     setCapacityBusy(true);
@@ -1427,6 +1459,7 @@ export default function ExamQuestionBankPage() {
             <div className="flex flex-wrap items-center gap-2">
               <label className="text-xs text-slate-300">Stop after this many valid papers (0 = full search)</label>
               <input type="number" min="0" max="100000" value={capacityTargetCount} onChange={(event) => setCapacityTargetCount(event.target.value)} className="w-24 rounded-lg border border-white/20 bg-slate-900 px-2 py-2 text-sm text-white" />
+              <button type="button" onClick={validateExamQuestionPaper} disabled={working || capacityBusy || ["queued", "running", "paused"].includes(capacityJob?.status || "")} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50">{capacityBusy ? "Validating..." : "Validate Question Paper"}</button>
               <button onClick={validatePaperConfiguration} disabled={working || capacityBusy || ["queued", "running", "paused"].includes(capacityJob?.status || "")} className="rounded-lg border border-cyan-500/40 px-4 py-2 text-sm text-cyan-300 hover:bg-cyan-500/10 disabled:opacity-50">Start Capacity Count</button>
               {capacityJob?.status === "running" && <button type="button" onClick={() => void controlCapacityCalculation("pause")} disabled={capacityBusy} className="rounded-lg border border-amber-500/40 px-4 py-2 text-sm text-amber-300 disabled:opacity-50">Pause</button>}
               {capacityJob?.status === "paused" && <button type="button" onClick={() => void controlCapacityCalculation("resume")} disabled={capacityBusy} className="rounded-lg border border-emerald-500/40 px-4 py-2 text-sm text-emerald-300 disabled:opacity-50">Resume</button>}
