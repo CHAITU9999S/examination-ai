@@ -3525,6 +3525,7 @@ def validate_exam_question_configuration(
 
     paper_summary = {"assigned_student_count": len(active_student_ids), "papers_pre_generated": 0, "distinct_papers_proven": 0}
     generation_error = None
+    capacity_calculation_error = None
     if not issues:
         try:
             # Validation must remain possible for an already-published exam.
@@ -3627,6 +3628,11 @@ def validate_exam_question_configuration(
             paper_summary["distinct_papers_proven"] = capacity
             if generation_error is None:
                 generation_error = message
+            capacity_calculation_error = message
+        except Exception as error:
+            capacity_calculation_error = str(error) or error.__class__.__name__
+            if generation_error is None:
+                generation_error = capacity_calculation_error
     elif exam.randomize_questions is False:
         # Distinct-paper capacity is not a constraint for non-randomized exams.
         paper_summary["maximum_paper_capacity"] = None
